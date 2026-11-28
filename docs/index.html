@@ -885,7 +885,7 @@ body.trade-fullscreen .chart-overlay-top .status-strip{display:inline-flex;width
 #moreMenu{display:contents}
 #moreButton,#moreMenu .more-system-link{display:none}
 .chart-actions-tools #lockButton{order:1}
-#settingsButton{order:2}#positionsButton{order:3}#statsButton{order:4}#tradeHistoryButton{order:5}#fitChart{order:6}#refresh{order:7}
+#settingsButton{order:2}#positionsButton{order:3}#statsButton{order:4}#tradeHistoryButton{order:5}#fitChart{order:6}#refresh{order:7}#psWidthButton{order:8}
 @media (pointer:coarse) and (min-width:601px){
   body.trade-fullscreen .chart-overlay-top .chart-actions-tools{gap:6px}
   body.trade-fullscreen .chart-overlay-top .chart-actions-tools button{min-width:40px;min-height:36px;font-size:16px}
@@ -913,6 +913,7 @@ body.trade-fullscreen .chart-overlay-top .status-strip{display:inline-flex;width
   #statsButton::after{content:"Thống kê"}
   #fitChart::after{content:"Vừa khung"}
   #refresh::after{content:"Làm mới dữ liệu"}
+  #psWidthButton::after{content:attr(data-label)}
   #moreMenu .more-system-link{order:10;font-size:13px;font-weight:700}
   #moreMenu .more-system-link::before{content:"🛠";font-size:16px}
 }
@@ -1082,8 +1083,10 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle[aria-
 .drag-line.entry{--lc:#60a5fa}.drag-line.sl{--lc:#f06478}.drag-line.tp{--lc:#22c58b}
 .drag-line::after{content:"";position:absolute;left:0;right:var(--ps-w,60px);top:0;border-top:2px dashed var(--lc);pointer-events:none}
 .drag-line span{z-index:1;left:auto;right:calc(var(--ps-w,60px) + 6px);top:-9px;height:20px;padding:0 6px;border:1px dashed var(--lc);background:rgba(11,21,37,.92);color:var(--lc);font-size:10px;line-height:18px}
-/* nút TRADE tránh logo biểu đồ ở góc dưới trái */
-body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:56px}
+/* nút TRADE ở góc dưới trái; nguồn thư viện biểu đồ ghi trong hộp Cài đặt */
+body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:8px}
+.chart-credit{margin:10px 14px 12px;font-size:11px;color:#7f92ab;text-align:center}
+.chart-credit a{color:#93c5fd}
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -1193,6 +1196,7 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
                     <button id="statsButton" type="button" aria-label="Thống kê" title="Thống kê tín hiệu và lịch sử giao dịch">▤</button>
                     <button id="fitChart" type="button" aria-label="Vừa khung" title="Vừa khung biểu đồ">⤢</button>
                     <button id="refresh" type="button" title="Làm mới dữ liệu">↻</button>
+                    <button id="psWidthButton" type="button">↔</button>
                     <a class="control-link more-system-link" href="./settings.html">Điều khiển hệ thống</a>
                   </div>
                 </div>
@@ -1338,6 +1342,7 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
     </div>
     <div id="accountAuthDock" class="account-settings-row"><span class="small" id="accountUserEmail"></span><button id="accountSignOutBtn" type="button">Đăng xuất</button></div>
     <p class="small">BUY LIMIT: Entry &lt; giá hiện tại và SL &lt; Entry. SELL LIMIT: Entry &gt; giá hiện tại và SL &gt; Entry.</p>
+    <p class="chart-credit">Biểu đồ: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a></p>
   </div>
 </dialog>
 
@@ -1960,7 +1965,7 @@ function toggleLock() {
 }
 
 const priceChart = LightweightCharts.createChart($('priceChart'), {
-  layout: { background: { color: '#111c2e' }, textColor: '#a9b8ca' },
+  layout: { background: { color: '#111c2e' }, textColor: '#a9b8ca', attributionLogo: false },
   grid: { vertLines: { color: '#1c2a3e' }, horzLines: { color: '#1c2a3e' } },
   rightPriceScale: { borderColor: '#34445c' },
   timeScale: {
@@ -1995,7 +2000,7 @@ const volumeSeries = priceChart.addHistogramSeries({
 priceChart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false, autoScale: true });
 
 const rsiChart = LightweightCharts.createChart($('rsiChart'), {
-  layout: { background: { color: '#111c2e' }, textColor: '#a9b8ca' },
+  layout: { background: { color: '#111c2e' }, textColor: '#a9b8ca', attributionLogo: false },
   grid: { vertLines: { color: '#1c2a3e' }, horzLines: { color: '#1c2a3e' } },
   rightPriceScale: { borderColor: '#34445c', scaleMargins: { top: 0.04, bottom: 0.04 }, autoScale: true },
   timeScale: {
@@ -2043,6 +2048,43 @@ rsiChart.subscribeCrosshairMove(param => {
   const bar = candleSeries.data().find(x => x.time === param.time);
   if (bar) { crosshairSyncing = true; priceChart.setCrosshairPosition(bar.close, param.time, candleSeries); crosshairSyncing = false; }
 });
+
+/* Độ rộng thang giá: Siêu gọn / Gọn / Rộng */
+const PRICE_SCALE_STORAGE = 'chartPriceScaleMode';
+const PRICE_SCALE_MODES = {
+  tiny:    { label: 'Siêu gọn', fontSize: 10 },
+  compact: { label: 'Gọn', fontSize: 10 },
+  wide:    { label: 'Rộng', fontSize: 12 },
+};
+let priceScaleMode = 'compact';
+try { const saved = localStorage.getItem(PRICE_SCALE_STORAGE); if (Object.hasOwn(PRICE_SCALE_MODES, saved)) priceScaleMode = saved; } catch (_) {}
+let syncedPriceScaleWidth = 0;
+// Chỉ chế độ Siêu gọn bỏ phần lẻ trên thang giá, và chỉ với giá từ 10.000 (BTC, chỉ số)
+function formatAxisPrice(value) {
+  const price = Number(value);
+  return price.toFixed(priceScaleMode === 'tiny' && Math.abs(price) >= 10000 ? 0 : mt5Digits);
+}
+// Hai biểu đồ dùng chung bề rộng thang giá để trục thời gian của giá và RSI thẳng hàng
+function syncPriceScaleWidth() {
+  let width = 0;
+  try { width = Math.round(priceChart.priceScale('right').width()); } catch (_) {}
+  if (!(width > 20) || width === syncedPriceScaleWidth) return;
+  syncedPriceScaleWidth = width;
+  rsiChart.priceScale('right').applyOptions({ minimumWidth: width });
+  $('priceChart').style.setProperty('--ps-w', width + 'px');
+}
+function applyPriceScaleMode() {
+  const mode = PRICE_SCALE_MODES[priceScaleMode];
+  priceChart.applyOptions({ layout: { fontSize: mode.fontSize }, localization: { priceFormatter: formatAxisPrice } });
+  rsiChart.applyOptions({ layout: { fontSize: mode.fontSize } });
+  // bỏ bề rộng tối thiểu cũ, nếu không thang RSI không thu nhỏ lại được
+  rsiChart.priceScale('right').applyOptions({ minimumWidth: 0 });
+  syncedPriceScaleWidth = 0;
+  const button = $('psWidthButton');
+  button.dataset.label = 'Thang giá: ' + mode.label;
+  button.title = 'Độ rộng thang giá: ' + mode.label + ' (bấm để đổi)';
+  button.setAttribute('aria-label', button.title);
+}
 
 let divergenceSeries = [], priceDivergenceSeries = [];
 function clearDivergenceLines() {
@@ -2625,7 +2667,7 @@ function paintRealLabel(el, key, payload, price) {
     b.className = money > 0.004 ? 'up' : money < -0.004 ? 'down' : '';
     tag.append(' ', b);
   }
-  el.querySelector('.rl-price').textContent = price.toFixed(mt5Digits);
+  el.querySelector('.rl-price').textContent = formatAxisPrice(price);
   let scale = 0;
   try { scale = priceChart.priceScale('right').width(); } catch (_) {}
   $('priceChart').style.setProperty('--ps-w', (scale > 20 ? Math.round(scale) : 60) + 'px');
@@ -5071,7 +5113,7 @@ function syncOrderModeFromEntry() {
 
 $('priceChart').addEventListener('dblclick', event => {
   const rect = $('priceChart').getBoundingClientRect();
-  if (event.clientX < rect.right - 90 || event.clientX > rect.right) return;
+  if (event.clientX < rect.right - Math.max(syncedPriceScaleWidth, 50) || event.clientX > rect.right) return;
   event.preventDefault();
   event.stopPropagation();
   priceChart.priceScale('right').applyOptions({ autoScale: true });
@@ -5094,6 +5136,22 @@ function initMoreMenu() {
   document.addEventListener('keydown', event => { if (event.key === 'Escape') setOpen(false); });
 }
 initMoreMenu();
+$('psWidthButton').addEventListener('click', event => {
+  event.stopPropagation();   // giữ menu mở để thấy ngay kết quả
+  const keys = Object.keys(PRICE_SCALE_MODES);
+  priceScaleMode = keys[(keys.indexOf(priceScaleMode) + 1) % keys.length];
+  try { localStorage.setItem(PRICE_SCALE_STORAGE, priceScaleMode); } catch (_) {}
+  applyPriceScaleMode();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    syncPriceScaleWidth();
+    setLevelLines();
+    renderRealLines();
+    renderAskLine();
+    syncChartPriceOverlays();
+  }));
+});
+applyPriceScaleMode();
+setInterval(syncPriceScaleWidth, 400);
 $('fitChart').addEventListener('click', () => {
   priceChart.timeScale().fitContent();
   priceChart.timeScale().applyOptions({ rightOffset: 10 });
