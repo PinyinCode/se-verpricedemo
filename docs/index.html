@@ -208,6 +208,7 @@ body.trade-fullscreen .chart-pickers select{flex:0 1 auto;min-width:0;width:clam
 .ohlc-change{font-weight:700}
 
 #priceChart{height:clamp(300px,54vh,620px);width:100%;position:relative;background:var(--panel)}
+#d1PanelCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;display:none}
 #rsiChart{height:105px;width:100%;position:relative;border-top:1px solid var(--line);background:var(--panel)}
 #rsiChart:before{
   content:'RSI 14';
@@ -1719,8 +1720,10 @@ function startAuthorizedPolling() {
   void load();
   void refreshChartPositions();
   void syncD1Option();
+  void refreshD1Panel();
   authorizedTimers = [
     setInterval(() => { if (apiAccessGranted && !document.hidden) void syncD1Option(); }, 60000),
+    setInterval(() => { if (apiAccessGranted && !document.hidden) void refreshD1Panel(); }, 30000),
     setInterval(() => { if (apiAccessGranted) void syncEaSettings(); }, 30000),
     setInterval(() => { if (apiAccessGranted) void refreshCommissionInfo(); }, 60000),
     setInterval(() => { if (apiAccessGranted) void refreshEmergencyModalWarning(); }, 30000),
@@ -2061,6 +2064,109 @@ const priceChart = LightweightCharts.createChart($('priceChart'), {
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
   handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
 });
+
+// Bảng nến D1 độc lập, vẽ phủ lên chart chính và không nhận thao tác chạm.
+const d1PanelCanvas = document.createElement('canvas');
+d1PanelCanvas.id = 'd1PanelCanvas';
+$('priceChart').appendChild(d1PanelCanvas);
+const d1PanelContext = d1PanelCanvas.getContext('2d');
+let d1PanelCandles = [];
+
+function drawD1Panel() {
+  const host = $('priceChart');
+  const width = host.clientWidth, height = host.clientHeight;
+  if (!d1PanelContext || width <= 0 || height <= 0) return;
+  const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+  const pixelWidth = Math.round(width * dpr), pixelHeight = Math.round(height * dpr);
+  if (d1PanelCanvas.width !== pixelWidth || d1PanelCanvas.height !== pixelHeight) {
+    d1PanelCanvas.width = pixelWidth;
+    d1PanelCanvas.height = pixelHeight;
+  }
+  d1PanelCanvas.style.width = width + 'px';
+  d1PanelCanvas.style.height = height + 'px';
+  d1PanelContext.setTransform(dpr, 0, 0, dpr, 0, 0);
+  d1PanelContext.clearRect(0, 0, width, height);
+
+  const candles = d1PanelCandles.slice(-5).reverse();
+  if ($('tf').value === 'D1' || !candles.length) {
+    d1PanelCanvas.style.display = 'none';
+    return;
+  }
+  d1PanelCanvas.style.display = 'block';
+
+  const ctx = d1PanelContext;
+  let scaleWidth = 60;
+  try { scaleWidth = Math.max(40, priceChart.priceScale('right').width()); } catch (_) {}
+  const panelWidth = Math.max(120, Math.min(300, width * 0.28));
+  const panelHeight = Math.max(72, Math.min(150, height * 0.20));
+  const x = Math.max(8, width - scaleWidth - panelWidth - 12);
+  const y = Math.max(56, height - panelHeight - 42);
+  const padX = 9, padTop = 19, padBottom = 8;
+  const plotTop = y + padTop, plotBottom = y + panelHeight - padBottom;
+  const highs = candles.map(c => Number(c.high)).filter(Number.isFinite);
+  const lows = candles.map(c => Number(c.low)).filter(Number.isFinite);
+  if (!highs.length || !lows.length) { d1PanelCanvas.style.display = 'none'; return; }
+  let hi = Math.max(...highs), lo = Math.min(...lows);
+  if (!(hi > lo)) { const pad = Math.max(Math.abs(hi) * 0.0005, 0.00001); hi += pad; lo -= pad; }
+  const range = hi - lo;
+  const toY = price => plotTop + ((hi - price) / range) * (plotBottom - plotTop);
+
+  ctx.fillStyle = 'rgba(75, 85, 99, 0.30)';
+  ctx.fillRect(x, y, panelWidth, panelHeight);
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, panelWidth - 1, panelHeight - 1);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('D1', x + 8, y + 10);
+
+  const slotWidth = (panelWidth - padX * 2) / candles.length;
+  const bodyWidth = Math.max(3, Math.min(12, slotWidth * 0.48));
+  candles.forEach((c, index) => {
+    const open = Number(c.open), close = Number(c.close);
+    const high = Number(c.high), low = Number(c.low);
+    if (![open, close, high, low].every(Number.isFinite)) return;
+    const cx = x + padX + slotWidth * (index + 0.5);
+    const color = close >= open ? '#27c995' : '#d1d5db';
+    const yHigh = toY(high), yLow = toY(low);
+    const yOpen = toY(open), yClose = toY(close);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, yHigh);
+    ctx.lineTo(cx, yLow);
+    ctx.stroke();
+    const bodyTop = Math.min(yOpen, yClose);
+    const bodyHeight = Math.max(1.5, Math.abs(yClose - yOpen));
+    ctx.fillStyle = color;
+    ctx.fillRect(cx - bodyWidth / 2, bodyTop, bodyWidth, bodyHeight);
+  });
+}
+
+function setD1PanelCandles(source) {
+  if (!Array.isArray(source)) return;
+  d1PanelCandles = source.map(c => ({
+    time: Number(c.time), open: Number(c.open), high: Number(c.high),
+    low: Number(c.low), close: Number(c.close),
+  })).filter(c => Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(Number.isFinite) && c.high >= c.low)
+    .sort((a, b) => a.time - b.time).slice(-10);
+  drawD1Panel();
+}
+
+function updateD1PanelFromTick(tick) {
+  if (!tick || tick.symbol !== $('symbol').value || !(Number(tick.bid) > 0) || !(Number(tick.time_msc) > 0)) return;
+  const current = d1PanelCandles[d1PanelCandles.length - 1];
+  const tickTime = Number(tick.time_msc) / 1000;
+  // Dùng timestamp mở nến D1 từ MT5; không tự chia timestamp theo UTC 86400.
+  if (!current || tickTime < current.time) return;
+  const price = Number(tick.bid);
+  current.high = Math.max(current.high, price);
+  current.low = Math.min(current.low, price);
+  current.close = price;
+  drawD1Panel();
+}
+
 const candleSeries = priceChart.addCandlestickSeries({
   upColor: '#22c58b', downColor: '#f06478',
   borderUpColor: '#22c58b', borderDownColor: '#f06478',
@@ -3827,6 +3933,7 @@ let liveTick = null, liveBar = null, loadedKey = '', loadSeq = 0, appliedSeq = 0
 
 function applyLiveTick() {
   const t = liveTick, symbol = $('symbol').value, tf = $('tf').value;
+  if (t && t.symbol === symbol) updateD1PanelFromTick(t);
   if (!t || !liveBar || t.symbol !== symbol || loadedKey !== symbol + '|' + tf) return;
   if (!(t.bid > 0) || !(t.time_msc > 0)) return;
   const sec = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 }[tf];
@@ -3866,6 +3973,18 @@ function ensureD1Option(available) {
   if (available && !option) select.add(new Option('D1', 'D1'));
   else if (!available && option) option.remove();
 }
+async function refreshD1Panel() {
+  if (!apiAccessGranted || document.hidden) return;
+  const symbol = $('symbol').value;
+  try {
+    const r = await apiFetch(API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol) + '&timeframe=D1&limit=10', { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    if ($('symbol').value !== symbol || !Array.isArray(d.candles)) return;
+    setD1PanelCandles(d.candles);
+  } catch (_) {}
+}
+
 async function syncD1Option() {
   if (!apiAccessGranted) return;
   const symbol = $('symbol').value;
@@ -3875,6 +3994,7 @@ async function syncD1Option() {
     const d = await r.json();
     if ($('symbol').value !== symbol || !Array.isArray(d.candles)) return;
     const available = d.candles.length > 0;
+    setD1PanelCandles(d.candles);
     const wasD1 = $('tf').value === 'D1';
     ensureD1Option(available);
     if (!available && wasD1) {
@@ -5287,6 +5407,7 @@ function applyChartDimensions() {
     renderRealLines();
     renderAskLine();
   }
+  drawD1Panel();
 }
 const chartResizeObserver = new ResizeObserver(applyChartDimensions);
 chartResizeObserver.observe($('priceChart'));
