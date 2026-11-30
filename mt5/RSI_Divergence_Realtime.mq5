@@ -199,6 +199,7 @@ void ClearAll();
 void SendDivergenceNotify(string sym, string tfStr, string divType, string direction, string timeStr);
 void WriteHistoricalDivergence(string sym, string tfStr, bool isBearish, bool isRegular, datetime t1, double rsi1, double price1, datetime t2, double rsi2, double price2, double volRatio);
 void WriteRTDivergence(string sym, string tfStr, bool isBearish, bool isRegular, datetime t1, double rsi1, double price1, datetime t2, double rsi2, double price2);
+bool IsRTDivergenceInvalidated(string sym, ENUM_TIMEFRAMES tf, bool isBearish, datetime t2, double price2);
 void ClearInactiveRTDivergence(string sym, string tfStr, ENUM_TIMEFRAMES tf);
 void ClearAllDivergenceData(string sym, string tfStr);
 void CleanupOldSignals();
@@ -1198,49 +1199,53 @@ void WriteRTDivergence(string sym, string tfStr, bool isBearish, bool isRegular,
    GlobalVariableSet(prefix + type + "_ACTIVE", 1);
 }
 
+bool IsRTDivergenceInvalidated(string sym, ENUM_TIMEFRAMES tf, bool isBearish, datetime t2, double price2)
+{
+   if(t2 <= 0 || price2 <= 0) return true;
+
+   int divShift = iBarShift(sym, tf, t2, false);
+   if(divShift < 0) return false;
+
+   // Du so nen xac nhan swing (hoac vuot cua so RT) -> tat RT de nhung cho HIST
+   int confirmBars = MathMax(1, MS_SwingBars);
+   if(divShift >= confirmBars || divShift > MS_BARS_DEFAULT) return true;
+
+   // Bi pha vo cuc tri T2 -> tat RT
+   for(int i = divShift - 1; i >= 0; i--)
+   {
+      if(isBearish)
+      {
+         double hi = iHigh(sym, tf, i);
+         if(hi > 0 && hi > price2) return true;
+      }
+      else
+      {
+         double lo = iLow(sym, tf, i);
+         if(lo > 0 && lo < price2) return true;
+      }
+   }
+   return false;
+}
+
 void ClearInactiveRTDivergence(string sym, string tfStr, ENUM_TIMEFRAMES tf)
 {
+   if(!EnableSignalOutput) return;
    string prefix = "DIVDATA_" + sym + "_" + tfStr + "_";
-   datetime nowGmt7 = TimeGMT7();
 
    if(GlobalVariableCheck(prefix + "BEAR_ACTIVE") && GlobalVariableGet(prefix + "BEAR_ACTIVE") == 1)
    {
-      bool shouldClear = false;
-      if(GlobalVariableCheck(prefix + "BEAR_TIME"))
-      {
-         if(nowGmt7 - (datetime)GlobalVariableGet(prefix + "BEAR_TIME") > 10) shouldClear = true;
-      }
-      else shouldClear = true;
-      if(!shouldClear && GlobalVariableCheck(prefix + "BEAR_T2"))
-      {
-         datetime t2 = (datetime)GlobalVariableGet(prefix + "BEAR_T2");
-         double price2 = GlobalVariableGet(prefix + "BEAR_PRICE2");
-         int divShift = iBarShift(sym, tf, t2);
-         if(divShift >= 0)
-            for(int i = divShift - 1; i >= 0; i--)
-               if(iHigh(sym, tf, i) > price2) { shouldClear = true; break; }
-      }
-      if(shouldClear) GlobalVariableSet(prefix + "BEAR_ACTIVE", 0);
+      datetime t2 = GlobalVariableCheck(prefix + "BEAR_T2") ? (datetime)GlobalVariableGet(prefix + "BEAR_T2") : 0;
+      double price2 = GlobalVariableCheck(prefix + "BEAR_PRICE2") ? GlobalVariableGet(prefix + "BEAR_PRICE2") : 0.0;
+      if(IsRTDivergenceInvalidated(sym, tf, true, t2, price2))
+         GlobalVariableSet(prefix + "BEAR_ACTIVE", 0);
    }
 
    if(GlobalVariableCheck(prefix + "BULL_ACTIVE") && GlobalVariableGet(prefix + "BULL_ACTIVE") == 1)
    {
-      bool shouldClear = false;
-      if(GlobalVariableCheck(prefix + "BULL_TIME"))
-      {
-         if(nowGmt7 - (datetime)GlobalVariableGet(prefix + "BULL_TIME") > 10) shouldClear = true;
-      }
-      else shouldClear = true;
-      if(!shouldClear && GlobalVariableCheck(prefix + "BULL_T2"))
-      {
-         datetime t2 = (datetime)GlobalVariableGet(prefix + "BULL_T2");
-         double price2 = GlobalVariableGet(prefix + "BULL_PRICE2");
-         int divShift = iBarShift(sym, tf, t2);
-         if(divShift >= 0)
-            for(int i = divShift - 1; i >= 0; i--)
-               if(iLow(sym, tf, i) < price2) { shouldClear = true; break; }
-      }
-      if(shouldClear) GlobalVariableSet(prefix + "BULL_ACTIVE", 0);
+      datetime t2 = GlobalVariableCheck(prefix + "BULL_T2") ? (datetime)GlobalVariableGet(prefix + "BULL_T2") : 0;
+      double price2 = GlobalVariableCheck(prefix + "BULL_PRICE2") ? GlobalVariableGet(prefix + "BULL_PRICE2") : 0.0;
+      if(IsRTDivergenceInvalidated(sym, tf, false, t2, price2))
+         GlobalVariableSet(prefix + "BULL_ACTIVE", 0);
    }
 }
 
@@ -1288,8 +1293,6 @@ void PrintStrongSignalOnce(SSymbolTFData &data, string sym, string tfStr, string
 
 void AddTodaySignal(string sym, string tfStr, string type, string divType, string signalType, datetime time1, datetime time2, double price1, double price2, double rsi1, double rsi2, int score, string strength, int strongThreshold, double rsiDiff, double volumeRatio, double rejectionScore, int trendBonus, int distanceBars, double currentRSI)
 {
-   // RT la mot ban ghi hien hanh cho moi Symbol/TF/huong/loai phan ky.
-   // Khi pivot thay doi, cap nhat ban ghi cu thay vi them dong moi.
    for(int i = 0; i < g_todaySignalCount; i++)
    {
       if(g_todaySignals[i].sym == sym && g_todaySignals[i].tfStr == tfStr &&
@@ -1745,8 +1748,8 @@ void OnTimer()
       {
          int idx = GetSymbolTFIndex(sym, PERIOD_M15);
          if(idx == -1) idx = InitSymTF(sym, PERIOD_M15, "M15");
-         if(marketOpen) ProcessSymbolTF(idx, rtLines, rtCount, histLines, histTimes, histCount);
          ClearInactiveRTDivergence(sym, "M15", PERIOD_M15);
+         if(marketOpen) ProcessSymbolTF(idx, rtLines, rtCount, histLines, histTimes, histCount);
          if(scannedSymbols != "") scannedSymbols += ";";
          scannedSymbols += sym + "|M15";
       }
@@ -2051,23 +2054,14 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
    }
 
    // ====================== REALTIME ======================
-   // Moi chu ky quet deu danh gia lai trang thai RT tu dau.
-   // Cac candidate hop le ben duoi se bat ACTIVE=1 va ghi de du lieu moi;
-   // neu khong con candidate, ACTIVE giu 0 de dashboard va today-list loai bo.
-   if(EnableSignalOutput)
-   {
-      string rtPrefix = "DIVDATA_" + sym + "_" + tfStr + "_";
-      GlobalVariableSet(rtPrefix + "BEAR_ACTIVE", 0);
-      GlobalVariableSet(rtPrefix + "BULL_ACTIVE", 0);
-   }
+   // Khong ep ACTIVE = 0 o day: duy tri line RT den khi du nen xac nhan (nhung cho HIST)
+   // hoac bi pha vo; neu co cuc tri moi hop le thi cap nhat/ve lai theo cuc tri moi.
    SPivot refPv;
    double lastSwingHigh = highCount > 0 ? highs[highCount - 1].price : 0;
    double curRSI = GetRSI(arrSymTF[idx].rsiBuf, 0);
 
    int startRT = MathMax(0, MS_SwingBars - 1);   // gom ca nen dang chay
    // --- BEARISH REGULAR ---
-   // Chon cuc dai RSI trong cua so realtime, sau do lay High cua chinh nen do.
-   // Khong dung RSI hien tai (shift 0) lam dieu kien kich hoat.
    if(highCount > 0)
    {
       double rtMaxRSI = -DBL_MAX, priceAtMaxRSI = 0;
@@ -2129,7 +2123,6 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
    }
 
    // --- BULLISH REGULAR ---
-   // Chon cuc tieu RSI trong cua so realtime, sau do lay Low cua chinh nen do.
    if(lowCount > 0)
    {
       double rtMinRSI = DBL_MAX, priceAtMinRSI = 0;
