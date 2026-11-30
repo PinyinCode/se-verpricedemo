@@ -1204,24 +1204,24 @@ void WriteRTDivergence(string sym, string tfStr, bool isBearish, bool isRegular,
 void ClearInactiveRTDivergence(string sym, string tfStr, ENUM_TIMEFRAMES tf)
 {
    string prefix = "DIVDATA_" + sym + "_" + tfStr + "_";
-   datetime nowGmt7 = TimeGMT7();
 
+   // Khong het han RT theo thoi gian.
+   // Giu du lieu/duong RT cho den khi gia thuc su pha cuc tri tham chieu.
    if(GlobalVariableCheck(prefix + "BEAR_ACTIVE") && GlobalVariableGet(prefix + "BEAR_ACTIVE") == 1)
    {
       bool shouldClear = false;
-      if(GlobalVariableCheck(prefix + "BEAR_TIME"))
-      {
-         if(nowGmt7 - (datetime)GlobalVariableGet(prefix + "BEAR_TIME") > 10) shouldClear = true;
-      }
-      else shouldClear = true;
-      if(!shouldClear && GlobalVariableCheck(prefix + "BEAR_T2"))
+      if(GlobalVariableCheck(prefix + "BEAR_T2") && GlobalVariableCheck(prefix + "BEAR_PRICE2"))
       {
          datetime t2 = (datetime)GlobalVariableGet(prefix + "BEAR_T2");
          double price2 = GlobalVariableGet(prefix + "BEAR_PRICE2");
          int divShift = iBarShift(sym, tf, t2);
          if(divShift >= 0)
+         {
             for(int i = divShift - 1; i >= 0; i--)
+            {
                if(iHigh(sym, tf, i) > price2) { shouldClear = true; break; }
+            }
+         }
       }
       if(shouldClear) GlobalVariableSet(prefix + "BEAR_ACTIVE", 0);
    }
@@ -1229,19 +1229,18 @@ void ClearInactiveRTDivergence(string sym, string tfStr, ENUM_TIMEFRAMES tf)
    if(GlobalVariableCheck(prefix + "BULL_ACTIVE") && GlobalVariableGet(prefix + "BULL_ACTIVE") == 1)
    {
       bool shouldClear = false;
-      if(GlobalVariableCheck(prefix + "BULL_TIME"))
-      {
-         if(nowGmt7 - (datetime)GlobalVariableGet(prefix + "BULL_TIME") > 10) shouldClear = true;
-      }
-      else shouldClear = true;
-      if(!shouldClear && GlobalVariableCheck(prefix + "BULL_T2"))
+      if(GlobalVariableCheck(prefix + "BULL_T2") && GlobalVariableCheck(prefix + "BULL_PRICE2"))
       {
          datetime t2 = (datetime)GlobalVariableGet(prefix + "BULL_T2");
          double price2 = GlobalVariableGet(prefix + "BULL_PRICE2");
          int divShift = iBarShift(sym, tf, t2);
          if(divShift >= 0)
+         {
             for(int i = divShift - 1; i >= 0; i--)
+            {
                if(iLow(sym, tf, i) < price2) { shouldClear = true; break; }
+            }
+         }
       }
       if(shouldClear) GlobalVariableSet(prefix + "BULL_ACTIVE", 0);
    }
