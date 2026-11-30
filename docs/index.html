@@ -1989,8 +1989,31 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 const LOCK_STORAGE = 'chartRealSltpLocked';
 let realSltpLocked = (() => {
-  try { return localStorage.getItem(LOCK_STORAGE) === '1'; } catch { return false; }
+  try {
+    const saved = localStorage.getItem(LOCK_STORAGE);
+    return saved == null ? true : saved === '1';
+  } catch { return true; }
 })();
+let lastKnownOrderIds = null;
+function lockForNewOrders(positions, pendingOrders) {
+  const ids = new Set();
+  (positions || []).forEach(p => {
+    const id = String(getPositionId(p) || '').trim();
+    if (id) ids.add('P:' + id);
+  });
+  (pendingOrders || []).forEach(o => {
+    const id = String(getPendingId(o) || '').trim();
+    if (id) ids.add('O:' + id);
+  });
+  const hasNewOrder = lastKnownOrderIds === null
+    ? ids.size > 0
+    : [...ids].some(id => !lastKnownOrderIds.has(id));
+  lastKnownOrderIds = ids;
+  if (hasNewOrder) {
+    realSltpLocked = true;
+    try { localStorage.setItem(LOCK_STORAGE, '1'); } catch (_) {}
+  }
+}
 function applyLockState() {
   const btn = $('lockButton');
   if (!btn) return;
@@ -2005,6 +2028,7 @@ function toggleLock() {
   realSltpLocked = !realSltpLocked;
   try { localStorage.setItem(LOCK_STORAGE, realSltpLocked ? '1' : '0'); } catch (_) {}
   applyLockState();
+  renderRealLines();
 }
 
 const priceChart = LightweightCharts.createChart($('priceChart'), {
@@ -4164,6 +4188,7 @@ function renderChartPositions(positions, pendingOrders = []) {
   const rows = Array.isArray(positions) ? positions : [];
   const pendingRows = Array.isArray(pendingOrders) ? pendingOrders : [];
   chartOpenPositions = rows; chartPendingOrders = pendingRows;
+  lockForNewOrders(rows, pendingRows);
   $('positionCount').textContent = String(rows.length + pendingRows.length);
   $('openPositionsMeta').textContent = rows.length + ' vị thế';
   $('pendingOrdersMeta').textContent = pendingRows.length + ' lệnh chờ';
