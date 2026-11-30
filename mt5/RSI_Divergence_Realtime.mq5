@@ -1,11 +1,11 @@
 //+------------------------------------------------------------------+
 //|                   RSI_Divergence_Realtime_Pro.mq5                |
-//|   Professional Realtime Divergence - Score System + Clean Extreme|
-//|   Version 2.00  |  Giữ nguyên kiến trúc + nâng cấp chất lượng RT |
+//|   Pro Edition + Dedicated Hidden Rules + Strict Scoring          |
+//|   Version 2.07  |  Synced with TRADE_V9_PAPER (v3.29)            |
 //+------------------------------------------------------------------+
 #property copyright "Copyright 2026"
 #property link      "https://www.mql5.com"
-#property version   "2.00"
+#property version   "2.07"
 #property indicator_chart_window
 #property indicator_buffers 1
 #property indicator_plots   1
@@ -33,12 +33,10 @@ input bool EnablePushNotify = true;
 input int NotifyCooldownMinutes = 5;
 input double VolumeAutoRatio = 1.2;
 input int MS_SwingBars = 3;
-input int VolumeLookbackBars = 1;
 input bool RT_RequireMonotonicMove = true;
 input int RT_ConsecutiveBars = 1;
 input bool EnableSignalOutput = true;
 input int SignalExpirySeconds = 300;
-input int RTPrintCooldownSeconds = 60;
 input double RT_RetrackATRMultiplier = 0.3;
 input string ExcludeSymbols = "";
 input int    MaxQuoteAgeSeconds    = 600;
@@ -49,16 +47,22 @@ input int    MaxDivBars            = 60;
 input double MinRSIDiff            = 3.0;
 input double SellMinRSI            = 60.0;
 input double BuyMaxRSI             = 40.0;
-input double RTSellMinCurrentRSI   = 45.0;   // siết nhẹ hơn bản cũ
+input double RTSellMinCurrentRSI   = 45.0;
 input double RTBuyMaxCurrentRSI    = 55.0;
 input bool   RT_EnableHidden       = false;
+
+input group "=== Quy tac rieng cho Hidden Divergence (RT) ==="
+input double HiddenSellMinCurrentRSI = 35.0;
+input double HiddenBuyMaxCurrentRSI  = 65.0;
+input int    HiddenMinScore          = 65;
+input bool   HiddenRequireCandleClose = true;
 
 input group "=== Loc chat luong tin hieu ==="
 input int    SweepLookbackBars     = 20;
 input int    SignalCooldownBars    = 8;
 input bool   ShowOnlyStrongRT      = true;
-input int    MinStrongScore        = 72;     // NEW: Điểm tối thiểu để thành STRONG
-input int    MinDisplayScore       = 55;     // NEW: Điểm tối thiểu để hiện trên panel
+input int    MinStrongScore        = 72;
+input int    MinDisplayScore       = 55;
 
 input group "=== Loc xu huong theo phien ==="
 input bool   EnableTrendFilter        = true;
@@ -69,12 +73,16 @@ input int    TrendMinDayBars          = 8;
 
 input group "=== Xac nhan Reject ==="
 input bool   RejectOnCandleClose   = false;
-input int    RejectMaxBarsAfter    = 2;      // nới nhẹ so với bản cũ
+input int    RejectMaxBarsAfter    = 2;
 input double RejectMinWickRatio    = 0.45;
 input double RejectMinRangeATR     = 0.28;
 input double RejectMinBreakATR     = 0.04;
 input double RejectMinCloseBackATR = 0.015;
 input bool   RejectRequireCloseDiv = false;
+
+input group "=== Realtime Safety (v2.07) ==="
+input double RT_MinSLDistanceATR   = 0.3;    // SL toi thieu (x ATR) tranh broker reject
+input bool   RT_CheckTradeTimeOnEmit = true; // Chan emit ngoai gio
 
 input group "=== Direct EA Signal ==="
 input bool   PublishToDirectEA_GV    = true;
@@ -86,37 +94,37 @@ input int    EaResendSeconds         = 30;
 //+------------------------------------------------------------------+
 int      g_brokerToGMTOffset     = 0;
 datetime g_lastBrokerOffsetSync  = 0;
-datetime g_lastScanM15           = 0, g_lastScanH1 = 0;
 datetime g_todayStartGMT7        = 0;
 
 struct SSymbolTFData
 {
    string sym; ENUM_TIMEFRAMES tf; string tfStr; int rsiHandle; int atrHandle;
    datetime lastBullNotifyBar, lastBearNotifyBar, lastBullNotifyTime, lastBearNotifyTime;
-   double bearSL, bullSL; datetime bearSLTime, bullSLTime;
-   double maxVolBear, maxVolBull;
-   double prevHighPrice, lastHighPrice, prevHighRSI, lastHighRSI;
-   datetime prevHighTime, lastHighTime;
-   double prevLowPrice, lastLowPrice, prevLowRSI, lastLowRSI;
-   datetime prevLowTime, lastLowTime;
-   int lastHighShift, lastLowShift; double rsiBuf[];
-   string histBearDisplay, histBullDisplay; datetime histBearTime, histBullTime;
-   datetime lastStrongSignalPrintTime; string lastStrongSignalKey;
-   string lastDirectEaSignalKey; datetime lastDirectEaSignalTime;
-   string lastSentSignalKey; datetime lastSentSignalTime;
-
    double lastBearRegRTPrice, lastBearHidRTPrice, lastBullRegRTPrice, lastBullHidRTPrice;
    datetime lastBearRegRTTime, lastBearHidRTTime, lastBullRegRTTime, lastBullHidRTTime;
    datetime firedBearReg, firedBearHid, firedBullReg, firedBullHid;
+   string lastStrongSignalKey;
+   string lastDirectEaSignalKey; datetime lastDirectEaSignalTime;
+   double rsiBuf[];
 
-   // NEW
-   datetime lastBarTime;
-   double   lastCloseForRT;
+   // ATR cache
+   double   cachedATR;
+   datetime cachedATRBarTime;
+
+   // Rejection cache (chi khi RejectOnCandleClose=true)
+   bool     cachedRejValid;
+   bool     cachedRejValue;
+   double   cachedRejScore;
+   int      cachedRejShift;
+   bool     cachedRejIsBear;
+   bool     cachedRejIsRegular;
+   datetime cachedRejBarTime;
 };
 
 struct SPivot { int shift; double price; double rsi; datetime time; };
 struct SRTLine { string text; datetime time; bool isToday; int score; };
 struct STodaySignal { string sym, tfStr, type, divType, signalType; datetime time, time1, time2; double price1, price2, rsi1, rsi2; };
+struct STrendCache { string sym; long dayId; int trend; };
 
 struct SHudConfig
 {
@@ -126,14 +134,13 @@ struct SHudConfig
 
 SSymbolTFData arrSymTF[];
 STodaySignal g_todaySignals[];
+STrendCache g_trendCache[];
 int g_todaySignalCount = 0;
-datetime g_lastUpdateTime = 0;
 int g_heartbeatCounter = 0;
 bool g_heartbeatState = false;
 uint g_lastScanDurationMs = 0;
 color g_statusColor = clrDimGray;
 string g_statusText = "KHỞI TẠO...";
-string g_latestRTSignal = "";
 bool g_firstScanDone = false;
 int g_sessionHours[];
 string g_trendBlockKeys = "";
@@ -141,8 +148,6 @@ uint g_lastScanTick = 0;
 string g_latestPanel = "";
 int g_closedMarkets = 0;
 datetime g_initTime = 0;
-datetime g_lastRTPrintTime = 0;
-int g_lastRTCount = 0;
 bool g_isNewsBlocked = false;
 datetime g_lastNewsCheckTime = 0;
 
@@ -152,7 +157,6 @@ datetime g_lastNewsCheckTime = 0;
 void SyncBrokerGMTOffset(bool force = false);
 datetime TimeGMT7();
 datetime ServerTimeToGMT7(datetime serverTime);
-datetime GetGMT7Now();
 void UpdateTodayBounds();
 bool IsInScanTime();
 bool IsNewsFilterEnabledEffective();
@@ -163,6 +167,7 @@ double GetCurrentSpreadPrice(string sym);
 ENUM_TIMEFRAMES StringToEnum(string tfStr);
 bool IsSymbolExcluded(string sym);
 bool IsInTradeTime(datetime signalTime);
+bool IsSignalInSameCandleAsEA(string sym, ENUM_TIMEFRAMES tf, datetime sigTimeServer);
 bool GetGvBool(string name, bool defVal);
 bool IsHourAllowed(int h);
 bool IsRejection(int idx, string sym, ENUM_TIMEFRAMES tf, bool isBear, bool isRegular, double level, int extShift, datetime oldTime, double &rejectScore);
@@ -174,14 +179,13 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
 int CollectPivots(string sym, ENUM_TIMEFRAMES tf, double &buf[], bool isHigh, SPivot &pivots[]);
 bool IsSweepExtreme(string sym, ENUM_TIMEFRAMES tf, bool isBear, int shift, double price);
 bool IsHistPairDivergence(string sym, ENUM_TIMEFRAMES tf, SPivot &pivots[], int k, bool isBear, bool &isReg, double &vol);
-bool IsTrendAllowed(string sym, ENUM_TIMEFRAMES tf, bool isBear, datetime extTime, datetime oldTime, int &trendBonus);
-bool IsRTQualified(int idx, string sym, ENUM_TIMEFRAMES tf, bool isBear, bool isRegular, int shift, double price, datetime extTime, datetime firedTime, double level, datetime oldTime);
+bool IsTrendAllowed(string sym, ENUM_TIMEFRAMES tf, bool isBear, datetime extTime, datetime oldTime, int &trendBonus, bool strictCounter = false);
+bool IsRTQualified(int idx, string sym, ENUM_TIMEFRAMES tf, bool isBear, bool isRegular, int shift, double price, datetime extTime, datetime firedTime, double level, datetime oldTime, bool hasReject, int &outTrendBonus, bool strictCounter = false);
 bool FindDivergence(string sym, ENUM_TIMEFRAMES tf, double &buf[], bool isBear, bool isRegular, int newShift, double newPrice, double newRSI, SPivot &pivots[], bool needMonotonic, SPivot &refPv);
 double GetRSI(double &buf[], int shift);
 bool IsRSISwingHigh(double &buf[], int shift);
 bool IsRSISwingLow(double &buf[], int shift);
 double GetVolumeRatioAtShift(string sym, int shift, ENUM_TIMEFRAMES tf);
-bool CheckMiddleValid(string sym, ENUM_TIMEFRAMES tf, int shift2, int shift1, datetime refTime, bool isHigh);
 bool IsMonotonicStructure(string sym, ENUM_TIMEFRAMES tf, int shiftNew, int shiftOld, bool isBearish);
 double CalcVolumeRatio(string sym, ENUM_TIMEFRAMES tf, int shift, int bars, int maLen);
 bool IsReversalCandle(string sym, ENUM_TIMEFRAMES tf, int shift);
@@ -200,48 +204,174 @@ void ClearInactiveRTDivergence(string sym, string tfStr, ENUM_TIMEFRAMES tf);
 void ClearAllDivergenceData(string sym, string tfStr);
 void CleanupOldSignals();
 void PrintStrongSignalOnce(SSymbolTFData &data, string sym, string tfStr, string type, string divType, double entryPrice, double slPrice, datetime signalTime, string signalKey);
-void PrintRTSignalChange(int currentRTCount, string comment);
 void WriteStrongSignalToGV(string sym, string tfStr, string type, double entryPrice, double slPrice, double highPrice, double lowPrice, bool isStrong, string divType, datetime signalTime, double score = 0);
 void PublishScanSymbols(string symbols);
 void PublishTodaySignals();
 void CleanupInvalidRTTodaySignals();
 bool IsValidSLForDirection(string type, double entryPrice, double slPrice);
+double ComputeSafeSLPrice(int idx, string sym, ENUM_TIMEFRAMES tf, bool isBear, bool isRegular, double extPrice, double refPrice, double spreadVal);
 void PublishDirectSignalToEA_GV(int idx, string sym, ENUM_TIMEFRAMES tf, string side, string orderType, double entryPrice, double slPrice, double tpPrice, datetime signalTime, string signalKey);
-void EmitRealtimeSignal(int idx, string sym, ENUM_TIMEFRAMES tf, string tfStr, string side, string divType, bool isStrong, double entryPrice, double slPrice, double tpPrice, double refPrice1, double refPrice2, double volRatio, datetime signalTime, string signalKey, int score);
+void EmitRealtimeSignal(int idx, string sym, ENUM_TIMEFRAMES tf, string side, bool isStrong, double entryPrice, double slPrice, double tpPrice, datetime signalTime, string signalKey);
+bool IsSLDistanceValid(int idx, string sym, ENUM_TIMEFRAMES tf, string side, double entry, double sl);
+int CalculateRTScore(bool isBear, bool isRegular, double rsiDiff, double volRatio, double rejectScore, int trendBonus, int distanceBars, double currentRSI);
+int CalculateHiddenScore(bool isBear, double rsiDiff, double volRatio, double rejectScore, int trendBonus, int distanceBars, double currentRSI);
+void EmitRTMatchedCandidate(int idx, string sym, ENUM_TIMEFRAMES tf, string tfStr,
+                            bool isBear, bool isRegular, int extShift, double extPrice,
+                            double extRSI, datetime extTime, const SPivot &refPv,
+                            double rejectScore, int trendBonus, double peakVolRatio,
+                            double curRSI, double lastSwingHigh,
+                            SRTLine &rtLines[], int &rtCount, datetime todayStartGMT7);
 
 //+------------------------------------------------------------------+
-//| SCORE SYSTEM (NEW)                                               |
+//| ATR CACHE                                                        |
+//+------------------------------------------------------------------+
+double GetATRValue(int idx, string sym, ENUM_TIMEFRAMES tf, int p)
+{
+   if(idx < 0 || idx >= ArraySize(arrSymTF)) return 0;
+   datetime bt = iTime(sym, tf, 0);
+   if(arrSymTF[idx].cachedATRBarTime == bt && arrSymTF[idx].cachedATR > 0)
+      return arrSymTF[idx].cachedATR;
+
+   if(arrSymTF[idx].atrHandle == INVALID_HANDLE)
+      arrSymTF[idx].atrHandle = iATR(sym, tf, p);
+   int h = arrSymTF[idx].atrHandle;
+   if(h == INVALID_HANDLE) return 0;
+
+   double b[]; ArraySetAsSeries(b, true);
+   if(CopyBuffer(h, 0, 0, 1, b) <= 0) return 0;
+   double v = (b[0] > 0 && MathIsValidNumber(b[0])) ? b[0] : 0;
+   arrSymTF[idx].cachedATR = v;
+   arrSymTF[idx].cachedATRBarTime = bt;
+   return v;
+}
+
+//+------------------------------------------------------------------+
+//| SL DISTANCE & SAFE SL FLOOR                                      |
+//+------------------------------------------------------------------+
+double GetMinSafeSLDistance(int idx, string sym, ENUM_TIMEFRAMES tf, double spread)
+{
+   double pt = SymbolInfoDouble(sym, SYMBOL_POINT);
+   if(pt <= 0) pt = _Point;
+   long stopsLvl = SymbolInfoInteger(sym, SYMBOL_TRADE_STOPS_LEVEL);
+   double minDist = (double)MathMax(0, stopsLvl) * pt + spread * 1.2;
+   minDist = MathMax(minDist, spread * 3.0);
+   if(RT_MinSLDistanceATR > 0.0)
+   {
+      double atr = GetATRValue(idx, sym, tf, 14);
+      if(atr > 0) minDist = MathMax(minDist, atr * RT_MinSLDistanceATR);
+   }
+   return MathMax(minDist, pt * 10.0);
+}
+
+bool IsSLDistanceValid(int idx, string sym, ENUM_TIMEFRAMES tf, string side, double entry, double sl)
+{
+   if(entry <= 0 || sl <= 0) return false;
+   double spread = GetCurrentSpreadPrice(sym);
+   double minDist = GetMinSafeSLDistance(idx, sym, tf, spread);
+   if(side == "SELL") return (sl - entry) >= minDist;
+   if(side == "BUY")  return (entry - sl) >= minDist;
+   return false;
+}
+
+double ComputeSafeSLPrice(int idx, string sym, ENUM_TIMEFRAMES tf, bool isBear, bool isRegular,
+                          double extPrice, double refPrice, double spreadVal)
+{
+   double minDist = GetMinSafeSLDistance(idx, sym, tf, spreadVal);
+   if(isBear)
+   {
+      double rawSL = isRegular ? (extPrice + spreadVal) : (MathMax(refPrice, extPrice) + spreadVal);
+      if(rawSL <= extPrice || (rawSL - extPrice) < minDist)
+         rawSL = extPrice + minDist;
+      return rawSL;
+   }
+   else
+   {
+      double baseLow = isRegular ? extPrice : MathMin(refPrice > 0 ? refPrice : extPrice, extPrice);
+      double rawSL = baseLow - spreadVal;
+      if(rawSL <= 0 || rawSL >= extPrice || (extPrice - rawSL) < minDist)
+         rawSL = extPrice - minDist;
+      if(rawSL <= 0 && refPrice > 0 && refPrice < extPrice)
+         rawSL = refPrice;
+      return rawSL;
+   }
+}
+
+//+------------------------------------------------------------------+
+//| SCORE SYSTEM                                                     |
 //+------------------------------------------------------------------+
 int CalculateRTScore(bool isBear, bool isRegular, double rsiDiff, double volRatio,
                      double rejectScore, int trendBonus, int distanceBars, double currentRSI)
 {
    int score = 0;
-
-   // 1. Độ mạnh phân kỳ RSI (0-25)
-   double rsiStrength = MathMin(rsiDiff / 12.0, 1.0);
+   double cleanRsiDiff = MathMax(0.0, rsiDiff);
+   double rsiStrength = MathMax(0.0, MathMin(1.0, cleanRsiDiff / 15.0));
    score += (int)(rsiStrength * 25);
 
-   // 2. Volume (0-20)
-   double volStrength = MathMin((volRatio - 1.0) / 1.5, 1.0);
-   if(volRatio >= VolumeAutoRatio) score += (int)(volStrength * 20);
+   double denomVol = MathMax(0.5, VolumeAutoRatio);
+   if(volRatio >= VolumeAutoRatio)
+   {
+      double volStrength = MathMin(MathMax(0.0, (volRatio - VolumeAutoRatio) / denomVol + 0.25), 1.0);
+      score += (int)(volStrength * 20);
+   }
 
-   // 3. Rejection quality (0-30)
-   score += (int)(rejectScore * 30);
+   score += (int)(MathMax(0.0, MathMin(1.0, rejectScore)) * 30);
+   score += trendBonus;
 
-   // 4. Trend alignment (0-15)
-   score += trendBonus;   // 0, 8 hoặc 15
+   if(distanceBars >= 8 && distanceBars <= 35)      score += 10;
+   else if(distanceBars >= 5 && distanceBars <= 45) score += 5;
 
-   // 5. Distance quality (0-10)
-   if(distanceBars >= 8 && distanceBars <= 35) score += 10;
-   else if(distanceBars >= 5 && distanceBars <= 50) score += 6;
-   else score += 2;
+   if(isBear)
+   {
+      if(currentRSI >= 65.0)      score += 5;
+      else if(currentRSI >= 60.0) score += 2;
+      else if(currentRSI < 50.0)  score -= 10;
+      else if(currentRSI < 55.0)  score -= 5;
+   }
+   else
+   {
+      if(currentRSI <= 35.0)      score += 5;
+      else if(currentRSI <= 40.0) score += 2;
+      else if(currentRSI > 50.0)  score -= 10;
+      else if(currentRSI > 45.0)  score -= 5;
+   }
+   return MathMax(0, MathMin(100, score));
+}
 
-   // 6. Vùng RSI hiện tại (bonus/phạt nhẹ)
-   if(isBear && currentRSI >= 60) score += 5;
-   if(!isBear && currentRSI <= 40) score += 5;
-   if(isBear && currentRSI < 48) score -= 8;
-   if(!isBear && currentRSI > 52) score -= 8;
+int CalculateHiddenScore(bool isBear, double rsiDiff, double volRatio,
+                         double rejectScore, int trendBonus, int distanceBars, double currentRSI)
+{
+   int score = 0;
+   double cleanRsiDiff = MathMax(0.0, rsiDiff);
+   double rsiStrength = MathMax(0.0, MathMin(1.0, cleanRsiDiff / 15.0));
+   score += (int)(rsiStrength * 25);
 
+   double denomVol = MathMax(0.5, VolumeAutoRatio);
+   if(volRatio >= VolumeAutoRatio)
+   {
+      double volStrength = MathMin(MathMax(0.0, (volRatio - VolumeAutoRatio) / denomVol + 0.25), 1.0);
+      score += (int)(volStrength * 20);
+   }
+
+   score += (int)(MathMax(0.0, MathMin(1.0, rejectScore)) * 25);
+
+   int hidTrendScore = 0;
+   if(trendBonus > 0)      hidTrendScore = 20;
+   else if(trendBonus < 0) hidTrendScore = -10;
+   score += hidTrendScore;
+
+   if(distanceBars >= 6 && distanceBars <= 40)      score += 10;
+   else if(distanceBars >= 5 && distanceBars <= 50) score += 5;
+
+   if(!isBear)
+   {
+      if(currentRSI >= 35.0 && currentRSI <= 55.0)      score += 5;
+      else if(currentRSI > 62.0 || currentRSI < 28.0) score -= 6;
+   }
+   else
+   {
+      if(currentRSI >= 45.0 && currentRSI <= 65.0)      score += 5;
+      else if(currentRSI < 38.0 || currentRSI > 72.0) score -= 6;
+   }
    return MathMax(0, MathMin(100, score));
 }
 
@@ -267,10 +397,8 @@ void PublishDirectSignalToEA_GV(int idx, string sym, ENUM_TIMEFRAMES tf,
       arrSymTF[idx].lastDirectEaSignalTime = nowGmt7;
    }
 
-   string symUp = sym;
-   StringToUpper(symUp);
+   string symUp = sym; StringToUpper(symUp);
    string pfx = "GV_IND_" + symUp + "_";
-
    long symSeq = (long)GlobalVariableGet(pfx + "SEQ") + 1;
    double otCode = 0.0;
    if(orderType == "BUY_LIMIT") otCode = 1.0;
@@ -294,21 +422,21 @@ void PublishDirectSignalToEA_GV(int idx, string sym, ENUM_TIMEFRAMES tf,
    GlobalVariableSet("GV_IND_SIG_SEQ", (double)totalSeq);
 }
 
-void EmitRealtimeSignal(int idx, string sym, ENUM_TIMEFRAMES tf, string tfStr,
-                        string side, string divType, bool isStrong,
+void EmitRealtimeSignal(int idx, string sym, ENUM_TIMEFRAMES tf,
+                        string side, bool isStrong,
                         double entryPrice, double slPrice, double tpPrice,
-                        double refPrice1, double refPrice2, double volRatio,
-                        datetime signalTime, string signalKey, int score)
+                        datetime signalTime, string signalKey)
 {
    if(SendOnlyStrongSignal && !isStrong) return;
    if(entryPrice <= 0 || slPrice <= 0) return;
    if(!IsValidSLForDirection(side, entryPrice, slPrice)) return;
-
+   if(!IsSLDistanceValid(idx, sym, tf, side, entryPrice, slPrice)) return;
+   if(RT_CheckTradeTimeOnEmit && !IsInTradeTime(signalTime)) return;
    PublishDirectSignalToEA_GV(idx, sym, tf, side, "MARKET", entryPrice, slPrice, tpPrice, signalTime, signalKey);
 }
 
 //+------------------------------------------------------------------+
-//| HUD + TIME + NEWS (giữ nguyên)                                   |
+//| HUD + TIME                                                       |
 //+------------------------------------------------------------------+
 bool GetGvBool(string name, bool defVal)
 {
@@ -373,8 +501,6 @@ datetime ServerTimeToGMT7(datetime serverTime)
    return (serverTime - g_brokerToGMTOffset) + 7 * 3600;
 }
 
-datetime GetGMT7Now() { return TimeGMT7(); }
-
 void UpdateTodayBounds()
 {
    datetime n = TimeGMT7();
@@ -405,8 +531,7 @@ bool IsInScanTime()
    if(!IsTimeFilterEnabledEffective()) return true;
    SyncBrokerGMTOffset(false);
    datetime n = TimeGMT7();
-   MqlDateTime dt;
-   TimeToStruct(n, dt);
+   MqlDateTime dt; TimeToStruct(n, dt);
    return IsHourAllowed(dt.hour);
 }
 
@@ -426,9 +551,25 @@ bool IsNewsSafe()
 bool IsInTradeTime(datetime signalTime)
 {
    if(!IsTimeFilterEnabledEffective()) return true;
-   datetime gmt7Time = ServerTimeToGMT7(signalTime);
+   datetime gmt7Time = (signalTime > 0) ? ServerTimeToGMT7(signalTime) : TimeGMT7();
    MqlDateTime dt; TimeToStruct(gmt7Time, dt);
    return IsHourAllowed(dt.hour);
+}
+
+// V2.07: Cho phep tin hieu nam trong nen hien tai HOAC nen vua dong (shift >= 1)
+bool IsSignalInSameCandleAsEA(string sym, ENUM_TIMEFRAMES tf, datetime sigTimeServer)
+{
+   if(sigTimeServer <= 0) return true;
+   int tfSec = PeriodSeconds(tf);
+   if(tfSec <= 0) return true;
+
+   long nowGmt7 = (long)TimeGMT7();
+   long sigGmt7 = (long)ServerTimeToGMT7(sigTimeServer);
+   if(sigGmt7 > nowGmt7 + tfSec) return false;
+
+   long curBarStart = (nowGmt7 / tfSec) * tfSec;
+   long sigBarStart = (sigGmt7 / tfSec) * tfSec;
+   return (sigBarStart >= curBarStart - tfSec && sigBarStart <= curBarStart);
 }
 
 //+------------------------------------------------------------------+
@@ -439,18 +580,6 @@ void GetEnabledTimeframes(ENUM_TIMEFRAMES &tfs[], string &tss[])
    ArrayResize(tfs, 0); ArrayResize(tss, 0);
    if(EnableM15) { int i = ArraySize(tfs); ArrayResize(tfs, i+1); ArrayResize(tss, i+1); tfs[i] = PERIOD_M15; tss[i] = "M15"; }
    if(EnableH1)  { int i = ArraySize(tfs); ArrayResize(tfs, i+1); ArrayResize(tss, i+1); tfs[i] = PERIOD_H1;  tss[i] = "H1"; }
-}
-
-double GetATRValue(int idx, string sym, ENUM_TIMEFRAMES tf, int p)
-{
-   if(idx < 0 || idx >= ArraySize(arrSymTF)) return 0;
-   if(arrSymTF[idx].atrHandle == INVALID_HANDLE)
-      arrSymTF[idx].atrHandle = iATR(sym, tf, p);
-   int h = arrSymTF[idx].atrHandle;
-   if(h == INVALID_HANDLE) return 0;
-   double b[]; ArraySetAsSeries(b, true);
-   if(CopyBuffer(h, 0, 0, 1, b) <= 0) return 0;
-   return (b[0] > 0 && MathIsValidNumber(b[0])) ? b[0] : 0;
 }
 
 double GetCurrentSpreadPrice(string sym)
@@ -486,66 +615,100 @@ bool IsSymbolExcluded(string sym)
    return false;
 }
 
-bool IsRejection(int idx, string sym, ENUM_TIMEFRAMES tf, bool isBear, bool isRegular,
-                 double level, int extShift, datetime oldTime, double &rejectScore)
-{
-   rejectScore = 0.0;
-   int confirm = RejectOnCandleClose ? 1 : 0;
-   if(extShift < confirm || extShift > confirm + MathMax(0, RejectMaxBarsAfter)) return false;
-
-   double atr = GetATRValue(idx, sym, tf, 14);
-   if(atr <= 0) return false;
-
-   double o = iOpen(sym, tf, confirm);
-   double c = iClose(sym, tf, confirm);
-   if(o <= 0 || c <= 0) return false;
-   if(isBear ? (c >= o) : (c <= o)) return false;
-
-   double hi = iHigh(sym, tf, confirm confirm), lo = iLow(sym, tf, confirm);
-   for(int i = confirm + 1; i <= extShift; i++)
-   {
-      hi = MathMax(hi, iHigh(sym, tf, i));
-      lo = MathMin(lo, iLow(sym, tf, i));
-   }
-   double range = hi - lo;
-   if(range <= 0 || range < atr * RejectMinRangeATR) return false;
-
-   double pullback = isBear ? (hi - c) / range : (c - lo) / range;
-   if(pullback < RejectMinWickRatio) return false;
-
-   // Tính điểm Rejection (0.0 - 1.0)
-   double wickScore = MathMin(pullback / 0.85, 1.0);
-   double rangeScore = MathMin(range / (atr * 0.9), 1.0);
-   rejectScore = wickScore * 0.6 + rangeScore * 0.4;
-
-   if(isRegular)
-   {
-      double sweep = isBear ? (iHigh(sym, tf, extShift) - level) : (level - iLow(sym, tf, extShift));
-      double back  = isBear ? (level - c) : (c - level);
-      if(sweep < atr * RejectMinBreakATR || back < atr * RejectMinCloseBackATR) return false;
-      rejectScore = MathMin(rejectScore + 0.15, 1.0);
-   }
-   else
-   {
-      if(isBear ? (hi >= level) : (lo <= level)) return false;
-   }
-
-   if(RejectRequireCloseDiv)
-   {
-      double closeNew = iClose(sym, tf, extShift);
-      double closeOld = iClose(sym, tf, iBarShift(sym, tf, oldTime, false));
-      bool wantHigher = (isBear == isRegular);
-      if(wantHigher ? (closeNew <= closeOld) : (closeNew >= closeOld)) return false;
-   }
-   return true;
-}
-
 bool IsValidSLForDirection(string type, double entryPrice, double slPrice)
 {
    if(entryPrice <= 0 || slPrice <= 0) return false;
    if(type == "SELL") return (slPrice > entryPrice);
    if(type == "BUY")  return (slPrice < entryPrice);
    return false;
+}
+
+//+------------------------------------------------------------------+
+//| IsRejection (co cache khi RejectOnCandleClose=true)              |
+//+------------------------------------------------------------------+
+bool IsRejection(int idx, string sym, ENUM_TIMEFRAMES tf, bool isBear, bool isRegular,
+                 double level, int extShift, datetime oldTime, double &rejectScore)
+{
+   rejectScore = 0.0;
+
+   bool useCache = RejectOnCandleClose && idx >= 0 && idx < ArraySize(arrSymTF);
+   if(useCache)
+   {
+      datetime bt = iTime(sym, tf, 0);
+      if(arrSymTF[idx].cachedRejValid
+         && arrSymTF[idx].cachedRejBarTime == bt
+         && arrSymTF[idx].cachedRejShift == extShift
+         && arrSymTF[idx].cachedRejIsBear == isBear
+         && arrSymTF[idx].cachedRejIsRegular == isRegular)
+      {
+         rejectScore = arrSymTF[idx].cachedRejScore;
+         return arrSymTF[idx].cachedRejValue;
+      }
+   }
+
+   bool result = false;
+   do
+   {
+      int confirm = RejectOnCandleClose ? 1 : 0;
+      if(extShift < confirm || extShift > confirm + MathMax(0, RejectMaxBarsAfter)) break;
+
+      double atr = GetATRValue(idx, sym, tf, 14);
+      if(atr <= 0) break;
+
+      double o = iOpen(sym, tf, confirm);
+      double c = iClose(sym, tf, confirm);
+      if(o <= 0 || c <= 0) break;
+      if(isBear ? (c >= o) : (c <= o)) break;
+
+      double hi = iHigh(sym, tf, confirm), lo = iLow(sym, tf, confirm);
+      for(int i = confirm + 1; i <= extShift; i++)
+      {
+         hi = MathMax(hi, iHigh(sym, tf, i));
+         lo = MathMin(lo, iLow(sym, tf, i));
+      }
+      double range = hi - lo;
+      if(range <= 0 || range < atr * RejectMinRangeATR) break;
+
+      double pullback = isBear ? (hi - c) / range : (c - lo) / range;
+      if(pullback < RejectMinWickRatio) break;
+
+      double wickScore = MathMin(pullback / 0.85, 1.0);
+      double rangeScore = MathMin(range / (atr * 0.9), 1.0);
+      rejectScore = wickScore * 0.6 + rangeScore * 0.4;
+
+      if(isRegular)
+      {
+         double sweep = isBear ? (iHigh(sym, tf, extShift) - level) : (level - iLow(sym, tf, extShift));
+         double back  = isBear ? (level - c) : (c - level);
+         if(sweep < atr * RejectMinBreakATR || back < atr * RejectMinCloseBackATR) break;
+         rejectScore = MathMin(rejectScore + 0.15, 1.0);
+      }
+      else
+      {
+         if(isBear ? (hi >= level) : (lo <= level)) break;
+      }
+
+      if(RejectRequireCloseDiv)
+      {
+         double closeNew = iClose(sym, tf, extShift);
+         double closeOld = iClose(sym, tf, iBarShift(sym, tf, oldTime, false));
+         bool wantHigher = (isBear == isRegular);
+         if(wantHigher ? (closeNew <= closeOld) : (closeNew >= closeOld)) break;
+      }
+      result = true;
+   } while(false);
+
+   if(useCache)
+   {
+      arrSymTF[idx].cachedRejValid = true;
+      arrSymTF[idx].cachedRejValue = result;
+      arrSymTF[idx].cachedRejScore = rejectScore;
+      arrSymTF[idx].cachedRejShift = extShift;
+      arrSymTF[idx].cachedRejIsBear = isBear;
+      arrSymTF[idx].cachedRejIsRegular = isRegular;
+      arrSymTF[idx].cachedRejBarTime = iTime(sym, tf, 0);
+   }
+   return result;
 }
 
 //+------------------------------------------------------------------+
@@ -587,6 +750,7 @@ bool IsRSISwingLow(double &buf[], int shift)
 
 bool IsSweepExtreme(string sym, ENUM_TIMEFRAMES tf, bool isBear, int shift, double price)
 {
+   if(SweepLookbackBars <= 0) return true;
    for(int i = shift + 1; i <= shift + SweepLookbackBars; i++)
    {
       double v = isBear ? iHigh(sym, tf, i) : iLow(sym, tf, i);
@@ -596,18 +760,27 @@ bool IsSweepExtreme(string sym, ENUM_TIMEFRAMES tf, bool isBear, int shift, doub
    return true;
 }
 
+//+------------------------------------------------------------------+
+//| IsRTQualified                                                    |
+//+------------------------------------------------------------------+
 bool IsRTQualified(int idx, string sym, ENUM_TIMEFRAMES tf, bool isBear, bool isRegular, int shift, double price,
-                   datetime extTime, datetime firedTime, double level, datetime oldTime)
+                   datetime extTime, datetime firedTime, double level, datetime oldTime,
+                   bool hasReject, int &outTrendBonus, bool strictCounter = false)
 {
-   if(isRegular && !IsSweepExtreme(sym, tf, isBear, shift, price)) return false;
-   int dummyBonus = 0;
-   if(!IsTrendAllowed(sym, tf, isBear, extTime, oldTime, dummyBonus)) return false;
+   outTrendBonus = 0;
+
    if(firedTime == extTime) return true;
+
+   if(isRegular && !IsSweepExtreme(sym, tf, isBear, shift, price)) return false;
+
+   if(!IsTrendAllowed(sym, tf, isBear, extTime, oldTime, outTrendBonus, strictCounter)) return false;
+
    if(SignalCooldownBars > 0 && firedTime > 0)
    {
       int firedShift = iBarShift(sym, tf, firedTime, false);
       if(firedShift >= 0 && firedShift - shift < SignalCooldownBars) return false;
    }
+   if(ShowOnlyStrongRT && !hasReject) return false;
    return true;
 }
 
@@ -655,7 +828,7 @@ bool FindDivergence(string sym, ENUM_TIMEFRAMES tf, double &buf[], bool isBear, 
       double oldPrice = pivots[j].price, oldRSI = pivots[j].rsi;
       if(priceMustRise ? (newPrice <= oldPrice) : (newPrice >= oldPrice)) continue;
       if(priceMustRise ? (oldRSI - newRSI < MinRSIDiff) : (newRSI - oldRSI < MinRSIDiff)) continue;
-      if(isBear ? (MathMax(oldRSI, newRSI) < SellMinRSI) : (MathMin(oldRSI, newRSI) > BuyMaxRSI)) continue;
+      if(isRegular && (isBear ? (MathMax(oldRSI, newRSI) < SellMinRSI) : (MathMin(oldRSI, newRSI) > BuyMaxRSI))) continue;
 
       double priceBound = isBear ? MathMax(oldPrice, newPrice) : MathMin(oldPrice, newPrice);
       double rsiBound   = isBear ? MathMax(oldRSI, newRSI) + 1.0 : MathMin(oldRSI, newRSI) - 1.0;
@@ -691,14 +864,15 @@ bool IsHistPairDivergence(string sym, ENUM_TIMEFRAMES tf, SPivot &pivots[], int 
       double v = isBear ? iHigh(sym, tf, i) : iLow(sym, tf, i);
       if(isBear ? (v > bound) : (v < bound)) return false;
    }
-
    vol = GetVolumeRatioAtShift(sym, pivots[k].shift, tf);
    if(vol < VolumeAutoRatio) return false;
    isReg = reg;
    return true;
 }
 
-//--- Trend Filter ---
+//+------------------------------------------------------------------+
+//| TREND FILTER (co cache)                                          |
+//+------------------------------------------------------------------+
 void InitSessionHours()
 {
    ArrayResize(g_sessionHours, 0);
@@ -739,7 +913,7 @@ long SessionId(datetime serverTime, long &secondsSinceOpen)
    return (shifted / 86400) * 100 + index;
 }
 
-int PrevDayTrend(string sym, datetime at)
+int PrevDayTrendRaw(string sym, datetime at)
 {
    MqlRates rates[];
    ArraySetAsSeries(rates, true);
@@ -773,31 +947,62 @@ int PrevDayTrend(string sym, datetime at)
    return dayClose > dayOpen ? 1 : -1;
 }
 
-bool IsTrendAllowed(string sym, ENUM_TIMEFRAMES tf, bool isBear, datetime extTime, datetime oldTime, int &trendBonus)
+int PrevDayTrendCached(string sym, datetime at)
+{
+   long dayId = TradingDayId(at);
+   for(int i = 0; i < ArraySize(g_trendCache); i++)
+      if(g_trendCache[i].sym == sym && g_trendCache[i].dayId == dayId)
+         return g_trendCache[i].trend;
+
+   int trend = PrevDayTrendRaw(sym, at);
+   int sz = ArraySize(g_trendCache);
+   if(sz > 800) { ArrayResize(g_trendCache, 0); sz = 0; }
+   ArrayResize(g_trendCache, sz + 1);
+   g_trendCache[sz].sym = sym;
+   g_trendCache[sz].dayId = dayId;
+   g_trendCache[sz].trend = trend;
+   return trend;
+}
+
+bool IsTrendAllowed(string sym, ENUM_TIMEFRAMES tf, bool isBear, datetime extTime, datetime oldTime, int &trendBonus, bool strictCounter = false)
 {
    trendBonus = 0;
-   if(!EnableTrendFilter) { trendBonus = 8; return true; }
+   if(!EnableTrendFilter) return true;
 
-   int trend = PrevDayTrend(sym, extTime);
+   int trend = PrevDayTrendCached(sym, extTime);
+   if(trend == 0) { trendBonus = 0; return true; }
+
    bool counter = (isBear && trend > 0) || (!isBear && trend < 0);
+   if(!counter) { trendBonus = 15; return true; }
 
-   if(!counter)
-   {
-      trendBonus = (trend != 0) ? 15 : 8;  // cùng chiều được điểm cao
-      return true;
-   }
+   if(strictCounter) { trendBonus = -15; return false; }
 
-   // Ngược xu hướng
    long newAge = 0, oldAge = 0;
    long newSession = SessionId(extTime, newAge);
    long oldSession = SessionId(oldTime, oldAge);
-   if(oldSession != newSession) return false;
-   if(newAge < CounterTrendWaitHours * 3600) return false;
-
-   trendBonus = 5; // ngược xu hướng nhưng đủ điều kiện vẫn cho điểm thấp
+   string reason = "";
+   if(oldSession != newSession)                   reason = "2 diem khac phien";
+   else if(newAge < CounterTrendWaitHours * 3600) reason = "phien moi mo";
+   if(reason != "")
+   {
+      string key = sym + EnumToString(tf) + (isBear ? "S" : "B") + IntegerToString((long)extTime);
+      if(StringFind(g_trendBlockKeys, "|" + key + "|") < 0)
+      {
+         if(StringLen(g_trendBlockKeys) > 4000) g_trendBlockKeys = "";
+         g_trendBlockKeys += "|" + key + "|";
+         Print("[TREND] Bo qua ", (isBear ? "SELL " : "BUY "), sym, " ", EnumToString(tf),
+               ": nguoc xu huong ngay truoc, ", reason);
+      }
+      trendBonus = -15;
+      return false;
+   }
+   trendBonus = -8;
    return true;
 }
 
+//+------------------------------------------------------------------+
+//| VOLUME + MISC                                                    |
+//+------------------------------------------------------------------+
 double GetVolumeRatioAtShift(string sym, int shift, ENUM_TIMEFRAMES tf)
 {
    int bars = Bars(sym, tf);
@@ -903,14 +1108,17 @@ int InitSymTF(string sym, ENUM_TIMEFRAMES tf, string tfStr)
    arrSymTF[idx].tfStr = tfStr;
    arrSymTF[idx].rsiHandle = iRSI(sym, tf, 14, PRICE_CLOSE);
    arrSymTF[idx].atrHandle = iATR(sym, tf, 14);
-   arrSymTF[idx].lastHighShift = -9999;
-   arrSymTF[idx].lastLowShift = -9999;
+   arrSymTF[idx].cachedATR = 0;
+   arrSymTF[idx].cachedATRBarTime = 0;
+   arrSymTF[idx].cachedRejValid = false;
+   arrSymTF[idx].cachedRejScore = 0;
+   arrSymTF[idx].cachedRejShift = -1;
    ArraySetAsSeries(arrSymTF[idx].rsiBuf, true);
    return idx;
 }
 
 //+------------------------------------------------------------------+
-//| SIGNAL OUTPUT (giữ nguyên phần lớn)                              |
+//| SIGNAL OUTPUT                                                    |
 //+------------------------------------------------------------------+
 void SendDivergenceNotify(string sym, string tfStr, string divType, string direction, string timeStr)
 {
@@ -927,7 +1135,8 @@ void WriteStrongSignalToGV(string sym, string tfStr, string type, double entryPr
    datetime nowGmt7 = TimeGMT7();
    datetime sigGmt7 = (signalTime > 0) ? ServerTimeToGMT7(signalTime) : nowGmt7;
 
-   string prefix = "DIVSIGNAL_";
+   string symUp = sym; StringToUpper(symUp);
+   string prefix = "DIVSIGNAL_" + symUp + "_" + tfStr + "_";
    GlobalVariableSet(prefix + "TYPE", type == "SELL" ? -1 : 1);
    GlobalVariableSet(prefix + "ORDER_TYPE", 0);
    GlobalVariableSet(prefix + "ENTRY", entryPrice);
@@ -1026,10 +1235,9 @@ void ClearInactiveRTDivergence(string sym, string tfStr, ENUM_TIMEFRAMES tf)
       {
          datetime t2 = (datetime)GlobalVariableGet(prefix + "BEAR_T2");
          double price2 = GlobalVariableGet(prefix + "BEAR_PRICE2");
-         int curShift = iBarShift(sym, tf, TimeCurrent());
          int divShift = iBarShift(sym, tf, t2);
-         if(divShift >= 0 && curShift >= 0)
-            for(int i = divShift - 1; i >= curShift; i--)
+         if(divShift >= 0)
+            for(int i = divShift - 1; i >= 0; i--)
                if(iHigh(sym, tf, i) > price2) { shouldClear = true; break; }
       }
       if(shouldClear) GlobalVariableSet(prefix + "BEAR_ACTIVE", 0);
@@ -1047,10 +1255,9 @@ void ClearInactiveRTDivergence(string sym, string tfStr, ENUM_TIMEFRAMES tf)
       {
          datetime t2 = (datetime)GlobalVariableGet(prefix + "BULL_T2");
          double price2 = GlobalVariableGet(prefix + "BULL_PRICE2");
-         int curShift = iBarShift(sym, tf, TimeCurrent());
          int divShift = iBarShift(sym, tf, t2);
-         if(divShift >= 0 && curShift >= 0)
-            for(int i = divShift - 1; i >= curShift; i--)
+         if(divShift >= 0)
+            for(int i = divShift - 1; i >= 0; i--)
                if(iLow(sym, tf, i) < price2) { shouldClear = true; break; }
       }
       if(shouldClear) GlobalVariableSet(prefix + "BULL_ACTIVE", 0);
@@ -1071,15 +1278,19 @@ void ClearAllDivergenceData(string sym, string tfStr)
    }
 }
 
+// V2.06-3: Cleanup theo tung symbol + TF
 void CleanupOldSignals()
 {
-   string prefix = "DIVSIGNAL_";
-   if(GlobalVariableCheck(prefix + "TIME"))
+   datetime nowGmt7 = TimeGMT7();
+   for(int i = 0; i < ArraySize(arrSymTF); i++)
    {
-      if(TimeGMT7() - (datetime)GlobalVariableGet(prefix + "TIME") > SignalExpirySeconds)
+      string symUp = arrSymTF[i].sym; StringToUpper(symUp);
+      string tfUp  = arrSymTF[i].tfStr; StringToUpper(tfUp);
+      string prefix = "DIVSIGNAL_" + symUp + "_" + tfUp + "_";
+      if(GlobalVariableCheck(prefix + "TIME"))
       {
-         GlobalVariableSet(prefix + "ACTIVE", 0);
-         FileDelete("DIVSIGNAL_SYMBOL.txt", FILE_COMMON);
+         if(nowGmt7 - (datetime)GlobalVariableGet(prefix + "TIME") > SignalExpirySeconds)
+            GlobalVariableSet(prefix + "ACTIVE", 0);
       }
    }
 }
@@ -1094,17 +1305,6 @@ void PrintStrongSignalOnce(SSymbolTFData &data, string sym, string tfStr, string
          " Entry=", DoubleToString(entryPrice, digits), " SL=", DoubleToString(slPrice, digits),
          " Time=", TimeToString(gmt7Time, TIME_DATE | TIME_MINUTES));
    data.lastStrongSignalKey = signalKey;
-   data.lastStrongSignalPrintTime = TimeGMT7();
-}
-
-void PrintRTSignalChange(int currentRTCount, string comment)
-{
-   datetime nowGmt7 = TimeGMT7();
-   if(nowGmt7 - g_lastRTPrintTime >= RTPrintCooldownSeconds || currentRTCount != g_lastRTCount)
-   {
-      g_lastRTPrintTime = nowGmt7;
-      g_lastRTCount = currentRTCount;
-   }
 }
 
 void AddTodaySignal(string sym, string tfStr, string type, string divType, string signalType, datetime time1, datetime time2, double price1, double price2, double rsi1, double rsi2)
@@ -1132,10 +1332,14 @@ void AddTodaySignal(string sym, string tfStr, string type, string divType, strin
 
 void PublishTodaySignals()
 {
+   static datetime lastPublish = 0;
+   datetime now = TimeGMT7();
+   if(now - lastPublish < 3) return;
+   lastPublish = now;
+
    int h = FileOpen("DIVTODAY_SIGNALS.txt", FILE_WRITE | FILE_TXT | FILE_COMMON | FILE_SHARE_READ);
    if(h == INVALID_HANDLE) return;
-   datetime nowGMT7 = TimeGMT7();
-   FileWriteString(h, "TIME|" + IntegerToString((int)nowGMT7) + "\r\n");
+   FileWriteString(h, "TIME|" + IntegerToString((int)now) + "\r\n");
    for(int i = 0; i < g_todaySignalCount; i++)
    {
       string direction = (g_todaySignals[i].type == "BEAR") ? "SELL" : "BUY";
@@ -1232,10 +1436,10 @@ string BuildConfigCommentLine()
    int endH   = GetGvInt("GV_Dash_TradingEndHour", ScanEndHour);
    string hrStr = IsTimeFilterEnabledEffective() ? StringFormat("%02d-%02dh GMT+7", startH, endH) : "24/7";
    string newsStr = IsNewsFilterEnabledEffective() ? (g_isNewsBlocked ? "News:BLOCK" : "News:OK") : "News:OFF";
-   string rejStr = StringFormat("Rej:%s(W%.2f)", RejectOnCandleClose ? "Close" : "Live", RejectMinWickRatio);
 
-   return StringFormat("// TF:%s | %s | %s | Vol>=%.1f | MinScore:%d | EA:%s",
+   return StringFormat("// TF:%s | %s | %s | Vol>=%.1f | MinScore:%d | Hid:%s | EA:%s",
                        tfs, hrStr, newsStr, VolumeAutoRatio, MinStrongScore,
+                       RT_EnableHidden ? IntegerToString(HiddenMinScore) : "OFF",
                        PublishToDirectEA_GV ? "ON" : "OFF");
 }
 
@@ -1262,7 +1466,6 @@ void Draw(string divergenceComment)
       string speedStr = (g_lastScanDurationMs >= 1000) ?
          DoubleToString((double)g_lastScanDurationMs / 1000.0, 1) + "s" :
          IntegerToString((int)g_lastScanDurationMs) + "ms";
-
       string line1Status = StringFormat("%s %s | %s | %s", dotChar, speedStr, g_statusText, timeStr);
       UpdMsg("HEARTBEAT", line1Status, hud.startX, y, g_statusColor, hud.fontHeader, true);
       y += rowH + 2;
@@ -1385,7 +1588,6 @@ int OnInit()
    EventSetTimer(1);
    SyncBrokerGMTOffset(true);
    UpdateTodayBounds();
-   g_lastUpdateTime = nowGmt7;
    g_heartbeatCounter = 0;
    g_lastScanDurationMs = 0;
    g_firstScanDone = false;
@@ -1397,18 +1599,18 @@ int OnInit()
    g_initTime = TimeCurrent();
    g_statusText = "KHỞI TẠO...";
    g_statusColor = clrDimGray;
-   g_lastScanM15 = g_lastScanH1 = 0;
-   g_lastRTPrintTime = g_lastRTCount = 0;
    g_isNewsBlocked = false;
    g_lastNewsCheckTime = 0;
    ArrayResize(g_todaySignals, 0);
+   ArrayResize(g_trendCache, 0);
    g_todaySignalCount = 0;
    CleanupOldSignals();
 
    Print("═══════════════════════════════════════════");
-   Print("RSI Divergence Realtime PRO v2.00");
-   Print("   Score System + Improved RT Extreme");
-   Print("   MinStrongScore = ", MinStrongScore);
+   Print("RSI Divergence Realtime PRO v2.07");
+   Print("   Synced with TRADE_V9_PAPER (v3.29) + Strict Score + Cache");
+   Print("   MinStrongScore = ", MinStrongScore, " | HiddenMinScore = ", HiddenMinScore);
+   Print("   RT_MinSLDistanceATR = ", RT_MinSLDistanceATR);
    Print("═══════════════════════════════════════════");
 
    g_statusText = "RUNNING";
@@ -1428,7 +1630,6 @@ void OnTimer()
 {
    datetime nowGmt7 = TimeGMT7();
    GlobalVariableSet("HB_RSI_Indicator", (double)nowGmt7);
-   g_lastUpdateTime = nowGmt7;
    g_heartbeatCounter++;
    if(g_heartbeatCounter % 2 == 0) g_heartbeatState = !g_heartbeatState;
 
@@ -1525,7 +1726,6 @@ void OnTimer()
          if(scannedSymbols != "") scannedSymbols += ";";
          scannedSymbols += sym + "|M15";
       }
-
       if(EnableH1)
       {
          int idx = GetSymbolTFIndex(sym, PERIOD_H1);
@@ -1540,14 +1740,12 @@ void OnTimer()
    g_lastScanDurationMs = GetTickCount() - scanStartMs;
 
    string dc = "";
-   static string slr = "";
 
    if(rtCount > 0)
    {
-      // Sắp xếp theo score giảm dần, sau đó theo thời gian
       for(int i = 0; i < rtCount - 1; i++)
          for(int j = i + 1; j < rtCount; j++)
-            if(rtLines[i].score < rtLines[j].score || (rtLines[i].score == rtLines[j].score && rtLines[i].time > rtLines[j].time))
+            if(rtLines[i].score < rtLines[j].score || (rtLines[i].score == rtLines[j].score && rtLines[i].time < rtLines[j].time))
             {
                SRTLine t = rtLines[i];
                rtLines[i] = rtLines[j];
@@ -1558,27 +1756,18 @@ void OnTimer()
       int shownRT = 0;
       for(int i = 0; i < rtCount; i++)
       {
-         if(rtLines[i].isToday && StringFind(rtLines[i].text, "[Reg]") >= 0)
+         if(rtLines[i].isToday && (StringFind(rtLines[i].text, "[Reg]") >= 0 || (RT_EnableHidden && StringFind(rtLines[i].text, "[Hid]") >= 0)))
          {
             gc += rtLines[i].text + "\n";
             shownRT++;
          }
       }
       if(shownRT == 0) gc = "Scanning...";
-      g_latestRTSignal = gc;
       dc = gc;
-      if(gc != slr)
-      {
-         PrintRTSignalChange(rtCount, gc);
-         slr = gc;
-      }
    }
    else
    {
-      g_latestRTSignal = "";
       dc = "Scanning...";
-      slr = "";
-      g_lastRTCount = 0;
    }
 
    if(histCount > 0)
@@ -1625,7 +1814,160 @@ void OnDeinit(const int reason)
 }
 
 //+------------------------------------------------------------------+
-//| PROCESS SYMBOL TF - PHẦN QUAN TRỌNG NHẤT ĐÃ NÂNG CẤP             |
+//| EMIT MATCHED RT CANDIDATE                                        |
+//+------------------------------------------------------------------+
+void EmitRTMatchedCandidate(int idx, string sym, ENUM_TIMEFRAMES tf, string tfStr,
+                            bool isBear, bool isRegular, int extShift, double extPrice,
+                            double extRSI, datetime extTime, const SPivot &refPv,
+                            double rejectScore, int trendBonus, double peakVolRatio,
+                            double curRSI, double lastSwingHigh,
+                            SRTLine &rtLines[], int &rtCount, datetime todayStartGMT7)
+{
+   int minReqScore = isRegular ? MinDisplayScore : HiddenMinScore;
+   double rsiDiff = isBear ? (isRegular ? (refPv.rsi - extRSI) : (extRSI - refPv.rsi))
+                           : (isRegular ? (extRSI - refPv.rsi) : (refPv.rsi - extRSI));
+   int distanceBars = refPv.shift - extShift;
+
+   int score = isRegular
+      ? CalculateRTScore(isBear, true, rsiDiff, peakVolRatio, rejectScore, trendBonus, distanceBars, curRSI)
+      : CalculateHiddenScore(isBear, rsiDiff, peakVolRatio, rejectScore, trendBonus, distanceBars, curRSI);
+
+   if(score < minReqScore) return;
+
+   datetime gmt7Time = ServerTimeToGMT7(extTime);
+   string timeStr = TimeToString(gmt7Time, TIME_DATE | TIME_MINUTES);
+   double spreadVal = GetCurrentSpreadPrice(sym);
+   double currentPrice = isBear ? SymbolInfoDouble(sym, SYMBOL_BID) : SymbolInfoDouble(sym, SYMBOL_ASK);
+   if(currentPrice <= 0) return;
+
+   int strongThreshold = isRegular ? MinStrongScore : MathMax(HiddenMinScore, MinStrongScore);
+   // V2.06-4: Tach ro yeu cau reject khi RejectOnCandleClose=true
+   bool requireRej = (isRegular || HiddenRequireCandleClose);
+   bool hasRej = (rejectScore > 0.0);
+   bool needRejNow = requireRej && RejectOnCandleClose;
+   bool isCurrentlyStrong = (score >= strongThreshold) && (!needRejNow || hasRej);
+
+   datetime firedTime = 0;
+   if(isBear) firedTime = isRegular ? arrSymTF[idx].firedBearReg : arrSymTF[idx].firedBearHid;
+   else       firedTime = isRegular ? arrSymTF[idx].firedBullReg : arrSymTF[idx].firedBullHid;
+
+   bool isNewStrong = isCurrentlyStrong && (firedTime != extTime);
+   if(isNewStrong)
+   {
+      if(isBear)
+      {
+         if(isRegular) arrSymTF[idx].firedBearReg = extTime;
+         else          arrSymTF[idx].firedBearHid = extTime;
+      }
+      else
+      {
+         if(isRegular) arrSymTF[idx].firedBullReg = extTime;
+         else          arrSymTF[idx].firedBullHid = extTime;
+      }
+   }
+
+   // V2.06-5: Tinh SL an toan, khong dung fallback extPrice * 0.9
+   double slPrice = ComputeSafeSLPrice(idx, sym, tf, isBear, isRegular, extPrice, refPv.price, spreadVal);
+
+   string strengthTag = isCurrentlyStrong ? " [STRONG " + IntegerToString(score) + "]" : " [WEAK " + IntegerToString(score) + "]";
+   datetime currentBarTimeForTrack = iTime(sym, tf, 0);
+
+   // V2.06-1: Khong dung reference-to-ternary ?:
+   if(isBear)
+   {
+      double curLastP = isRegular ? arrSymTF[idx].lastBearRegRTPrice : arrSymTF[idx].lastBearHidRTPrice;
+      datetime curLastT = isRegular ? arrSymTF[idx].lastBearRegRTTime : arrSymTF[idx].lastBearHidRTTime;
+      if(ShouldRetrack(idx, currentPrice, curLastP, sym, tf, currentBarTimeForTrack, curLastT) && IsInTradeTime(extTime))
+      {
+         if(isRegular)
+         {
+            arrSymTF[idx].lastBearRegRTPrice = currentPrice;
+            arrSymTF[idx].lastBearRegRTTime  = currentBarTimeForTrack;
+         }
+         else
+         {
+            arrSymTF[idx].lastBearHidRTPrice = currentPrice;
+            arrSymTF[idx].lastBearHidRTTime  = currentBarTimeForTrack;
+         }
+      }
+   }
+   else
+   {
+      double curLastP = isRegular ? arrSymTF[idx].lastBullRegRTPrice : arrSymTF[idx].lastBullHidRTPrice;
+      datetime curLastT = isRegular ? arrSymTF[idx].lastBullRegRTTime : arrSymTF[idx].lastBullHidRTTime;
+      if(ShouldRetrack(idx, currentPrice, curLastP, sym, tf, currentBarTimeForTrack, curLastT) && IsInTradeTime(extTime))
+      {
+         if(isRegular)
+         {
+            arrSymTF[idx].lastBullRegRTPrice = currentPrice;
+            arrSymTF[idx].lastBullRegRTTime  = currentBarTimeForTrack;
+         }
+         else
+         {
+            arrSymTF[idx].lastBullHidRTPrice = currentPrice;
+            arrSymTF[idx].lastBullHidRTTime  = currentBarTimeForTrack;
+         }
+      }
+   }
+
+   string dirLabel = isBear ? "SELL" : "BUY";
+   string divLabel = isRegular ? "Reg" : "Hid";
+   string divUpper = isRegular ? "REG" : "HID";
+   string sideTag  = isBear ? "[SELL-RT]" : "[BUY-RT]";
+
+   ArrayResize(rtLines, rtCount + 1);
+   rtLines[rtCount].text = sideTag + " [" + tfStr + "] " + sym + " [" + divLabel + "] (" + timeStr + ")" + strengthTag;
+   rtLines[rtCount].time = extTime;
+   rtLines[rtCount].isToday = (gmt7Time >= todayStartGMT7);
+   rtLines[rtCount].score = score;
+   rtCount++;
+
+   WriteRTDivergence(sym, tfStr, isBear, isRegular, refPv.time, refPv.rsi, refPv.price, extTime, extRSI, extPrice);
+   if(gmt7Time >= todayStartGMT7)
+      AddTodaySignal(sym, tfStr, isBear ? "BEAR" : "BULL", divLabel, "RT", refPv.time, extTime, refPv.price, extPrice, refPv.rsi, extRSI);
+
+   string sigKey = sym + "|" + tfStr + "|" + dirLabel + "|" + divLabel + "|" + IntegerToString(extTime);
+
+   if(extTime >= g_initTime && IsNewsSafe() && IsSignalInSameCandleAsEA(sym, tf, extTime))
+      EmitRealtimeSignal(idx, sym, tf, dirLabel, isCurrentlyStrong, currentPrice, slPrice, 0.0, extTime, sigKey);
+
+   if(isNewStrong && extTime >= g_initTime && IsNewsSafe() && IsInTradeTime(extTime) &&
+      IsSignalInSameCandleAsEA(sym, tf, extTime) && IsValidSLForDirection(dirLabel, currentPrice, slPrice))
+   {
+      double hiRef = isBear ? slPrice : lastSwingHigh;
+      double loRef = isBear ? refPv.price : slPrice;
+      WriteStrongSignalToGV(sym, tfStr, dirLabel, currentPrice, slPrice, hiRef, loRef, true, divUpper, extTime, score);
+      PrintStrongSignalOnce(arrSymTF[idx], sym, tfStr, dirLabel, divLabel, currentPrice, slPrice, extTime, sigKey);
+   }
+
+   // V2.06-1: Khong dung reference-to-ternary ?: cho notify bar/time
+   if(isNewStrong && extTime >= g_initTime && IsNewsSafe() && IsSignalInSameCandleAsEA(sym, tf, extTime))
+   {
+      datetime curLastBar = isBear ? arrSymTF[idx].lastBearNotifyBar : arrSymTF[idx].lastBullNotifyBar;
+      datetime curLastTm  = isBear ? arrSymTF[idx].lastBearNotifyTime : arrSymTF[idx].lastBullNotifyTime;
+      if(extTime != curLastBar)
+      {
+         datetime now2 = TimeGMT7();
+         if(EnablePushNotify && now2 - curLastTm >= MathMax(1, NotifyCooldownMinutes) * 60)
+         {
+            SendDivergenceNotify(sym, tfStr, divLabel, dirLabel, timeStr);
+            if(isBear)
+            {
+               arrSymTF[idx].lastBearNotifyTime = now2;
+               arrSymTF[idx].lastBearNotifyBar  = extTime;
+            }
+            else
+            {
+               arrSymTF[idx].lastBullNotifyTime = now2;
+               arrSymTF[idx].lastBullNotifyBar  = extTime;
+            }
+         }
+      }
+   }
+}
+
+//+------------------------------------------------------------------+
+//| PROCESS SYMBOL TF (v2.07 SYNCED WITH EA)                         |
 //+------------------------------------------------------------------+
 void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLines[], datetime &histTimes[], int &histCount)
 {
@@ -1638,23 +1980,22 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
    int readCount = MS_BARS_DEFAULT + 50;
    if(CopyBuffer(rsiHandle, 0, 0, readCount, arrSymTF[idx].rsiBuf) < readCount) return;
 
-   // --- Historical (giữ nguyên logic) ---
    SPivot highs[], lows[];
    int highCount = CollectPivots(sym, tf, arrSymTF[idx].rsiBuf, true, highs);
    int lowCount  = CollectPivots(sym, tf, arrSymTF[idx].rsiBuf, false, lows);
 
+   // HISTORICAL
    double bestBearH1 = 0, bestBearH2 = 0, bestBearR1 = 0, bestBearR2 = 0;
    datetime bestBearT1 = 0, bestBearT2 = 0;
    bool bestBearIsReg = false;
    double bestBearVol = 0;
-
    double bestBullP1 = 0, bestBullP2 = 0, bestBullR1 = 0, bestBullR2 = 0;
    datetime bestBullT1 = 0, bestBullT2 = 0;
    bool bestBullIsReg = false;
    double bestBullVol = 0;
-
    bool isReg = false;
    double vol = 0;
+
    for(int k = highCount - 1; k >= 1; k--)
    {
       if(!IsHistPairDivergence(sym, tf, highs, k, true, isReg, vol)) continue;
@@ -1665,7 +2006,6 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
       bestBearVol = vol;
       break;
    }
-
    for(int k = lowCount - 1; k >= 1; k--)
    {
       if(!IsHistPairDivergence(sym, tf, lows, k, false, isReg, vol)) continue;
@@ -1683,28 +2023,20 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
    if(bestBearT2 > 0)
    {
       datetime gmt7Time = ServerTimeToGMT7(bestBearT2);
-      string timeStr = TimeToString(gmt7Time, TIME_DATE | TIME_MINUTES);
       string divShort = bestBearIsReg ? "Reg" : "Hid";
-      arrSymTF[idx].histBearDisplay = "Bear [" + divShort + "] (" + timeStr + ")";
-      arrSymTF[idx].histBearTime = bestBearT2;
       WriteHistoricalDivergence(sym, tfStr, true, bestBearIsReg, bestBearT1, bestBearR1, bestBearH1, bestBearT2, bestBearR2, bestBearH2, bestBearVol);
       if(gmt7Time >= todayStartGMT7)
          AddTodaySignal(sym, tfStr, "BEAR", divShort, "HIST", bestBearT1, bestBearT2, bestBearH1, bestBearH2, bestBearR1, bestBearR2);
    }
-
    if(bestBullT2 > 0)
    {
       datetime gmt7Time = ServerTimeToGMT7(bestBullT2);
-      string timeStr = TimeToString(gmt7Time, TIME_DATE | TIME_MINUTES);
       string divShort = bestBullIsReg ? "Reg" : "Hid";
-      arrSymTF[idx].histBullDisplay = "Bull [" + divShort + "] (" + timeStr + ")";
-      arrSymTF[idx].histBullTime = bestBullT2;
       WriteHistoricalDivergence(sym, tfStr, false, bestBullIsReg, bestBullT1, bestBullR1, bestBullP1, bestBullT2, bestBullR2, bestBullP2, bestBullVol);
       if(gmt7Time >= todayStartGMT7)
          AddTodaySignal(sym, tfStr, "BULL", divShort, "HIST", bestBullT1, bestBullT2, bestBullP1, bestBullP2, bestBullR1, bestBullR2);
    }
 
-   // Historical board
    for(int side = 0; side < 2; side++)
    {
       bool isBear = (side == 0);
@@ -1717,7 +2049,6 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
          bool found = isBear ? IsHistPairDivergence(sym, tf, highs, k, true, isReg, vol)
                              : IsHistPairDivergence(sym, tf, lows, k, false, isReg, vol);
          if(!found || !isReg) continue;
-
          ArrayResize(histLines, histCount + 1);
          ArrayResize(histTimes, histCount + 1);
          histLines[histCount] = "[" + tfStr + "] " + sym + ": " + (isBear ? "Bear" : "Bull") + " [Reg] (" +
@@ -1728,38 +2059,37 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
       }
    }
 
-   // ====================== REALTIME (ĐÃ NÂNG CẤP) ======================
+   // ====================== REALTIME ======================
    SPivot refPv;
-   datetime currentBarTimeForTrack = iTime(sym, tf, 0);
    double lastSwingHigh = highCount > 0 ? highs[highCount - 1].price : 0;
-   double spreadVal = GetCurrentSpreadPrice(sym);
    double curRSI = GetRSI(arrSymTF[idx].rsiBuf, 0);
-   int startRT = MathMax(0, MS_SwingBars - 1);
+
+   int startRT = MathMax(1, MS_SwingBars);
+   double atrVal = GetATRValue(idx, sym, tf, 14);
+   double atrThreshold = atrVal * 0.05;
 
    // --- BEARISH REGULAR ---
    if(highCount > 0 && curRSI >= RTSellMinCurrentRSI)
    {
-      // Chọn extreme thông minh hơn: ưu tiên nến có wick trên rõ + volume
       double rtMaxHigh = -DBL_MAX, rsiAtMaxHigh = 0;
       datetime timeAtMaxHigh = 0;
       int rtMaxHighShift = -1;
       double bestExtScore = -1;
 
-      for(int i = startRT; i >= 0; i--)
+      for(int i = startRT; i >= 1; i--)
       {
          double curH = iHigh(sym, tf, i);
-         double curL = iLow(sym, tf, i);
          double curO = iOpen(sym, tf, i);
          double curC = iClose(sym, tf, i);
-         double range = curH - curL;
+         double range = curH - iLow(sym, tf, i);
          if(range <= 0) continue;
 
          double upperWick = curH - MathMax(curO, curC);
          double wickRatio = upperWick / range;
          double volR = GetVolumeRatioAtShift(sym, i, tf);
-         double extScore = curH * 0.0001 + wickRatio * 2.0 + (volR >= 1.1 ? 0.5 : 0);
+         double extScore = wickRatio * 2.0 + (volR >= 1.1 ? 0.5 : 0);
 
-         if(curH > rtMaxHigh || (MathAbs(curH - rtMaxHigh) < GetATRValue(idx, sym, tf, 14) * 0.05 && extScore > bestExtScore))
+         if(curH > rtMaxHigh || (MathAbs(curH - rtMaxHigh) < atrThreshold && extScore > bestExtScore))
          {
             rtMaxHigh = curH;
             rsiAtMaxHigh = GetRSI(arrSymTF[idx].rsiBuf, i);
@@ -1770,57 +2100,19 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
       }
 
       if(rtMaxHighShift >= 0 &&
-         FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, true, true, rtMaxHighShift, rtMaxHigh, rsiAtMaxHigh, highs, RT_RequireMonotonicMove, refPv) &&
-         IsRTQualified(idx, sym, tf, true, true, rtMaxHighShift, rtMaxHigh, timeAtMaxHigh, arrSymTF[idx].firedBearReg, refPv.price, refPv.time))
+         FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, true, true, rtMaxHighShift, rtMaxHigh, rsiAtMaxHigh, highs, RT_RequireMonotonicMove, refPv))
       {
-         double peakVolRatio = GetVolumeRatioAtShift(sym, rtMaxHighShift, tf);
-         if(peakVolRatio >= VolumeAutoRatio)
+         double rejectScore = 0;
+         bool rejected = IsRejection(idx, sym, tf, true, true, refPv.price, rtMaxHighShift, refPv.time, rejectScore);
+         int trendBonus = 0;
+         if(IsRTQualified(idx, sym, tf, true, true, rtMaxHighShift, rtMaxHigh, timeAtMaxHigh, arrSymTF[idx].firedBearReg, refPv.price, refPv.time, rejected, trendBonus, false))
          {
-            double rejectScore = 0;
-            bool rejected = IsRejection(idx, sym, tf, true, true, refPv.price, rtMaxHighShift, refPv.time, rejectScore);
-            int trendBonus = 0;
-            IsTrendAllowed(sym, tf, true, timeAtMaxHigh, refPv.time, trendBonus);
-
-            double rsiDiff = refPv.rsi - rsiAtMaxHigh;
-            int distanceBars = refPv.shift - rtMaxHighShift;
-            int score = CalculateRTScore(true, true, rsiDiff, peakVolRatio, rejectScore, trendBonus, distanceBars, curRSI);
-
-            if(score >= MinDisplayScore)
+            double peakVolRatio = GetVolumeRatioAtShift(sym, rtMaxHighShift, tf);
+            if(peakVolRatio >= VolumeAutoRatio)
             {
-               datetime gmt7Time = ServerTimeToGMT7(timeAtMaxHigh);
-               string timeStr = TimeToString(gmt7Time, TIME_DATE | TIME_MINUTES);
-               double currentPrice = SymbolInfoDouble(sym, SYMBOL_BID);
-               bool isStrong = rejected && score >= MinStrongScore && arrSymTF[idx].firedBearReg != timeAtMaxHigh;
-               if(isStrong) arrSymTF[idx].firedBearReg = timeAtMaxHigh;
-
-               double slSellReg = rtMaxHigh + spreadVal;
-               string strengthTag = isStrong ? " [STRONG " + IntegerToString(score) + "]" : " [WEAK " + IntegerToString(score) + "]";
-
-               ArrayResize(rtLines, rtCount + 1);
-               rtLines[rtCount].text = "[SELL-RT] [" + tfStr + "] " + sym + " [Reg] (" + timeStr + ")" + strengthTag;
-               rtLines[rtCount].time = timeAtMaxHigh;
-               rtLines[rtCount].isToday = (gmt7Time >= todayStartGMT7);
-               rtLines[rtCount].score = score;
-               rtCount++;
-
-               WriteRTDivergence(sym, tfStr, true, true, refPv.time, refPv.rsi, refPv.price, timeAtMaxHigh, rsiAtMaxHigh, rtMaxHigh);
-               if(gmt7Time >= todayStartGMT7)
-                  AddTodaySignal(sym, tfStr, "BEAR", "Reg", "RT", refPv.time, timeAtMaxHigh, refPv.price, rtMaxHigh, refPv.rsi, rsiAtMaxHigh);
-
-               if(timeAtMaxHigh >= g_initTime && IsNewsSafe())
-               {
-                  string sigKey = sym + "|" + tfStr + "|SELL|Reg|" + IntegerToString(timeAtMaxHigh);
-                  EmitRealtimeSignal(idx, sym, tf, tfStr, "SELL", "REG", isStrong, currentPrice, slSellReg, 0.0,
-                                     refPv.price, rtMaxHigh, peakVolRatio, currentBarTimeForTrack, sigKey, score);
-               }
-
-               if(isStrong && timeAtMaxHigh >= g_initTime && IsNewsSafe() && IsInTradeTime(timeAtMaxHigh) &&
-                  IsValidSLForDirection("SELL", currentPrice, slSellReg))
-               {
-                  WriteStrongSignalToGV(sym, tfStr, "SELL", currentPrice, slSellReg, slSellReg, refPv.price, true, "REG", currentBarTimeForTrack, score);
-                  string sigKey = sym + "|" + tfStr + "|SELL|Reg|" + IntegerToString(timeAtMaxHigh);
-                  PrintStrongSignalOnce(arrSymTF[idx], sym, tfStr, "SELL", "Reg", currentPrice, slSellReg, timeAtMaxHigh, sigKey);
-               }
+               EmitRTMatchedCandidate(idx, sym, tf, tfStr, true, true, rtMaxHighShift, rtMaxHigh,
+                                      rsiAtMaxHigh, timeAtMaxHigh, refPv, rejectScore, trendBonus,
+                                      peakVolRatio, curRSI, lastSwingHigh, rtLines, rtCount, todayStartGMT7);
             }
          }
       }
@@ -1834,21 +2126,20 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
       int rtMinLowShift = -1;
       double bestExtScore = -1;
 
-      for(int i = startRT; i >= 0; i--)
+      for(int i = startRT; i >= 1; i--)
       {
          double curL = iLow(sym, tf, i);
-         double curH = iHigh(sym, tf, i);
          double curO = iOpen(sym, tf, i);
          double curC = iClose(sym, tf, i);
-         double range = curH - curL;
+         double range = iHigh(sym, tf, i) - curL;
          if(range <= 0) continue;
 
          double lowerWick = MathMin(curO, curC) - curL;
          double wickRatio = lowerWick / range;
          double volR = GetVolumeRatioAtShift(sym, i, tf);
-         double extScore = (100000.0 - curL) * 0.0001 + wickRatio * 2.0 + (volR >= 1.1 ? 0.5 : 0);
+         double extScore = wickRatio * 2.0 + (volR >= 1.1 ? 0.5 : 0);
 
-         if(curL < rtMinLow || (MathAbs(curL - rtMinLow) < GetATRValue(idx, sym, tf, 14) * 0.05 && extScore > bestExtScore))
+         if(curL < rtMinLow || (MathAbs(curL - rtMinLow) < atrThreshold && extScore > bestExtScore))
          {
             rtMinLow = curL;
             rsiAtMinLow = GetRSI(arrSymTF[idx].rsiBuf, i);
@@ -1859,55 +2150,87 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
       }
 
       if(rtMinLowShift >= 0 &&
-         FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, false, true, rtMinLowShift, rtMinLow, rsiAtMinLow, lows, RT_RequireMonotonicMove, refPv) &&
-         IsRTQualified(idx, sym, tf, false, true, rtMinLowShift, rtMinLow, timeAtMinLow, arrSymTF[idx].firedBullReg, refPv.price, refPv.time))
+         FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, false, true, rtMinLowShift, rtMinLow, rsiAtMinLow, lows, RT_RequireMonotonicMove, refPv))
       {
-         double troughVolRatio = GetVolumeRatioAtShift(sym, rtMinLowShift, tf);
-         if(troughVolRatio >= VolumeAutoRatio)
+         double rejectScore = 0;
+         bool rejected = IsRejection(idx, sym, tf, false, true, refPv.price, rtMinLowShift, refPv.time, rejectScore);
+         int trendBonus = 0;
+         if(IsRTQualified(idx, sym, tf, false, true, rtMinLowShift, rtMinLow, timeAtMinLow, arrSymTF[idx].firedBullReg, refPv.price, refPv.time, rejected, trendBonus, false))
+         {
+            double troughVolRatio = GetVolumeRatioAtShift(sym, rtMinLowShift, tf);
+            if(troughVolRatio >= VolumeAutoRatio)
+            {
+               EmitRTMatchedCandidate(idx, sym, tf, tfStr, false, true, rtMinLowShift, rtMinLow,
+                                      rsiAtMinLow, timeAtMinLow, refPv, rejectScore, trendBonus,
+                                      troughVolRatio, curRSI, lastSwingHigh, rtLines, rtCount, todayStartGMT7);
+            }
+         }
+      }
+   }
+
+   // --- HIDDEN REALTIME ---
+   if(RT_EnableHidden)
+   {
+      int startHidRT = HiddenRequireCandleClose ? MathMax(1, MS_SwingBars - 1) : MathMax(0, MS_SwingBars - 1);
+      int minHidShift = HiddenRequireCandleClose ? 1 : 0;
+
+      // Hidden Bearish
+      if(highCount > 0 && curRSI >= HiddenSellMinCurrentRSI)
+      {
+         double rtMaxRSI = -DBL_MAX, priceAtMaxRSI = 0;
+         datetime timeAtMaxRSI = 0;
+         int rtMaxRSIShift = -1;
+         for(int i = startHidRT; i >= minHidShift; i--)
+         {
+            double curR = GetRSI(arrSymTF[idx].rsiBuf, i);
+            if(curR > rtMaxRSI) { rtMaxRSI = curR; priceAtMaxRSI = iHigh(sym, tf, i); timeAtMaxRSI = iTime(sym, tf, i); rtMaxRSIShift = i; }
+         }
+
+         if(rtMaxRSIShift >= 0 && priceAtMaxRSI > 0 &&
+            FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, true, false, rtMaxRSIShift, priceAtMaxRSI, rtMaxRSI, highs, false, refPv))
          {
             double rejectScore = 0;
-            bool rejected = IsRejection(idx, sym, tf, false, true, refPv.price, rtMinLowShift, refPv.time, rejectScore);
+            bool rejected = IsRejection(idx, sym, tf, true, false, refPv.price, rtMaxRSIShift, refPv.time, rejectScore);
             int trendBonus = 0;
-            IsTrendAllowed(sym, tf, false, timeAtMinLow, refPv.time, trendBonus);
-
-            double rsiDiff = rsiAtMinLow - refPv.rsi;
-            int distanceBars = refPv.shift - rtMinLowShift;
-            int score = CalculateRTScore(false, true, rsiDiff, troughVolRatio, rejectScore, trendBonus, distanceBars, curRSI);
-
-            if(score >= MinDisplayScore)
+            if(IsRTQualified(idx, sym, tf, true, false, rtMaxRSIShift, priceAtMaxRSI, timeAtMaxRSI, arrSymTF[idx].firedBearHid, refPv.price, refPv.time, rejected, trendBonus, true))
             {
-               datetime gmt7Time = ServerTimeToGMT7(timeAtMinLow);
-               string timeStr = TimeToString(gmt7Time, TIME_DATE | TIME_MINUTES);
-               double currentPrice = SymbolInfoDouble(sym, SYMBOL_ASK);
-               bool isStrong = rejected && score >= MinStrongScore && arrSymTF[idx].firedBullReg != timeAtMinLow;
-               if(isStrong) arrSymTF[idx].firedBullReg = timeAtMinLow;
-
-               string strengthTag = isStrong ? " [STRONG " + IntegerToString(score) + "]" : " [WEAK " + IntegerToString(score) + "]";
-
-               ArrayResize(rtLines, rtCount + 1);
-               rtLines[rtCount].text = "[BUY-RT] [" + tfStr + "] " + sym + " [Reg] (" + timeStr + ")" + strengthTag;
-               rtLines[rtCount].time = timeAtMinLow;
-               rtLines[rtCount].isToday = (gmt7Time >= todayStartGMT7);
-               rtLines[rtCount].score = score;
-               rtCount++;
-
-               WriteRTDivergence(sym, tfStr, false, true, refPv.time, refPv.rsi, refPv.price, timeAtMinLow, rsiAtMinLow, rtMinLow);
-               if(gmt7Time >= todayStartGMT7)
-                  AddTodaySignal(sym, tfStr, "BULL", "Reg", "RT", refPv.time, timeAtMinLow, refPv.price, rtMinLow, refPv.rsi, rsiAtMinLow);
-
-               if(timeAtMinLow >= g_initTime && IsNewsSafe())
+               double peakVolRatio = GetVolumeRatioAtShift(sym, rtMaxRSIShift, tf);
+               if(peakVolRatio >= VolumeAutoRatio)
                {
-                  string sigKey = sym + "|" + tfStr + "|BUY|Reg|" + IntegerToString(timeAtMinLow);
-                  EmitRealtimeSignal(idx, sym, tf, tfStr, "BUY", "REG", isStrong, currentPrice, rtMinLow, 0.0,
-                                     refPv.price, rtMinLow, troughVolRatio, currentBarTimeForTrack, sigKey, score);
+                  EmitRTMatchedCandidate(idx, sym, tf, tfStr, true, false, rtMaxRSIShift, priceAtMaxRSI,
+                                         rtMaxRSI, timeAtMaxRSI, refPv, rejectScore, trendBonus,
+                                         peakVolRatio, curRSI, lastSwingHigh, rtLines, rtCount, todayStartGMT7);
                }
+            }
+         }
+      }
 
-               if(isStrong && timeAtMinLow >= g_initTime && IsNewsSafe() && IsInTradeTime(timeAtMinLow) &&
-                  IsValidSLForDirection("BUY", currentPrice, rtMinLow))
+      // Hidden Bullish
+      if(lowCount > 0 && curRSI <= HiddenBuyMaxCurrentRSI)
+      {
+         double rtMinRSI = DBL_MAX, priceAtMinRSI = 0;
+         datetime timeAtMinRSI = 0;
+         int rtMinRSIShift = -1;
+         for(int i = startHidRT; i >= minHidShift; i--)
+         {
+            double curR = GetRSI(arrSymTF[idx].rsiBuf, i);
+            if(curR < rtMinRSI) { rtMinRSI = curR; priceAtMinRSI = iLow(sym, tf, i); timeAtMinRSI = iTime(sym, tf, i); rtMinRSIShift = i; }
+         }
+
+         if(rtMinRSIShift >= 0 && priceAtMinRSI > 0 &&
+            FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, false, false, rtMinRSIShift, priceAtMinRSI, rtMinRSI, lows, false, refPv))
+         {
+            double rejectScore = 0;
+            bool rejected = IsRejection(idx, sym, tf, false, false, refPv.price, rtMinRSIShift, refPv.time, rejectScore);
+            int trendBonus = 0;
+            if(IsRTQualified(idx, sym, tf, false, false, rtMinRSIShift, priceAtMinRSI, timeAtMinRSI, arrSymTF[idx].firedBullHid, refPv.price, refPv.time, rejected, trendBonus, true))
+            {
+               double troughVolRatio = GetVolumeRatioAtShift(sym, rtMinRSIShift, tf);
+               if(troughVolRatio >= VolumeAutoRatio)
                {
-                  WriteStrongSignalToGV(sym, tfStr, "BUY", currentPrice, rtMinLow, lastSwingHigh, rtMinLow, true, "REG", currentBarTimeForTrack, score);
-                  string sigKey = sym + "|" + tfStr + "|BUY|Reg|" + IntegerToString(timeAtMinLow);
-                  PrintStrongSignalOnce(arrSymTF[idx], sym, tfStr, "BUY", "Reg", currentPrice, rtMinLow, timeAtMinLow, sigKey);
+                  EmitRTMatchedCandidate(idx, sym, tf, tfStr, false, false, rtMinRSIShift, priceAtMinRSI,
+                                         rtMinRSI, timeAtMinRSI, refPv, rejectScore, trendBonus,
+                                         troughVolRatio, curRSI, lastSwingHigh, rtLines, rtCount, todayStartGMT7);
                }
             }
          }
