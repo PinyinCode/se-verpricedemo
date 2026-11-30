@@ -5545,7 +5545,7 @@ async function sendOrderNow(direction) {
 $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
 $('symbol').addEventListener('change', () => { serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
-$('tf').addEventListener('change', () => { liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); syncRealtimeReopenButton(); });
+$('tf').addEventListener('change', () => { liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
 $('refresh').addEventListener('click', async () => {
   const button = $('refresh');
   if (button.classList.contains('spinning')) return;
