@@ -3767,6 +3767,11 @@ let chartSignalBars = [];
 function openChartSignalDetails(signal) {
   if (!signal) return;
   const isBuy = String(signal.direction || '').toUpperCase() === 'BUY';
+  const isHist = String(signal.signal_type || '').toUpperCase() === 'HIST';
+  const histUnavailableFields = new Set([
+    'Score', 'Chênh lệch RSI', 'RSI hiện tại', 'Volume ratio',
+    'Điểm rejection', 'Trend bonus', 'Khoảng cách pivot'
+  ]);
   const rows = [
     ['Loại tín hiệu', signal.signal_type],
     ['Phân kỳ', signal.divergence],
@@ -3783,7 +3788,12 @@ function openChartSignalDetails(signal) {
     ['Trend bonus', signal.trend_bonus],
     ['Khoảng cách pivot', signal.distance_bars != null ? signal.distance_bars + ' nến' : null],
     ['Thời điểm', signal.signal_time ? signalTimeText(signal) : null],
-  ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '');
+  ].filter(([label, value]) => {
+    if (value === null || value === undefined || String(value).trim() === '') return false;
+    // HIST hiện chưa cung cấp các chỉ số này; 0 chỉ là giá trị mặc định từ EA.
+    if (isHist && histUnavailableFields.has(label) && Number(value) === 0) return false;
+    return true;
+  });
   $('rtDialogBody').innerHTML =
     '<div class="rt-dialog-direction ' + (isBuy ? 'buy' : 'sell') + '">' + (isBuy ? '▲ BUY' : '▼ SELL') + ' · ' + esc(signal.divergence || '—') + '</div>'
     + '<div class="rt-dialog-note">' + esc(signal.symbol || '—') + ' / ' + esc(signal.timeframe || '—') + ' · ' + esc(signal.signal_type || 'Signal') + '</div>'
