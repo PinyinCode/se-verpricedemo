@@ -7,7 +7,7 @@
 //| Vào lệnh độc lập với WebRequest tại thời điểm có tín hiệu.        |
 //+------------------------------------------------------------------+
 #property strict
-#property version "3.27"
+#property version "3.29"
 
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
@@ -22,11 +22,17 @@ input long   MagicNumber                  = 20240915;
 input string OrderComment                 = "TRADE-V9";
 input string IndicatorSymbolsCsv          = ""; // Để trống = quét chart hiện tại + Market Watch; hoặc nhập "XAUUSD,EURUSD"
 input bool   CancelPendingOnNews          = true; // Tự huỷ lệnh chờ của EA khi vào cửa sổ tin
-input bool   ShowSettingsOnChart          = true; // Hiển thị thông số cài đặt nhận được lên chart
+input bool   HistoryIncludeManual         = false; // Gửi cả lịch sử lệnh đặt tay / EA khác
+input bool   ShowStatusPanel              = true;  // Bảng trạng thái ở góc phải trên chart
+input int    PanelNewsRows                = 6;     // Số tin sắp tới tối đa hiện trên bảng
 
 //--- Globals --------------------------------------------------------
 CTrade        trade;
 CPositionInfo posInfo;
+uint          g_httpOkMs     = 0;   // lan goi server thanh cong gan nhat (GetTickCount)
+int           g_httpLastCode = 0;
+bool          g_httpLastOk   = false;
+datetime      g_settingsFromServerAt = 0;  // lan nhan cai dat gan nhat tu server (0 = dang dung cache/mac dinh)
 
 struct SNewsEventItem {
    string title;
@@ -137,11 +143,12 @@ datetime TimeGMT7();
 datetime ServerTimeToGMT7(datetime st);
 void     SyncBrokerGMTOffset(bool force = false);
 void     SendAccountSnapshot();
+void     ReadPositionOpen(const ulong outTicket, double &openPrice, long &openTime, long &openMagic);
 void     PublishRealClosedDeals();
 int      CountRealExposure();
 void     PollSettings();
 void     SyncDashboardGlobalVariables();
-void     RenderSettingsChartOverlay();
+void     RenderStatusPanel();
 void     PollCommissions();
 void     ManageTrailing();
 void     CheckEmergencyStop();
@@ -547,6 +554,9 @@ bool Request(string method, string path, string body, string &response, int &sta
    string responseHeaders;
    ResetLastError();
    status = WebRequest(method, ServerBaseURL + path, headers, 3000, data, result, responseHeaders);
+   g_httpLastCode = status;
+   g_httpLastOk   = (status >= 200 && status < 300);
+   if(g_httpLastOk) g_httpOkMs = GetTickCount();
    if(status == -1)
    {
       static datetime lastReqErrLog = 0;
@@ -560,6 +570,180 @@ bool Request(string method, string path, string body, string &response, int &sta
    }
    response = CharArrayToString(result, 0, -1, CP_UTF8);
    return status >= 200 && status < 300;
+}
+
+//--- Bang trang thai tren chart --------------------------------------
+#define PANEL_PREFIX "V9PNL_"
+#define PANEL_ROW_H  15
+
+int g_panelRows = 0;
+
+int PanelPx(int px)
+{
+   int dpi = (int)TerminalInfoInteger(TERMINAL_SCREEN_DPI);
+   return (dpi > 0 ? px * dpi / 96 : px);
+}
+
+string FlagText(bool v) { return v ? "ON" : "OFF"; }
+
+// Ghi dong tiep theo cua bang (OBJ_LABEL chi hien toi da 63 ky tu)
+void PanelRow(string text, color clr)
+{
+   string name = PANEL_PREFIX + IntegerToString(g_panelRows);
+   if(ObjectFind(0, name) < 0)
+   {
+      ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
+      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, PanelPx(318));
+      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, PanelPx(24 + g_panelRows * PANEL_ROW_H));
+      ObjectSetString(0, name, OBJPROP_FONT, "Consolas");
+      ObjectSetInteger(0, name, OBJPROP_FONTSIZE, 9);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+   }
+   ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+   ObjectSetString(0, name, OBJPROP_TEXT, StringSubstr(text, 0, 63));
+   g_panelRows++;
+}
+
+void PanelTitle(string text) { PanelRow("-- " + text, C'96,165,250'); }
+
+// Danh sach tin chua het hieu luc, gan nhat truoc
+void PanelNewsList()
+{
+   long nowUtc = (long)GetCurrentUtcTimestamp();
+   long beforeSec = (long)MathMax(0, g_settings.news_block_before_min) * 60;
+   long afterSec  = (long)MathMax(0, g_settings.news_block_after_min) * 60;
+
+   int order[];
+   int n = 0;
+   for(int i = 0; i < ArraySize(g_newsEvents); i++)
+   {
+      if(g_newsEvents[i].event_ts + afterSec < nowUtc) continue;
+      ArrayResize(order, n + 1);
+      int j = n;
+      while(j > 0 && g_newsEvents[order[j - 1]].event_ts > g_newsEvents[i].event_ts)
+      {
+         order[j] = order[j - 1];
+         j--;
+      }
+      order[j] = i;
+      n++;
+   }
+
+   PanelRow(StringFormat("Su kien: %d (con hieu luc: %d)", ArraySize(g_newsEvents), n), clrSilver);
+   int shown = MathMin(n, MathMax(0, PanelNewsRows));
+   for(int k = 0; k < shown; k++)
+   {
+      long ts = g_newsEvents[order[k]].event_ts;
+      MqlDateTime dt;
+      TimeToStruct((datetime)(ts + 7 * 3600), dt);
+      bool active = (nowUtc >= ts - beforeSec && nowUtc <= ts + afterSec);
+      PanelRow(StringFormat(" %02d/%02d %02d:%02d %s %s%s", dt.day, dt.mon, dt.hour, dt.min,
+                            g_newsEvents[order[k]].currency,
+                            StringSubstr(g_newsEvents[order[k]].title, 0, 18),
+                            active ? " (CHAN)" : ""),
+               active ? clrOrange : clrDarkGray);
+   }
+   if(n > shown)
+      PanelRow(StringFormat(" ... con %d tin nua", n - shown), clrDarkGray);
+}
+
+void RenderStatusPanel()
+{
+   if(!ShowStatusPanel) return;
+
+   string bg = PANEL_PREFIX + "BG";
+   if(ObjectFind(0, bg) < 0)
+   {
+      ObjectCreate(0, bg, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, bg, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+      ObjectSetInteger(0, bg, OBJPROP_XDISTANCE, PanelPx(326));
+      ObjectSetInteger(0, bg, OBJPROP_YDISTANCE, PanelPx(18));
+      ObjectSetInteger(0, bg, OBJPROP_XSIZE, PanelPx(320));
+      ObjectSetInteger(0, bg, OBJPROP_BGCOLOR, C'14,22,36');
+      ObjectSetInteger(0, bg, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, bg, OBJPROP_COLOR, C'58,81,109');
+      ObjectSetInteger(0, bg, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, bg, OBJPROP_HIDDEN, true);
+   }
+
+   int previousRows = g_panelRows;
+   g_panelRows = 0;
+   datetime nowGmt7 = TimeGMT7();
+   PanelRow("TRADE V9 v3.29 | DANG CHAY " + TimeToString(nowGmt7, TIME_SECONDS), clrAquamarine);
+
+   // Vi sao lenh tu dong co / khong duoc vao
+   string block = "";
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))      block = "nut Algo Trading dang TAT";
+   else if(!MQLInfoInteger(MQL_TRADE_ALLOWED))           block = "EA chua duoc phep giao dich";
+   else if(!AccountInfoInteger(ACCOUNT_TRADE_EXPERT))    block = "tai khoan chan EA";
+   else if(IsEmergencyStopActive())                      block = "Emergency Stop";
+   else if(!g_settings.auto_trade_enabled)               block = "AutoTrade OFF tren web";
+   else if(!IsInTradingHours())                          block = "ngoai gio giao dich";
+   else if(IsNewsBlocked())                              block = "dang trong gio tin";
+   else if(CountRealExposure() >= g_settings.max_positions) block = "da du so lenh toi da";
+   PanelRow(block == "" ? "Vao lenh tu dong: SAN SANG" : "TAM DUNG: " + block,
+            block == "" ? clrLime : clrOrange);
+
+   if(g_httpOkMs == 0)
+      PanelRow("Server: CHUA KET NOI (ma " + IntegerToString(g_httpLastCode) + ")", clrTomato);
+   else
+   {
+      int age = (int)((GetTickCount() - g_httpOkMs) / 1000);
+      bool ok = g_httpLastOk && age <= 60;
+      PanelRow(ok ? StringFormat("Server: OK (%d giay truoc)", age)
+                  : StringFormat("Server: LOI ma %d | OK cuoi %ds truoc", g_httpLastCode, age),
+               ok ? clrSilver : clrTomato);
+   }
+
+   long hbAge = -1;
+   if(GlobalVariableCheck("HB_RSI_Indicator"))
+      hbAge = (long)nowGmt7 - (long)GlobalVariableGet("HB_RSI_Indicator");
+   bool indOk = (hbAge >= -5 && hbAge <= 15);
+   PanelRow(indOk ? "Chi bao RSI: dang hoat dong" : "Chi bao RSI: KHONG PHAN HOI", indOk ? clrSilver : clrTomato);
+   PanelRow(StringFormat("Lenh dang mo + cho: %d / %d", CountRealExposure(), g_settings.max_positions), clrSilver);
+   PanelRow(g_settingsFromServerAt > 0
+            ? "Cai dat: tu server luc " + TimeToString(g_settingsFromServerAt, TIME_SECONDS)
+            : "Cai dat: CACHE/MAC DINH (chua dong bo)",
+            g_settingsFromServerAt > 0 ? clrSilver : clrOrange);
+
+   // Toan bo thong so cua trang settings.html
+   PanelTitle("EMERGENCY");
+   PanelRow("Emergency Stop: " + FlagText(g_settings.emergency_stop) + " | Close all: " + FlagText(g_settings.emergency_close_all),
+            g_settings.emergency_stop ? clrTomato : clrSilver);
+
+   PanelTitle("CONG TAC");
+   PanelRow("Auto Trade: " + FlagText(g_settings.auto_trade_enabled) + " | Trailing Stop: " + FlagText(g_settings.trailing_enabled), clrSilver);
+   PanelRow("Break Even: " + FlagText(g_settings.breakeven_enabled) + " | News Filter: " + FlagText(g_settings.news_filter_enabled), clrSilver);
+   PanelRow("Time Filter: " + FlagText(g_settings.time_filter_enabled) + " | Telegram: " + FlagText(g_settings.telegram_notifications_enabled), clrSilver);
+
+   PanelTitle("RISK & POSITION");
+   PanelRow(StringFormat("Risk/lenh: $%.2f | Max positions: %d", g_settings.risk_money, g_settings.max_positions), clrSilver);
+   PanelRow(StringFormat("Reward/Risk: %.2f | Tolerance: %.2f%%", g_settings.reward_risk_ratio, g_settings.risk_tolerance_pct), clrSilver);
+
+   PanelTitle("COMMISSION & SPREAD");
+   PanelRow(StringFormat("Commission fallback: $%.2f /lot", g_settings.commission_fallback), clrSilver);
+   PanelRow(StringFormat("Spread buffer: %d points", g_settings.spread_buffer_points), clrSilver);
+
+   PanelTitle("TRAILING / BE");
+   PanelRow(StringFormat("Trailing trigger: %.2fR | lock: %.2fR", g_settings.trailing_trigger_rr, g_settings.trailing_lock_rr), clrSilver);
+   PanelRow(StringFormat("BE trigger: %.2fR | Mode: %s", g_settings.breakeven_trigger_rr, g_settings.trailing_mode), clrSilver);
+
+   PanelTitle("GIO GIAO DICH (GMT+7)");
+   PanelRow(StringFormat("Start: %02dh | End: %02dh%s", g_settings.trading_start_hour, g_settings.trading_end_hour,
+            g_settings.time_filter_enabled ? "" : " (dang OFF)"), clrSilver);
+
+   PanelTitle("CHAN TIN (GMT+7)");
+   PanelRow(StringFormat("Chan truoc: %d phut | sau: %d phut", g_settings.news_block_before_min, g_settings.news_block_after_min), clrSilver);
+   PanelNewsList();
+
+   // Xoa dong thua khi danh sach tin ngan lai
+   for(int i = g_panelRows; i < previousRows; i++)
+      ObjectDelete(0, PANEL_PREFIX + IntegerToString(i));
+   ObjectSetInteger(0, bg, OBJPROP_YSIZE, PanelPx(g_panelRows * PANEL_ROW_H + 12));
+   ChartRedraw(0);
 }
 
 //--- Dedup tracking -------------------------------------------------
@@ -603,7 +787,7 @@ bool HasProcessedPendingModify(string id)
 }
 void MarkProcessedPendingModify(string id) { PushDedupId(processedPendingModifyIds, id); }
 
-//--- Settings cache, chart overlay & polling ------------------------
+//--- Settings cache & polling ---------------------------------------
 void InitDefaultSettings()
 {
    g_settings.auto_trade_enabled             = true;
@@ -645,45 +829,6 @@ void InitDefaultSettings()
 
    g_settings.last_synced                    = 0;
    ArrayResize(g_newsEvents, 0);
-}
-
-void RenderSettingsChartOverlay()
-{
-   if(!ShowSettingsOnChart)
-      return;
-
-   string syncStr = (g_settings.last_synced > 0)
-      ? TimeToString(g_settings.last_synced, TIME_DATE|TIME_SECONDS)
-      : "Chua dong bo";
-
-   string timeFilterStr = g_settings.time_filter_enabled
-      ? StringFormat("ON (%02d:00-%02d:00 GMT+7)", g_settings.trading_start_hour, g_settings.trading_end_hour)
-      : "OFF";
-
-   string newsFilterStr = g_settings.news_filter_enabled
-      ? StringFormat("ON (-%dm/+%dm) | Chan=%s", g_settings.news_block_before_min, g_settings.news_block_after_min, IsNewsBlocked() ? "CO" : "KHONG")
-      : "OFF";
-
-   string txt =
-      "=== TRADE V9 SETTINGS ===\n" +
-      StringFormat("AutoTrade: %s | Emergency: %s (CloseAll:%s)\n",
-                   g_settings.auto_trade_enabled ? "ON" : "OFF",
-                   IsEmergencyStopActive() ? "ON" : "OFF",
-                   g_settings.emergency_close_all ? "ON" : "OFF") +
-      StringFormat("Risk: $%.2f | MaxPos: %d | RR: %.2f | Tol: %.2f%%\n",
-                   g_settings.risk_money, g_settings.max_positions,
-                   g_settings.reward_risk_ratio, g_settings.risk_tolerance_pct) +
-      StringFormat("BE: %s (%.2fR) | Trail: %s (%.2fR / %.2fR | %s)\n",
-                   g_settings.breakeven_enabled ? "ON" : "OFF", g_settings.breakeven_trigger_rr,
-                   g_settings.trailing_enabled ? "ON" : "OFF",
-                   g_settings.trailing_trigger_rr, g_settings.trailing_lock_rr, g_settings.trailing_mode) +
-      StringFormat("SpreadBuf: %d pts | CommFB: $%.2f | Slip: %d pts\n",
-                   g_settings.spread_buffer_points, g_settings.commission_fallback, g_settings.slippage_points) +
-      "TimeFilter: " + timeFilterStr + "\n" +
-      "NewsFilter: " + newsFilterStr + "\n" +
-      "Sync GMT+7: " + syncStr;
-
-   Comment(txt);
 }
 
 void SyncDashboardGlobalVariables()
@@ -775,7 +920,6 @@ bool ApplySettingsJson(string obj, bool saveDisk)
    g_settings.last_synced = TimeGMT7();
    RebuildNewsScheduleCache();
    SyncDashboardGlobalVariables();
-   RenderSettingsChartOverlay();
 
    if(saveDisk)
       SaveSettingsCacheToDisk(obj);
@@ -810,7 +954,8 @@ void PollSettings()
       return;
    string obj = JsonObjectValue(response, "settings");
    if(obj == "") return;
-   ApplySettingsJson(obj, true);
+   if(ApplySettingsJson(obj, true))
+      g_settingsFromServerAt = TimeGMT7();
 }
 
 //--- Commission cache -----------------------------------------------
@@ -1036,6 +1181,7 @@ void ManageTrailing()
          ns.sym = sym;
          ns.entryPrice = entryPrice;
          ns.initialSL = currentSL;
+         // 1R goc duoc luu lai de khong bi tinh sai sau khi khoi dong lai
          string gvR = "V9R_" + IntegerToString((long)ticket);
          bool slOnLossSide = currentSL > 0 && (isBuy ? currentSL < entryPrice : currentSL > entryPrice);
          ns.oneR = 0;
@@ -1045,7 +1191,7 @@ void ManageTrailing()
             ns.oneR = MathAbs(entryPrice - currentSL);
          else if(currentTP > 0 && g_settings.reward_risk_ratio > 0)
             ns.oneR = MathAbs(currentTP - entryPrice) / g_settings.reward_risk_ratio;
-         if(ns.oneR <= point) continue;
+         if(ns.oneR <= point) continue; // khong xac dinh duoc 1R: khong tu doi SL
          GlobalVariableSet(gvR, ns.oneR);
          ns.lockedSL = 0;
          ns.breakEvenDone = false;
@@ -1214,6 +1360,7 @@ void CheckNewsPendingCancel()
          ot != ORDER_TYPE_BUY_STOP && ot != ORDER_TYPE_SELL_STOP &&
          ot != ORDER_TYPE_BUY_STOP_LIMIT && ot != ORDER_TYPE_SELL_STOP_LIMIT) continue;
 
+      // Neu broker tu choi thi thu lai moi 5 giay
       if(!attempted)
       {
          if(lastAttemptMs > 0 && GetTickCount64() - lastAttemptMs < 5000) return;
@@ -1245,6 +1392,7 @@ void CheckEmergencyStop()
    }
    if(!g_settings.emergency_close_all) return;
 
+   // Con vi the / lenh cho thi thu lai moi 5 giay
    int remaining = CountRealPositions();
    for(int i = OrdersTotal() - 1; i >= 0; i--)
    {
@@ -1504,6 +1652,7 @@ void CheckIndicatorSymbolSignal(string symbol)
    if(HasProcessedSignalKey(sigKey) || HasProcessedSignalKey(barSignalKey)) return;
    if(sigTime > 0 && GlobalVariableCheck(gvBar)) return;
 
+   // Chỉ vào lệnh trong đúng cây nến vừa tạo tín hiệu; sang nến mới thì bỏ qua
    datetime nowGmt7 = TimeGMT7();
    if(sigTime > 0 && !IsSignalInSameCandle(symUp, sigTime, nowGmt7))
    {
@@ -1608,6 +1757,7 @@ void ExecuteManualSignalJson(string sigJson)
    double riskMoneyReq = StringToDouble(JsonValue(sigJson, "risk_money"));
 
    MarkProcessedSignalKey("manual:" + sigId);
+   // Chong thuc thi lap ke ca sau khi EA khoi dong lai
    string gvManual = "V9M_" + sigId;
    if(GlobalVariableCheck(gvManual)) return;
    GlobalVariableSet(gvManual, (double)TimeLocal());
@@ -1661,6 +1811,7 @@ void ExecuteManualSignalJson(string sigJson)
       }
    }
 
+   // Lenh Market: luon kiem tra SL/TP va rui ro theo gia hien tai
    if(orderType == "MARKET")
       entry = (direction == "BUY") ? ask : bid;
 
@@ -1852,6 +2003,7 @@ bool CloseRealPositionById(string targetId, string symbol, string &detailOut, bo
       if(ot != ORDER_TYPE_BUY_LIMIT && ot != ORDER_TYPE_SELL_LIMIT &&
          ot != ORDER_TYPE_BUY_STOP && ot != ORDER_TYPE_SELL_STOP) continue;
 
+      string ordSym = OrderGetString(ORDER_SYMBOL);
       string tkStr = IntegerToString((long)ordTicket);
       bool matchId = (targetId != "" && tkStr == targetId);
       if(matchId)
@@ -1876,6 +2028,7 @@ void ExecuteCloseCommand(string cmdJson)
    string positionId = JsonValue(cmdJson, "position_id");
    string targetId = JsonValue(cmdJson, "ticket");
    if(targetId == "") targetId = positionId;
+   // Server co the gui ID dang P123 / O123: chi giu phan so cua ticket
    if(StringFind(targetId, "P") == 0 || StringFind(targetId, "O") == 0)
       targetId = StringSubstr(targetId, 1);
    string symbol = UpperTrim(JsonValue(cmdJson, "symbol"));
@@ -2192,51 +2345,110 @@ void SendAccountSnapshot()
       Print("[V9] Account snapshot sync failed HTTP=", status);
 }
 
+// Giá/giờ mở của vị thế chứa deal đóng (gọi sau HistorySelectByPosition)
+void ReadPositionOpen(const ulong outTicket, double &openPrice, long &openTime, long &openMagic)
+{
+   double volumeSum = 0.0, valueSum = 0.0;
+   openPrice = 0.0; openTime = 0; openMagic = 0;
+   int total = HistoryDealsTotal();
+   for(int i = 0; i < total; i++)
+   {
+      ulong ticket = HistoryDealGetTicket(i);
+      if(ticket == 0) continue;
+      if(ticket == outTicket) break;
+      long entryType = HistoryDealGetInteger(ticket, DEAL_ENTRY);
+      if(entryType != DEAL_ENTRY_IN && entryType != DEAL_ENTRY_INOUT) continue;
+      // Đảo chiều (netting): vị thế mới tính từ giá deal đảo chiều
+      if(entryType == DEAL_ENTRY_INOUT) { volumeSum = 0.0; valueSum = 0.0; openTime = 0; }
+      double volume = HistoryDealGetDouble(ticket, DEAL_VOLUME);
+      volumeSum += volume;
+      valueSum  += volume * HistoryDealGetDouble(ticket, DEAL_PRICE);
+      if(openTime == 0)
+      {
+         openTime  = HistoryDealGetInteger(ticket, DEAL_TIME);
+         openMagic = HistoryDealGetInteger(ticket, DEAL_MAGIC);
+      }
+   }
+   if(volumeSum > 0.0) openPrice = valueSum / volumeSum;
+}
+
 void PublishRealClosedDeals()
 {
    if(!g_settings.sync_real_history) return;
    datetime now = TimeCurrent();
    datetime fromTime = now - (datetime)(7 * 86400);
-   if(!HistorySelect(fromTime, now)) return;
-   int totalDeals = HistoryDealsTotal();
-   if(totalDeals <= 0) return;
+   if(!HistorySelect(fromTime, now + 3600)) return;
 
-   string tradesJson = "";
-   int count = 0;
-   for(int i = totalDeals - 1; i >= 0 && count < 200; i--)
+   // Gom deal đóng trước vì HistorySelectByPosition sẽ thay danh sách đang chọn
+   ulong outTickets[];
+   long  positionIds[];
+   int found = 0;
+   for(int i = HistoryDealsTotal() - 1; i >= 0 && found < 400; i--)
    {
       ulong dealTicket = HistoryDealGetTicket(i);
       if(dealTicket == 0) continue;
-      if(HistoryDealGetInteger(dealTicket, DEAL_MAGIC) != MagicNumber) continue;
       long entryType = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
-      if(entryType != DEAL_ENTRY_OUT && entryType != DEAL_ENTRY_INOUT) continue;
+      if(entryType != DEAL_ENTRY_OUT && entryType != DEAL_ENTRY_INOUT && entryType != DEAL_ENTRY_OUT_BY) continue;
+      long dealType = HistoryDealGetInteger(dealTicket, DEAL_TYPE);
+      if(dealType != DEAL_TYPE_BUY && dealType != DEAL_TYPE_SELL) continue;
+      ArrayResize(outTickets, found + 1, 400);
+      ArrayResize(positionIds, found + 1, 400);
+      outTickets[found]  = dealTicket;
+      positionIds[found] = HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
+      found++;
+   }
+   if(found == 0) return;
+
+   // Không có deal đóng mới thì khỏi dựng lại
+   string digest = StringFormat("%d:%I64u", found, outTickets[0]);
+   if(digest == lastHistoryDigest) return;
+
+   string tradesJson = "";
+   int count = 0;
+   for(int i = 0; i < found && count < 200; i++)
+   {
+      if(!HistorySelectByPosition(positionIds[i])) return;
+      ulong dealTicket = outTickets[i];
+      double openPrice; long openTime; long openMagic;
+      ReadPositionOpen(dealTicket, openPrice, openTime, openMagic);
+
+      // Lệnh do EA mở vẫn tính dù được đóng tay (deal đóng khi đó có magic = 0)
+      if(!HistoryIncludeManual && openMagic != MagicNumber &&
+         HistoryDealGetInteger(dealTicket, DEAL_MAGIC) != MagicNumber) continue;
+
       string sym = HistoryDealGetString(dealTicket, DEAL_SYMBOL);
       if(sym == "") continue;
-      long dealType = HistoryDealGetInteger(dealTicket, DEAL_TYPE);
-      string dir = (dealType == DEAL_TYPE_BUY) ? "SELL" : "BUY";
+      string dir = (HistoryDealGetInteger(dealTicket, DEAL_TYPE) == DEAL_TYPE_BUY) ? "SELL" : "BUY";
       double vol = HistoryDealGetDouble(dealTicket, DEAL_VOLUME);
-      double price = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
+      double closePrice = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
       double profit = HistoryDealGetDouble(dealTicket, DEAL_PROFIT)
                   + HistoryDealGetDouble(dealTicket, DEAL_SWAP)
                   + HistoryDealGetDouble(dealTicket, DEAL_COMMISSION);
       long closedAt = HistoryDealGetInteger(dealTicket, DEAL_TIME);
-      if(vol <= 0 || closedAt <= 0) continue;
+      if(vol <= 0 || closedAt <= 0 || closePrice <= 0) continue;
+
+      long reason = HistoryDealGetInteger(dealTicket, DEAL_REASON);
+      string outcome = (reason == DEAL_REASON_SL ? "SL" : (reason == DEAL_REASON_TP ? "TP" : "CLOSED"));
+      // Không tìm được deal mở: gửi như bản cũ (entry = giá đóng, close_price = 0)
+      double entry = (openPrice > 0 ? openPrice : closePrice);
+      double sentClose = (openPrice > 0 ? closePrice : 0.0);
 
       if(tradesJson != "") tradesJson += ",";
       tradesJson += StringFormat(
          "{\"id\":\"v9-%I64u\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"timeframe\":\"MT5\","
-         "\"direction\":\"%s\",\"entry\":%.8f,\"sl\":0,\"tp\":0,\"volume\":%.4f,"
-         "\"profit\":%.2f,\"outcome\":\"CLOSED\",\"opened_at\":0,\"closed_at\":%I64d}",
-         dealTicket, dealTicket, JsonEscape(sym), dir, price, vol,
-         NormalizeDouble(profit, 2), closedAt);
+         "\"direction\":\"%s\",\"entry\":%.8f,\"sl\":%.8f,\"tp\":%.8f,\"volume\":%.4f,"
+         "\"profit\":%.2f,\"outcome\":\"%s\",\"opened_at\":%I64d,\"closed_at\":%I64d,\"close_price\":%.8f}",
+         dealTicket, dealTicket, JsonEscape(sym), dir, entry,
+         HistoryDealGetDouble(dealTicket, DEAL_SL), HistoryDealGetDouble(dealTicket, DEAL_TP), vol,
+         NormalizeDouble(profit, 2), outcome, openTime, closedAt, sentClose);
       count++;
    }
 
-   if(count <= 0 || tradesJson == lastHistoryDigest) return;
+   if(count <= 0) { lastHistoryDigest = digest; return; }
    string body = "{\"replace\":false,\"trades\":[" + tradesJson + "]}";
    string response; int status;
    if(Request("POST", "/api/mt5/history", body, response, status))
-      lastHistoryDigest = tradesJson;
+      lastHistoryDigest = digest;
 }
 
 //--- Lifecycle (OnTimer-only, no OnTick) ----------------------------
@@ -2251,15 +2463,14 @@ int OnInit()
    InitDefaultSettings();
    LoadCachedSettingsFromDisk();
    SyncDashboardGlobalVariables();
-   RenderSettingsChartOverlay();
    SyncBrokerGMTOffset(true);
 
    PollSettings();
    PollCommissions();
-   RenderSettingsChartOverlay();
 
    EventSetTimer(1);
-   Print("[V9] Started v3.27 (OnTimer-only + TimeGMT7 + SameCandle). magic=", MagicNumber,
+   RenderStatusPanel();
+   Print("[V9] Started v3.29 (OnTimer-only + TimeGMT7 + SameCandle). magic=", MagicNumber,
          " | GMT+7=", TimeToString(TimeGMT7(), TIME_DATE|TIME_SECONDS),
          " | AutoTrade=", g_settings.auto_trade_enabled ? "ON" : "OFF",
          " | Trailing=", g_settings.trailing_enabled ? "ON" : "OFF",
@@ -2271,15 +2482,16 @@ int OnInit()
 void OnDeinit(const int reason)
 {
    EventKillTimer();
-   Comment("");
+   ObjectsDeleteAll(0, PANEL_PREFIX);
+   g_panelRows = 0;
 }
 
 void OnTimer()
 {
    datetime nowGmt7 = TimeGMT7();
    GlobalVariableSet("HB_TradeManager", (double)nowGmt7);
+   // Cap nhat lien tuc de co chan tin tu tat ca khi mat ket noi server
    GlobalVariableSet("GV_NewsFilter_Blocked", IsWithinConfiguredNewsWindow() ? 1.0 : 0.0);
-   RenderSettingsChartOverlay();
    uint nowMs = GetTickCount();
 
    SyncBrokerGMTOffset(false);
@@ -2287,6 +2499,7 @@ void OnTimer()
    CheckEmergencyStop();
    CheckNewsPendingCancel();
 
+   // Uu tien lenh tay tu web truoc cac tac vu dong bo
    if(lastSltpPollMs == 0 ||
       (uint)(nowMs - lastSltpPollMs) >= (uint)(MathMax(1, g_settings.poll_seconds) * 1000))
    {
@@ -2344,5 +2557,7 @@ void OnTimer()
       lastHistorySyncMs = nowMs;
       PublishRealClosedDeals();
    }
+
+   RenderStatusPanel();
 }
 //+------------------------------------------------------------------+
