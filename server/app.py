@@ -2162,10 +2162,13 @@ def update_today_signals(payload: TodaySignalsIn, background_tasks: BackgroundTa
     cutoff = _today_signal_cutoff()
     now = utc_now()
     new_rt_signals = []
+    active_rt_keys = []
     with db() as conn:
         for item in payload.signals:
             key = "|".join((item.symbol, item.timeframe, item.direction,
                             item.divergence, item.signal_type, str(item.signal_time)))
+            if item.signal_type == "RT":
+                active_rt_keys.append(key)
             existed = conn.execute("SELECT 1 FROM today_signals WHERE signal_key=?", (key,)).fetchone() is not None
             conn.execute(
                 "INSERT INTO today_signals(signal_key,symbol,timeframe,direction,divergence,signal_type,"
@@ -2184,6 +2187,17 @@ def update_today_signals(payload: TodaySignalsIn, background_tasks: BackgroundTa
             )
             if not existed and item.signal_type == "RT" and item.signal_time >= cutoff:
                 new_rt_signals.append(item)
+
+        # Indicator publishes the current RT snapshot; remove superseded/invalid RT pivots.
+        if active_rt_keys:
+            placeholders = ",".join("?" for _ in active_rt_keys)
+            conn.execute(
+                f"DELETE FROM today_signals WHERE signal_type='RT' AND signal_time>=? "
+                f"AND signal_key NOT IN ({placeholders})",
+                (cutoff, *active_rt_keys),
+            )
+        else:
+            conn.execute("DELETE FROM today_signals WHERE signal_type='RT' AND signal_time>=?", (cutoff,))
 
     with db() as conn:
         telegram_enabled_row = conn.execute(
