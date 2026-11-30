@@ -203,7 +203,7 @@ void RenderConnectionComment()
       statusLabel = "MT5 DISCONNECTED";
 
    string txt =
-      "=== SERVER CONNECTOR v1.54 ===\n" +
+      "=== SERVER CONNECTOR v1.55 ===\n" +
       StringFormat("Trang thai : %s (MT5:%s | HTTP:%d)\n",
                    statusLabel, mt5Conn ? "OK" : "MAT KET NOI", g_lastConnHttp) +
       StringFormat("Consumer   : %s | Server: %s\n", ConsumerId, ServerBaseURL) +
@@ -1092,7 +1092,7 @@ int OnInit()
    ResetDailyCountersIfNeeded();
    EventSetTimer(1);
    RenderConnectionComment();
-   Print("ServerConnector v1.54 initialized. Buffer OnTick + coalesced batch tick flush.");
+   Print("ServerConnector v1.55 initialized. Buffer OnTick + coalesced batch tick flush.");
    return INIT_SUCCEEDED;
 }
 
