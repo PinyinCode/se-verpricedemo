@@ -76,6 +76,24 @@ def _ensure_candles_ask_column(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE candles ADD COLUMN ask REAL")
 
 
+def _ensure_today_signal_columns(conn: sqlite3.Connection) -> None:
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(today_signals)").fetchall()}
+    additions = {
+        "score": "REAL NOT NULL DEFAULT 0",
+        "strength": "TEXT NOT NULL DEFAULT ''",
+        "strong_threshold": "REAL NOT NULL DEFAULT 0",
+        "rsi_diff": "REAL NOT NULL DEFAULT 0",
+        "volume_ratio": "REAL NOT NULL DEFAULT 0",
+        "rejection_score": "REAL NOT NULL DEFAULT 0",
+        "trend_bonus": "INTEGER NOT NULL DEFAULT 0",
+        "distance_bars": "INTEGER NOT NULL DEFAULT 0",
+        "current_rsi": "REAL NOT NULL DEFAULT 0",
+    }
+    for name, definition in additions.items():
+        if name not in cols:
+            conn.execute(f"ALTER TABLE today_signals ADD COLUMN {name} {definition}")
+
+
 def _ensure_history_close_price_column(conn: sqlite3.Connection) -> None:
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(real_history)").fetchall()}
     if "close_price" not in cols:
@@ -294,9 +312,19 @@ def init_db() -> None:
             rsi2 REAL NOT NULL DEFAULT 0,
             time1 INTEGER NOT NULL DEFAULT 0,
             time2 INTEGER NOT NULL DEFAULT 0,
+            score REAL NOT NULL DEFAULT 0,
+            strength TEXT NOT NULL DEFAULT '',
+            strong_threshold REAL NOT NULL DEFAULT 0,
+            rsi_diff REAL NOT NULL DEFAULT 0,
+            volume_ratio REAL NOT NULL DEFAULT 0,
+            rejection_score REAL NOT NULL DEFAULT 0,
+            trend_bonus INTEGER NOT NULL DEFAULT 0,
+            distance_bars INTEGER NOT NULL DEFAULT 0,
+            current_rsi REAL NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL
         )
         """)
+        _ensure_today_signal_columns(conn)
 
         conn.execute("""
         CREATE TABLE IF NOT EXISTS candles (
@@ -849,6 +877,15 @@ class TodaySignalItem(BaseModel):
     rsi2: float = Field(ge=0, le=100)
     time1: int = Field(default=0, ge=0)
     time2: int = Field(default=0, ge=0)
+    score: float = Field(default=0, ge=0, le=100)
+    strength: Literal["", "WEAK", "STRONG"] = ""
+    strong_threshold: float = Field(default=0, ge=0, le=100)
+    rsi_diff: float = Field(default=0, ge=-100, le=100)
+    volume_ratio: float = Field(default=0, ge=0, le=1000)
+    rejection_score: float = Field(default=0, ge=0, le=1)
+    trend_bonus: int = Field(default=0, ge=-100, le=100)
+    distance_bars: int = Field(default=0, ge=0, le=10000)
+    current_rsi: float = Field(default=0, ge=0, le=100)
 
     @field_validator("symbol")
     @classmethod
@@ -2129,14 +2166,23 @@ def update_today_signals(payload: TodaySignalsIn, background_tasks: BackgroundTa
         for item in payload.signals:
             key = "|".join((item.symbol, item.timeframe, item.direction,
                             item.divergence, item.signal_type, str(item.signal_time)))
-            cur = conn.execute(
-                "INSERT OR IGNORE INTO today_signals(signal_key,symbol,timeframe,direction,divergence,signal_type,"
-                "signal_time,price1,price2,rsi1,rsi2,time1,time2,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (key, item.symbol, item.timeframe, item.direction, item.divergence,
-                 item.signal_type, item.signal_time, item.price1, item.price2,
-                 item.rsi1, item.rsi2, item.time1, item.time2, now),
+            existed = conn.execute("SELECT 1 FROM today_signals WHERE signal_key=?", (key,)).fetchone() is not None
+            conn.execute(
+                "INSERT INTO today_signals(signal_key,symbol,timeframe,direction,divergence,signal_type,"
+                "signal_time,price1,price2,rsi1,rsi2,time1,time2,score,strength,strong_threshold,rsi_diff,"
+                "volume_ratio,rejection_score,trend_bonus,distance_bars,current_rsi,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(signal_key) DO UPDATE SET "
+                "price1=excluded.price1,price2=excluded.price2,rsi1=excluded.rsi1,rsi2=excluded.rsi2,"
+                "time1=excluded.time1,time2=excluded.time2,score=excluded.score,strength=excluded.strength,"
+                "strong_threshold=excluded.strong_threshold,rsi_diff=excluded.rsi_diff,volume_ratio=excluded.volume_ratio,"
+                "rejection_score=excluded.rejection_score,trend_bonus=excluded.trend_bonus,"
+                "distance_bars=excluded.distance_bars,current_rsi=excluded.current_rsi,updated_at=excluded.updated_at",
+                (key, item.symbol, item.timeframe, item.direction, item.divergence, item.signal_type,
+                 item.signal_time, item.price1, item.price2, item.rsi1, item.rsi2, item.time1, item.time2,
+                 item.score, item.strength, item.strong_threshold, item.rsi_diff, item.volume_ratio,
+                 item.rejection_score, item.trend_bonus, item.distance_bars, item.current_rsi, now),
             )
-            if cur.rowcount == 1 and item.signal_type == "RT" and item.signal_time >= cutoff:
+            if not existed and item.signal_type == "RT" and item.signal_time >= cutoff:
                 new_rt_signals.append(item)
 
     with db() as conn:
@@ -2267,7 +2313,8 @@ def chart_data(
         ).fetchall()]
         candles.reverse()
         signals = [dict(r) for r in conn.execute(
-            "SELECT symbol,timeframe,direction,divergence,signal_type,signal_time,price1,price2,rsi1,rsi2,time1,time2 "
+            "SELECT symbol,timeframe,direction,divergence,signal_type,signal_time,price1,price2,rsi1,rsi2,time1,time2,"
+            "score,strength,strong_threshold,rsi_diff,volume_ratio,rejection_score,trend_bonus,distance_bars,current_rsi "
             "FROM today_signals WHERE symbol=? AND timeframe=? AND signal_time>=? "
             "ORDER BY signal_time DESC LIMIT 200",
             (symbol, timeframe, _today_signal_cutoff()),
