@@ -1193,8 +1193,9 @@ void WriteRTDivergence(string sym, string tfStr, bool isBearish, bool isRegular,
    GlobalVariableSet(prefix + type + "_RSI2", rsi2);
    GlobalVariableSet(prefix + type + "_PRICE2", price2);
    GlobalVariableSet(prefix + type + "_ISREG", isRegular ? 1 : 0);
-   GlobalVariableSet(prefix + type + "_ACTIVE", 1);
+   // Ghi payload truoc, ACTIVE cuoi cung de ben doc khong thay ban ghi nua chung.
    GlobalVariableSet(prefix + type + "_TIME", (double)TimeGMT7());
+   GlobalVariableSet(prefix + type + "_ACTIVE", 1);
 }
 
 void ClearInactiveRTDivergence(string sym, string tfStr, ENUM_TIMEFRAMES tf)
@@ -1287,9 +1288,28 @@ void PrintStrongSignalOnce(SSymbolTFData &data, string sym, string tfStr, string
 
 void AddTodaySignal(string sym, string tfStr, string type, string divType, string signalType, datetime time1, datetime time2, double price1, double price2, double rsi1, double rsi2)
 {
+   // RT la mot ban ghi hien hanh cho moi Symbol/TF/huong/loai phan ky.
+   // Khi pivot thay doi, cap nhat ban ghi cu thay vi them dong moi.
    for(int i = 0; i < g_todaySignalCount; i++)
-      if(g_todaySignals[i].sym == sym && g_todaySignals[i].tfStr == tfStr && g_todaySignals[i].type == type &&
-         g_todaySignals[i].signalType == signalType && g_todaySignals[i].time == time2) return;
+   {
+      if(g_todaySignals[i].sym == sym && g_todaySignals[i].tfStr == tfStr &&
+         g_todaySignals[i].type == type && g_todaySignals[i].signalType == signalType)
+      {
+         if(signalType == "RT")
+         {
+            g_todaySignals[i].divType = divType;
+            g_todaySignals[i].time = time2;
+            g_todaySignals[i].time1 = (time1 > 0) ? time1 : time2;
+            g_todaySignals[i].time2 = (time2 > 0) ? time2 : time1;
+            g_todaySignals[i].price1 = price1;
+            g_todaySignals[i].price2 = price2;
+            g_todaySignals[i].rsi1 = rsi1;
+            g_todaySignals[i].rsi2 = rsi2;
+            return;
+         }
+         if(g_todaySignals[i].time == time2) return;
+      }
+   }
 
    int idx = g_todaySignalCount;
    ArrayResize(g_todaySignals, idx + 1);
@@ -1340,7 +1360,9 @@ void CleanupInvalidRTTodaySignals()
       {
          string prefix = "DIVDATA_" + g_todaySignals[i].sym + "_" + g_todaySignals[i].tfStr + "_";
          string type = g_todaySignals[i].type;
-         if(!GlobalVariableCheck(prefix + type + "_ACTIVE") || GlobalVariableGet(prefix + type + "_ACTIVE") == 0)
+         bool active = GlobalVariableCheck(prefix + type + "_ACTIVE") &&
+                       GlobalVariableGet(prefix + type + "_ACTIVE") == 1;
+         if(!active)
          {
             if(i < g_todaySignalCount - 1) g_todaySignals[i] = g_todaySignals[g_todaySignalCount - 1];
             g_todaySignalCount--;
@@ -2006,6 +2028,15 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
    }
 
    // ====================== REALTIME ======================
+   // Moi chu ky quet deu danh gia lai trang thai RT tu dau.
+   // Cac candidate hop le ben duoi se bat ACTIVE=1 va ghi de du lieu moi;
+   // neu khong con candidate, ACTIVE giu 0 de dashboard va today-list loai bo.
+   if(EnableSignalOutput)
+   {
+      string rtPrefix = "DIVDATA_" + sym + "_" + tfStr + "_";
+      GlobalVariableSet(rtPrefix + "BEAR_ACTIVE", 0);
+      GlobalVariableSet(rtPrefix + "BULL_ACTIVE", 0);
+   }
    SPivot refPv;
    double lastSwingHigh = highCount > 0 ? highs[highCount - 1].price : 0;
    double curRSI = GetRSI(arrSymTF[idx].rsiBuf, 0);
