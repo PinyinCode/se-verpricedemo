@@ -950,6 +950,33 @@ int BuildChartTargets(string &symbols[], string &timeframes[])
          }
       }
    }
+   // Always publish one D1 stream for every symbol selected above.
+   // DIVSCAN_SYMBOLS.txt may contain only M15/H1, so relying on its
+   // timeframe list alone leaves the frontend D1 panel without candles.
+   int baseCount = ArraySize(symbols);
+   for(int i=0; i<baseCount; i++)
+   {
+      string s = symbols[i];
+      if(s=="") continue;
+
+      bool hasD1 = false;
+      for(int k=0; k<ArraySize(symbols); k++)
+      {
+         if(symbols[k]==s && timeframes[k]=="D1")
+         {
+            hasD1 = true;
+            break;
+         }
+      }
+      if(hasD1) continue;
+
+      int n = ArraySize(symbols);
+      ArrayResize(symbols, n+1);
+      ArrayResize(timeframes, n+1);
+      symbols[n] = s;
+      timeframes[n] = "D1";
+   }
+
    return ArraySize(symbols);
 }
 
