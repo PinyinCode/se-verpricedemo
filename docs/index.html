@@ -3790,8 +3790,10 @@ function openChartSignalDetails(signal) {
     ['Thời điểm', signal.signal_time ? signalTimeText(signal) : null],
   ].filter(([label, value]) => {
     if (value === null || value === undefined || String(value).trim() === '') return false;
-    // HIST hiện chưa cung cấp các chỉ số này; 0 chỉ là giá trị mặc định từ EA.
-    if (isHist && histUnavailableFields.has(label) && Number(value) === 0) return false;
+    // Các giá trị HIST chưa được EA cung cấp đang bị định dạng thành chuỗi
+    // như "0/100", "0.00x" hoặc "0 nến"; đọc phần số đầu để nhận diện đúng.
+    const numericValue = typeof value === 'number' ? value : Number.parseFloat(String(value).replace(',', '.'));
+    if (isHist && histUnavailableFields.has(label) && Number.isFinite(numericValue) && numericValue === 0) return false;
     return true;
   });
   $('rtDialogBody').innerHTML =
