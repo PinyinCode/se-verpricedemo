@@ -46,13 +46,13 @@ input int    MaxDivBars            = 60;
 input double MinRSIDiff            = 3.0;
 input double SellMinRSI            = 60.0;
 input double BuyMaxRSI             = 40.0;
-input double RTSellMinCurrentRSI   = 45.0;
-input double RTBuyMaxCurrentRSI    = 55.0;
+input double RTSellMinCurrentRSI   = 45.0; // Nguong RSI tai cuc dai RSI realtime (giu ten de tuong thich set)
+input double RTBuyMaxCurrentRSI    = 55.0; // Nguong RSI tai cuc tieu RSI realtime (giu ten de tuong thich set)
 input bool   RT_EnableHidden       = false;
 
 input group "=== Quy tac rieng cho Hidden Divergence (RT) ==="
-input double HiddenSellMinCurrentRSI = 35.0;
-input double HiddenBuyMaxCurrentRSI  = 65.0;
+input double HiddenSellMinCurrentRSI = 35.0; // Nguong tai cuc dai RSI Hidden
+input double HiddenBuyMaxCurrentRSI  = 65.0; // Nguong tai cuc tieu RSI Hidden
 input int    HiddenMinScore          = 65;
 input bool   HiddenRequireCandleClose = true;
 
@@ -2011,104 +2011,126 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
    double curRSI = GetRSI(arrSymTF[idx].rsiBuf, 0);
 
    int startRT = MathMax(0, MS_SwingBars - 1);   // gom ca nen dang chay
-   double atrVal = GetATRValue(idx, sym, tf, 14);
-   double atrThreshold = atrVal * 0.05;
-
    // --- BEARISH REGULAR ---
-   if(highCount > 0 && curRSI >= RTSellMinCurrentRSI)
+   // Chon cuc dai RSI trong cua so realtime, sau do lay High cua chinh nen do.
+   // Khong dung RSI hien tai (shift 0) lam dieu kien kich hoat.
+   if(highCount > 0)
    {
-      double rtMaxHigh = -DBL_MAX, rsiAtMaxHigh = 0;
-      datetime timeAtMaxHigh = 0;
-      int rtMaxHighShift = -1;
+      double rtMaxRSI = -DBL_MAX, priceAtMaxRSI = 0;
+      datetime timeAtMaxRSI = 0;
+      int rtMaxRSIShift = -1;
       double bestExtScore = -1;
 
       for(int i = startRT; i >= 0; i--)
       {
+         double curR = GetRSI(arrSymTF[idx].rsiBuf, i);
          double curH = iHigh(sym, tf, i);
          double curO = iOpen(sym, tf, i);
          double curC = iClose(sym, tf, i);
          double range = curH - iLow(sym, tf, i);
-         if(range <= 0) continue;
+         if(curR < 0 || curH <= 0 || range <= 0) continue;
 
          double upperWick = curH - MathMax(curO, curC);
          double wickRatio = upperWick / range;
          double volR = GetVolumeRatioAtShift(sym, i, tf);
          double extScore = wickRatio * 2.0 + (volR >= 1.1 ? 0.5 : 0);
 
-         if(curH > rtMaxHigh || (MathAbs(curH - rtMaxHigh) < atrThreshold && extScore > bestExtScore))
+         bool betterRSI = (curR > rtMaxRSI + 0.000001);
+         bool equalRSI  = (MathAbs(curR - rtMaxRSI) <= 0.000001);
+         if(betterRSI || (equalRSI && (curH > priceAtMaxRSI ||
+                                      (curH == priceAtMaxRSI && extScore > bestExtScore))))
          {
-            rtMaxHigh = curH;
-            rsiAtMaxHigh = GetRSI(arrSymTF[idx].rsiBuf, i);
-            timeAtMaxHigh = iTime(sym, tf, i);
-            rtMaxHighShift = i;
+            rtMaxRSI = curR;
+            priceAtMaxRSI = curH;
+            timeAtMaxRSI = iTime(sym, tf, i);
+            rtMaxRSIShift = i;
             bestExtScore = extScore;
          }
       }
 
-      if(rtMaxHighShift >= 0 &&
-         FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, true, true, rtMaxHighShift, rtMaxHigh, rsiAtMaxHigh, highs, RT_RequireMonotonicMove, refPv))
+      if(rtMaxRSIShift >= 0 && rtMaxRSI >= RTSellMinCurrentRSI &&
+         FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, true, true,
+                        rtMaxRSIShift, priceAtMaxRSI, rtMaxRSI,
+                        highs, RT_RequireMonotonicMove, refPv))
       {
          double rejectScore = 0;
-         bool rejected = IsRejection(idx, sym, tf, true, true, refPv.price, rtMaxHighShift, refPv.time, rejectScore);
+         bool rejected = IsRejection(idx, sym, tf, true, true, refPv.price,
+                                     rtMaxRSIShift, refPv.time, rejectScore);
          int trendBonus = 0;
-         if(IsRTQualified(idx, sym, tf, true, true, rtMaxHighShift, rtMaxHigh, timeAtMaxHigh, arrSymTF[idx].firedBearReg, refPv.price, refPv.time, rejected, trendBonus, false))
+         if(IsRTQualified(idx, sym, tf, true, true, rtMaxRSIShift, priceAtMaxRSI,
+                          timeAtMaxRSI, arrSymTF[idx].firedBearReg, refPv.price,
+                          refPv.time, rejected, trendBonus, false))
          {
-            double peakVolRatio = GetVolumeRatioAtShift(sym, rtMaxHighShift, tf);
+            double peakVolRatio = GetVolumeRatioAtShift(sym, rtMaxRSIShift, tf);
             if(peakVolRatio >= VolumeAutoRatio)
             {
-               EmitRTMatchedCandidate(idx, sym, tf, tfStr, true, true, rtMaxHighShift, rtMaxHigh,
-                                      rsiAtMaxHigh, timeAtMaxHigh, refPv, rejectScore, trendBonus,
-                                      peakVolRatio, curRSI, lastSwingHigh, rtLines, rtCount, todayStartGMT7);
+               EmitRTMatchedCandidate(idx, sym, tf, tfStr, true, true,
+                                      rtMaxRSIShift, priceAtMaxRSI, rtMaxRSI,
+                                      timeAtMaxRSI, refPv, rejectScore, trendBonus,
+                                      peakVolRatio, curRSI, lastSwingHigh,
+                                      rtLines, rtCount, todayStartGMT7);
             }
          }
       }
    }
 
    // --- BULLISH REGULAR ---
-   if(lowCount > 0 && curRSI <= RTBuyMaxCurrentRSI)
+   // Chon cuc tieu RSI trong cua so realtime, sau do lay Low cua chinh nen do.
+   if(lowCount > 0)
    {
-      double rtMinLow = DBL_MAX, rsiAtMinLow = 0;
-      datetime timeAtMinLow = 0;
-      int rtMinLowShift = -1;
+      double rtMinRSI = DBL_MAX, priceAtMinRSI = 0;
+      datetime timeAtMinRSI = 0;
+      int rtMinRSIShift = -1;
       double bestExtScore = -1;
 
       for(int i = startRT; i >= 0; i--)
       {
+         double curR = GetRSI(arrSymTF[idx].rsiBuf, i);
          double curL = iLow(sym, tf, i);
          double curO = iOpen(sym, tf, i);
          double curC = iClose(sym, tf, i);
          double range = iHigh(sym, tf, i) - curL;
-         if(range <= 0) continue;
+         if(curR < 0 || curL <= 0 || range <= 0) continue;
 
          double lowerWick = MathMin(curO, curC) - curL;
          double wickRatio = lowerWick / range;
          double volR = GetVolumeRatioAtShift(sym, i, tf);
          double extScore = wickRatio * 2.0 + (volR >= 1.1 ? 0.5 : 0);
 
-         if(curL < rtMinLow || (MathAbs(curL - rtMinLow) < atrThreshold && extScore > bestExtScore))
+         bool betterRSI = (curR < rtMinRSI - 0.000001);
+         bool equalRSI  = (MathAbs(curR - rtMinRSI) <= 0.000001);
+         if(betterRSI || (equalRSI && (curL < priceAtMinRSI ||
+                                      (curL == priceAtMinRSI && extScore > bestExtScore))))
          {
-            rtMinLow = curL;
-            rsiAtMinLow = GetRSI(arrSymTF[idx].rsiBuf, i);
-            timeAtMinLow = iTime(sym, tf, i);
-            rtMinLowShift = i;
+            rtMinRSI = curR;
+            priceAtMinRSI = curL;
+            timeAtMinRSI = iTime(sym, tf, i);
+            rtMinRSIShift = i;
             bestExtScore = extScore;
          }
       }
 
-      if(rtMinLowShift >= 0 &&
-         FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, false, true, rtMinLowShift, rtMinLow, rsiAtMinLow, lows, RT_RequireMonotonicMove, refPv))
+      if(rtMinRSIShift >= 0 && rtMinRSI <= RTBuyMaxCurrentRSI &&
+         FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, false, true,
+                        rtMinRSIShift, priceAtMinRSI, rtMinRSI,
+                        lows, RT_RequireMonotonicMove, refPv))
       {
          double rejectScore = 0;
-         bool rejected = IsRejection(idx, sym, tf, false, true, refPv.price, rtMinLowShift, refPv.time, rejectScore);
+         bool rejected = IsRejection(idx, sym, tf, false, true, refPv.price,
+                                     rtMinRSIShift, refPv.time, rejectScore);
          int trendBonus = 0;
-         if(IsRTQualified(idx, sym, tf, false, true, rtMinLowShift, rtMinLow, timeAtMinLow, arrSymTF[idx].firedBullReg, refPv.price, refPv.time, rejected, trendBonus, false))
+         if(IsRTQualified(idx, sym, tf, false, true, rtMinRSIShift, priceAtMinRSI,
+                          timeAtMinRSI, arrSymTF[idx].firedBullReg, refPv.price,
+                          refPv.time, rejected, trendBonus, false))
          {
-            double troughVolRatio = GetVolumeRatioAtShift(sym, rtMinLowShift, tf);
+            double troughVolRatio = GetVolumeRatioAtShift(sym, rtMinRSIShift, tf);
             if(troughVolRatio >= VolumeAutoRatio)
             {
-               EmitRTMatchedCandidate(idx, sym, tf, tfStr, false, true, rtMinLowShift, rtMinLow,
-                                      rsiAtMinLow, timeAtMinLow, refPv, rejectScore, trendBonus,
-                                      troughVolRatio, curRSI, lastSwingHigh, rtLines, rtCount, todayStartGMT7);
+               EmitRTMatchedCandidate(idx, sym, tf, tfStr, false, true,
+                                      rtMinRSIShift, priceAtMinRSI, rtMinRSI,
+                                      timeAtMinRSI, refPv, rejectScore, trendBonus,
+                                      troughVolRatio, curRSI, lastSwingHigh,
+                                      rtLines, rtCount, todayStartGMT7);
             }
          }
       }
@@ -2121,7 +2143,7 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
       int minHidShift = HiddenRequireCandleClose ? 1 : 0;
 
       // Hidden Bearish
-      if(highCount > 0 && curRSI >= HiddenSellMinCurrentRSI)
+      if(highCount > 0)
       {
          double rtMaxRSI = -DBL_MAX, priceAtMaxRSI = 0;
          datetime timeAtMaxRSI = 0;
@@ -2133,6 +2155,7 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
          }
 
          if(rtMaxRSIShift >= 0 && priceAtMaxRSI > 0 &&
+            rtMaxRSI >= HiddenSellMinCurrentRSI &&
             FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, true, false, rtMaxRSIShift, priceAtMaxRSI, rtMaxRSI, highs, false, refPv))
          {
             double rejectScore = 0;
@@ -2152,7 +2175,7 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
       }
 
       // Hidden Bullish
-      if(lowCount > 0 && curRSI <= HiddenBuyMaxCurrentRSI)
+      if(lowCount > 0)
       {
          double rtMinRSI = DBL_MAX, priceAtMinRSI = 0;
          datetime timeAtMinRSI = 0;
@@ -2164,6 +2187,7 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
          }
 
          if(rtMinRSIShift >= 0 && priceAtMinRSI > 0 &&
+            rtMinRSI <= HiddenBuyMaxCurrentRSI &&
             FindDivergence(sym, tf, arrSymTF[idx].rsiBuf, false, false, rtMinRSIShift, priceAtMinRSI, rtMinRSI, lows, false, refPv))
          {
             double rejectScore = 0;
