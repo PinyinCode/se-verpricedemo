@@ -1334,15 +1334,15 @@ void AddTodaySignal(string sym, string tfStr, string type, string divType, strin
    g_todaySignals[idx].price2 = price2;
    g_todaySignals[idx].rsi1 = rsi1;
    g_todaySignals[idx].rsi2 = rsi2;
-   g_todaySignals[i].score = score;
-   g_todaySignals[i].strength = strength;
-   g_todaySignals[i].strongThreshold = strongThreshold;
-   g_todaySignals[i].rsiDiff = rsiDiff;
-   g_todaySignals[i].volumeRatio = volumeRatio;
-   g_todaySignals[i].rejectionScore = rejectionScore;
-   g_todaySignals[i].trendBonus = trendBonus;
-   g_todaySignals[i].distanceBars = distanceBars;
-   g_todaySignals[i].currentRSI = currentRSI;
+   g_todaySignals[idx].score = score;
+   g_todaySignals[idx].strength = strength;
+   g_todaySignals[idx].strongThreshold = strongThreshold;
+   g_todaySignals[idx].rsiDiff = rsiDiff;
+   g_todaySignals[idx].volumeRatio = volumeRatio;
+   g_todaySignals[idx].rejectionScore = rejectionScore;
+   g_todaySignals[idx].trendBonus = trendBonus;
+   g_todaySignals[idx].distanceBars = distanceBars;
+   g_todaySignals[idx].currentRSI = currentRSI;
    g_todaySignalCount++;
 }
 
