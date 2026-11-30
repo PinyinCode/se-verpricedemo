@@ -124,7 +124,7 @@ struct SSymbolTFData
 
 struct SPivot { int shift; double price; double rsi; datetime time; };
 struct SRTLine { string text; datetime time; bool isToday; int score; };
-struct STodaySignal { string sym, tfStr, type, divType, signalType; datetime time, time1, time2; double price1, price2, rsi1, rsi2; };
+struct STodaySignal { string sym, tfStr, type, divType, signalType, strength; datetime time, time1, time2; double price1, price2, rsi1, rsi2, score, strongThreshold, rsiDiff, volumeRatio, rejectionScore, currentRSI; int trendBonus, distanceBars; };
 struct STrendCache { string sym; long dayId; int trend; };
 
 struct SHudConfig
@@ -189,7 +189,7 @@ double GetVolumeRatioAtShift(string sym, int shift, ENUM_TIMEFRAMES tf);
 bool IsMonotonicStructure(string sym, ENUM_TIMEFRAMES tf, int shiftNew, int shiftOld, bool isBearish);
 double CalcVolumeRatio(string sym, ENUM_TIMEFRAMES tf, int shift, int bars, int maLen);
 bool IsReversalCandle(string sym, ENUM_TIMEFRAMES tf, int shift);
-void AddTodaySignal(string sym, string tfStr, string type, string divType, string signalType, datetime time1, datetime time2, double price1, double price2, double rsi1, double rsi2);
+void AddTodaySignal(string sym, string tfStr, string type, string divType, string signalType, datetime time1, datetime time2, double price1, double price2, double rsi1, double rsi2, int score = 0, string strength = "", int strongThreshold = 0, double rsiDiff = 0, double volumeRatio = 0, double rejectionScore = 0, int trendBonus = 0, int distanceBars = 0, double currentRSI = 0);
 void ClearOldTodaySignals();
 string BuildTodaySignalsDisplay();
 void Draw(string divergenceComment);
@@ -1285,12 +1285,38 @@ void PrintStrongSignalOnce(SSymbolTFData &data, string sym, string tfStr, string
    data.lastStrongSignalKey = signalKey;
 }
 
-void AddTodaySignal(string sym, string tfStr, string type, string divType, string signalType, datetime time1, datetime time2, double price1, double price2, double rsi1, double rsi2)
+void AddTodaySignal(string sym, string tfStr, string type, string divType, string signalType, datetime time1, datetime time2, double price1, double price2, double rsi1, double rsi2, int score, string strength, int strongThreshold, double rsiDiff, double volumeRatio, double rejectionScore, int trendBonus, int distanceBars, double currentRSI)
 {
+   // RT chi giu mot ban ghi hien hanh cho moi Symbol/TF/huong; cap nhat khi pivot hoac score thay doi.
    for(int i = 0; i < g_todaySignalCount; i++)
-      if(g_todaySignals[i].sym == sym && g_todaySignals[i].tfStr == tfStr && g_todaySignals[i].type == type &&
-         g_todaySignals[i].signalType == signalType && g_todaySignals[i].time == time2) return;
-
+   {
+      if(g_todaySignals[i].sym == sym && g_todaySignals[i].tfStr == tfStr &&
+         g_todaySignals[i].type == type && g_todaySignals[i].signalType == signalType)
+      {
+         if(signalType == "RT")
+         {
+            g_todaySignals[i].divType = divType;
+            g_todaySignals[i].time = time2;
+            g_todaySignals[i].time1 = (time1 > 0) ? time1 : time2;
+            g_todaySignals[i].time2 = (time2 > 0) ? time2 : time1;
+            g_todaySignals[i].price1 = price1;
+            g_todaySignals[i].price2 = price2;
+            g_todaySignals[i].rsi1 = rsi1;
+            g_todaySignals[i].rsi2 = rsi2;
+            g_todaySignals[i].score = score;
+            g_todaySignals[i].strength = strength;
+            g_todaySignals[i].strongThreshold = strongThreshold;
+            g_todaySignals[i].rsiDiff = rsiDiff;
+            g_todaySignals[i].volumeRatio = volumeRatio;
+            g_todaySignals[i].rejectionScore = rejectionScore;
+            g_todaySignals[i].trendBonus = trendBonus;
+            g_todaySignals[i].distanceBars = distanceBars;
+            g_todaySignals[i].currentRSI = currentRSI;
+            return;
+         }
+         if(g_todaySignals[i].time == time2) return;
+      }
+   }
    int idx = g_todaySignalCount;
    ArrayResize(g_todaySignals, idx + 1);
    g_todaySignals[idx].sym = sym;
@@ -1305,6 +1331,15 @@ void AddTodaySignal(string sym, string tfStr, string type, string divType, strin
    g_todaySignals[idx].price2 = price2;
    g_todaySignals[idx].rsi1 = rsi1;
    g_todaySignals[idx].rsi2 = rsi2;
+   g_todaySignals[idx].score = score;
+   g_todaySignals[idx].strength = strength;
+   g_todaySignals[idx].strongThreshold = strongThreshold;
+   g_todaySignals[idx].rsiDiff = rsiDiff;
+   g_todaySignals[idx].volumeRatio = volumeRatio;
+   g_todaySignals[idx].rejectionScore = rejectionScore;
+   g_todaySignals[idx].trendBonus = trendBonus;
+   g_todaySignals[idx].distanceBars = distanceBars;
+   g_todaySignals[idx].currentRSI = currentRSI;
    g_todaySignalCount++;
 }
 
@@ -1321,12 +1356,15 @@ void PublishTodaySignals()
    for(int i = 0; i < g_todaySignalCount; i++)
    {
       string direction = (g_todaySignals[i].type == "BEAR") ? "SELL" : "BUY";
-      string line = StringFormat("%s|%s|%s|%s|%s|%d|%.8f|%.8f|%.2f|%.2f|%d|%d\r\n",
+      string line = StringFormat("%s|%s|%s|%s|%s|%d|%.8f|%.8f|%.2f|%.2f|%d|%d|%.2f|%s|%.2f|%.3f|%.3f|%.3f|%d|%d|%.2f\r\n",
          g_todaySignals[i].sym, g_todaySignals[i].tfStr, direction, g_todaySignals[i].divType,
          g_todaySignals[i].signalType, (int)g_todaySignals[i].time,
          g_todaySignals[i].price1, g_todaySignals[i].price2,
          g_todaySignals[i].rsi1, g_todaySignals[i].rsi2,
-         (int)g_todaySignals[i].time1, (int)g_todaySignals[i].time2);
+         (int)g_todaySignals[i].time1, (int)g_todaySignals[i].time2,
+         g_todaySignals[i].score, g_todaySignals[i].strength, g_todaySignals[i].strongThreshold,
+         g_todaySignals[i].rsiDiff, g_todaySignals[i].volumeRatio, g_todaySignals[i].rejectionScore,
+         g_todaySignals[i].trendBonus, g_todaySignals[i].distanceBars, g_todaySignals[i].currentRSI);
       FileWriteString(h, line);
    }
    FileClose(h);
@@ -1861,7 +1899,7 @@ void EmitRTMatchedCandidate(int idx, string sym, ENUM_TIMEFRAMES tf, string tfSt
 
    WriteRTDivergence(sym, tfStr, isBear, isRegular, refPv.time, refPv.rsi, refPv.price, extTime, extRSI, extPrice);
    if(gmt7Time >= todayStartGMT7)
-      AddTodaySignal(sym, tfStr, isBear ? "BEAR" : "BULL", divLabel, "RT", refPv.time, extTime, refPv.price, extPrice, refPv.rsi, extRSI);
+      AddTodaySignal(sym, tfStr, isBear ? "BEAR" : "BULL", divLabel, "RT", refPv.time, extTime, refPv.price, extPrice, refPv.rsi, extRSI, score, isCurrentlyStrong ? "STRONG" : "WEAK", strongThreshold, rsiDiff, peakVolRatio, rejectScore, trendBonus, distanceBars, curRSI);
 
    string sigKey = sym + "|" + tfStr + "|" + dirLabel + "|" + divLabel + "|" + IntegerToString(extTime);
 
