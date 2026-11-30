@@ -3489,10 +3489,26 @@ function openRealtimeDetails(s) {
     ? lotCalc.lot.toFixed(lotCalc.lotDigits) + ' lot (~$' + lotCalc.actualRisk.toFixed(2) + ')'
     : (lotCalc && lotCalc.reason ? lotCalc.reason : 'Chưa đủ thông số MT5');
 
+  const score = Number(target.score);
+  const scoreKnown = Number.isFinite(score) && score > 0;
+  const strength = String(target.strength || '').toUpperCase();
+  const strengthColor = strength === 'STRONG' ? '#27c995' : '#e0a33a';
+  const scorePanel = scoreKnown
+    ? '<div class="rt-dialog-cell" style="grid-column:1/-1"><span>Độ mạnh tín hiệu</span><b style="color:' + strengthColor + '">' + esc(strength || '—') + ' · ' + score.toFixed(0) + '/100</b>'
+      + '<div style="height:7px;background:var(--panel-2,#263044);border-radius:8px;overflow:hidden;margin-top:8px"><div style="height:100%;width:' + Math.max(0,Math.min(100,score)) + '%;background:' + strengthColor + '"></div></div>'
+      + '<small>Ngưỡng STRONG: ' + (Number(target.strong_threshold) > 0 ? Number(target.strong_threshold).toFixed(0) : '—') + '</small></div>'
+      + '<div class="rt-dialog-cell"><span>Chênh lệch RSI</span><b>' + fmtMoney2(target.rsi_diff) + '</b></div>'
+      + '<div class="rt-dialog-cell"><span>Volume ratio</span><b>' + fmtMoney2(target.volume_ratio) + 'x</b></div>'
+      + '<div class="rt-dialog-cell"><span>Điểm rejection</span><b>' + fmtMoney2(target.rejection_score) + '</b></div>'
+      + '<div class="rt-dialog-cell"><span>Trend bonus</span><b>' + Number(target.trend_bonus || 0) + '</b></div>'
+      + '<div class="rt-dialog-cell"><span>Khoảng cách pivot</span><b>' + Number(target.distance_bars || 0) + ' nến</b></div>'
+      + '<div class="rt-dialog-cell"><span>RSI hiện tại</span><b>' + fmtMoney2(target.current_rsi) + '</b></div>'
+    : '';
   $('rtDialogBody').innerHTML =
     '<div class="rt-dialog-direction ' + (isBuy ? 'buy' : 'sell') + '">' + (isBuy ? '▲ BUY' : '▼ SELL') + ' · ' + esc(target.divergence) + '</div>'
     + '<div class="rt-dialog-note">' + esc(target.symbol) + ' / ' + esc(target.timeframe) + ' · RT realtime</div>'
     + '<div class="rt-dialog-grid">'
+    + scorePanel
     + '<div class="rt-dialog-cell"><span>Giá điểm 1</span><b>' + fmtPrice(target.price1, target.symbol) + '</b></div>'
     + '<div class="rt-dialog-cell"><span>Giá điểm 2</span><b>' + fmtPrice(target.price2, target.symbol) + '</b></div>'
     + '<div class="rt-dialog-cell"><span>RSI điểm 1</span><b>' + fmtMoney2(target.rsi1) + '</b></div>'
