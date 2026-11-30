@@ -891,11 +891,13 @@ body.trade-fullscreen .chart-overlay-top .status-strip{display:inline-flex;width
   body.trade-fullscreen .chart-overlay-top .chart-actions-tools button{min-width:40px;min-height:36px;font-size:16px}
 }
 @media (max-width:600px){
-  body.trade-fullscreen .chart-overlay-top .mobile-refresh-button{
-    display:inline-flex!important;flex:0 0 36px;align-items:center;justify-content:center;
-    width:36px;height:36px;min-width:36px;padding:0!important;margin-left:3px;
-    border:1px solid #3b5878;border-radius:9px;background:#17283e;color:#e8f2ff;
-    font-size:23px;line-height:1;z-index:5;
+  body.trade-fullscreen .chart-stage>.mobile-refresh-button{
+    position:absolute;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));
+    display:inline-flex!important;align-items:center;justify-content:center;
+    width:40px;height:40px;min-width:40px;padding:0!important;margin:0;
+    border:1px solid #3b5878;border-radius:50%;background:rgba(23,40,62,.94);
+    color:#e8f2ff;font-size:24px;line-height:1;z-index:25;
+    box-shadow:0 3px 12px rgba(0,0,0,.35);
   }
   body.trade-fullscreen .chart-overlay-top .chart-head{position:relative;z-index:3;flex-wrap:nowrap;gap:5px;padding:3px 5px}
   body.trade-fullscreen .chart-overlay-top .chart-pickers{flex:0 0 auto;gap:4px!important}
@@ -1210,6 +1212,7 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
           </div>
           <div id="rsiResizeHandle" role="separator" aria-label="Kéo để thay đổi chiều cao RSI" title="Kéo để thay đổi chiều cao RSI"></div>
           <div id="rsiChart"></div>
+          <button id="refresh" class="mobile-refresh-button" type="button" aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu">↻</button>
 
           <div class="chart-overlay-top">
             <div class="panel-head chart-head">
@@ -1248,7 +1251,6 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
                     <a class="control-link more-system-link" href="./settings.html">Điều khiển hệ thống</a>
                   </div>
                 </div>
-                <button id="refresh" class="mobile-refresh-button" type="button" aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu">↻</button>
               </div>
             </div>
             <div class="status-row">
