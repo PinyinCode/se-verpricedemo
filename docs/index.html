@@ -3761,18 +3761,66 @@ document.addEventListener('pointerdown', e => {
 $('rtDialogClose').addEventListener('click', () => $('rtSignalDialog').close());
 $('rtDialogOk').addEventListener('click', () => $('rtSignalDialog').close());
 
-function renderSignals(signals, bars) {
-  const list = signals || [];
-  $('signalCount').textContent = list.length + ' tín hiệu';
-  const markers = list.map(s => ({
-    time: nearestTime(Number(s.signal_time), bars),
-    position: s.direction === 'BUY' ? 'belowBar' : 'aboveBar',
-    color: s.direction === 'BUY' ? '#22c58b' : '#f06478',
-    shape: s.direction === 'BUY' ? 'arrowUp' : 'arrowDown',
-    text: s.direction + ' ' + s.divergence + ' ' + s.signal_type,
-  }));
-  candleSeries.setMarkers(bars.length ? markers : []);
+let chartSignalMarkers = [];
+let chartSignalBars = [];
+
+function openChartSignalDetails(signal) {
+  if (!signal) return;
+  const isBuy = String(signal.direction || '').toUpperCase() === 'BUY';
+  const rows = [
+    ['Loại tín hiệu', signal.signal_type],
+    ['Phân kỳ', signal.divergence],
+    ['Độ mạnh', signal.strength],
+    ['Score', Number.isFinite(Number(signal.score)) ? Number(signal.score).toFixed(0) + '/100' : null],
+    ['Giá pivot 1', signal.price1 != null ? fmtPrice(signal.price1, signal.symbol) : null],
+    ['Giá pivot 2', signal.price2 != null ? fmtPrice(signal.price2, signal.symbol) : null],
+    ['RSI pivot 1', signal.rsi1 != null ? fmtMoney2(signal.rsi1) : null],
+    ['RSI pivot 2', signal.rsi2 != null ? fmtMoney2(signal.rsi2) : null],
+    ['Chênh lệch RSI', signal.rsi_diff != null ? fmtMoney2(signal.rsi_diff) : null],
+    ['RSI hiện tại', signal.current_rsi != null ? fmtMoney2(signal.current_rsi) : null],
+    ['Volume ratio', signal.volume_ratio != null ? fmtMoney2(signal.volume_ratio) + 'x' : null],
+    ['Điểm rejection', signal.rejection_score != null ? fmtMoney2(signal.rejection_score) : null],
+    ['Trend bonus', signal.trend_bonus],
+    ['Khoảng cách pivot', signal.distance_bars != null ? signal.distance_bars + ' nến' : null],
+    ['Thời điểm', signal.signal_time ? signalTimeText(signal) : null],
+  ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '');
+  $('rtDialogBody').innerHTML =
+    '<div class="rt-dialog-direction ' + (isBuy ? 'buy' : 'sell') + '">' + (isBuy ? '▲ BUY' : '▼ SELL') + ' · ' + esc(signal.divergence || '—') + '</div>'
+    + '<div class="rt-dialog-note">' + esc(signal.symbol || '—') + ' / ' + esc(signal.timeframe || '—') + ' · ' + esc(signal.signal_type || 'Signal') + '</div>'
+    + '<div class="rt-dialog-grid">' + rows.map(([label, value]) =>
+      '<div class="rt-dialog-cell"><span>' + esc(label) + '</span><b>' + esc(value) + '</b></div>'
+    ).join('') + '</div>';
+  const title = $('rtSignalDialog').querySelector('.rt-dialog-head strong');
+  if (title) title.textContent = 'CHI TIẾT TÍN HIỆU';
+  if (!$('rtSignalDialog').open) $('rtSignalDialog').showModal();
 }
+
+function renderSignals(signals, bars) {
+  const list = Array.isArray(signals) ? signals : [];
+  chartSignalBars = bars || [];
+  chartSignalMarkers = list.map(signal => ({
+    signal,
+    time: nearestTime(Number(signal.signal_time), chartSignalBars),
+  })).filter(item => item.time != null);
+  $('signalCount').textContent = list.length + ' tín hiệu';
+  const markers = chartSignalMarkers.map(({ signal, time }) => ({
+    time,
+    position: signal.direction === 'BUY' ? 'belowBar' : 'aboveBar',
+    color: signal.direction === 'BUY' ? '#22c58b' : '#f06478',
+    shape: signal.direction === 'BUY' ? 'arrowUp' : 'arrowDown',
+    text: signal.direction + ' ' + signal.divergence + ' ' + signal.signal_type,
+  }));
+  candleSeries.setMarkers(chartSignalBars.length ? markers : []);
+}
+
+// Chạm vào đúng cây nến có marker để xem dữ liệu tín hiệu server gửi.
+priceChart.subscribeClick(param => {
+  if (!param || param.time == null || !chartSignalMarkers.length) return;
+  const matches = chartSignalMarkers.filter(item => item.time === param.time);
+  if (!matches.length) return;
+  const selected = matches[matches.length - 1].signal;
+  openChartSignalDetails(selected);
+});
 
 setInterval(expireOldRealtimeSignal, 15000); // qua 00:00 GMT+7 thì tự gỡ
 
