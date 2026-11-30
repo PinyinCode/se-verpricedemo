@@ -2144,7 +2144,7 @@ function drawD1Panel() {
 
   // Phân bổ slot sát nhau hơn, giảm khoảng trống giữa các thân nến.
   const slotWidth = (width - padX * 2) / candles.length;
-  const bodyWidth = Math.max(2.5, Math.min(9, slotWidth * 0.43));
+  const bodyWidth = Math.max(4, Math.min(18, slotWidth * 0.78));
   candles.forEach((c, index) => {
     const open = Number(c.open), close = Number(c.close);
     const high = Number(c.high), low = Number(c.low);
