@@ -2430,7 +2430,8 @@ def dashboard_data():
         events = [dict(r) for r in conn.execute(
             "SELECT event_type,message,created_at FROM events ORDER BY id DESC LIMIT 30").fetchall()]
         today_signals = [dict(r) for r in conn.execute(
-            "SELECT symbol,timeframe,direction,divergence,signal_type,signal_time,price1,price2,rsi1,rsi2,time1,time2 "
+            "SELECT symbol,timeframe,direction,divergence,signal_type,signal_time,price1,price2,rsi1,rsi2,time1,time2,"
+            "score,strength,strong_threshold,rsi_diff,volume_ratio,rejection_score,trend_bonus,distance_bars,current_rsi "
             "FROM today_signals WHERE signal_time>=? ORDER BY signal_time DESC LIMIT 200",
             (_today_signal_cutoff(),)).fetchall()]
         settings_row = conn.execute("SELECT * FROM settings WHERE id=1").fetchone()
