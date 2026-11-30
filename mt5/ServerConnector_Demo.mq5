@@ -771,14 +771,23 @@ void PublishTodaySignals()
             pivotTime1=(datetime)StringToInteger(p[10]);
             pivotTime2=(datetime)StringToInteger(p[11]);
          }
+         double score=ArraySize(p)>12 ? StringToDouble(p[12]) : 0;
+         string strength=ArraySize(p)>13 ? p[13] : "";
+         double strongThreshold=ArraySize(p)>14 ? StringToDouble(p[14]) : 0;
+         double rsiDiff=ArraySize(p)>15 ? StringToDouble(p[15]) : 0;
+         double volumeRatio=ArraySize(p)>16 ? StringToDouble(p[16]) : 0;
+         double rejectionScore=ArraySize(p)>17 ? StringToDouble(p[17]) : 0;
+         int trendBonus=ArraySize(p)>18 ? (int)StringToInteger(p[18]) : 0;
+         int distanceBars=ArraySize(p)>19 ? (int)StringToInteger(p[19]) : 0;
+         double currentRSI=ArraySize(p)>20 ? StringToDouble(p[20]) : 0;
          if(symbol=="" || (direction!="BUY" && direction!="SELL") || signalTime<=0) continue;
          if(sigType!="RT" && sigType!="HIST") sigType="RT";
          itemCount++;
          if(items!="") items+=",";
-         items+=StringFormat("{\"symbol\":\"%s\",\"timeframe\":\"%s\",\"direction\":\"%s\",\"divergence\":\"%s\",\"signal_type\":\"%s\",\"signal_time\":%d,\"price1\":%.8f,\"price2\":%.8f,\"rsi1\":%.2f,\"rsi2\":%.2f,\"time1\":%d,\"time2\":%d}",
+         items+=StringFormat("{\"symbol\":\"%s\",\"timeframe\":\"%s\",\"direction\":\"%s\",\"divergence\":\"%s\",\"signal_type\":\"%s\",\"signal_time\":%d,\"price1\":%.8f,\"price2\":%.8f,\"rsi1\":%.2f,\"rsi2\":%.2f,\"time1\":%d,\"time2\":%d,\"score\":%.2f,\"strength\":\"%s\",\"strong_threshold\":%.2f,\"rsi_diff\":%.3f,\"volume_ratio\":%.3f,\"rejection_score\":%.3f,\"trend_bonus\":%d,\"distance_bars\":%d,\"current_rsi\":%.2f}",
             JsonEscape(symbol),JsonEscape(tf),direction,JsonEscape(divType),sigType,(int)signalTime,
             StringToDouble(p[6]),StringToDouble(p[7]),StringToDouble(p[8]),StringToDouble(p[9]),
-            (int)pivotTime1,(int)pivotTime2);
+            (int)pivotTime1,(int)pivotTime2,score,JsonEscape(strength),strongThreshold,rsiDiff,volumeRatio,rejectionScore,trendBonus,distanceBars,currentRSI);
       }
       FileClose(file);
    }
