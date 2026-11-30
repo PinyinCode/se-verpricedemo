@@ -4,7 +4,7 @@
 //| Chart & account feed only (no trade execution).                  |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.54"
+#property version "1.55"
 
 #include <Trade\Trade.mqh>
 
@@ -771,15 +771,24 @@ void PublishTodaySignals()
             pivotTime1=(datetime)StringToInteger(p[10]);
             pivotTime2=(datetime)StringToInteger(p[11]);
          }
-         double score=ArraySize(p)>12 ? StringToDouble(p[12]) : 0;
-         string strength=ArraySize(p)>13 ? p[13] : "";
-         double strongThreshold=ArraySize(p)>14 ? StringToDouble(p[14]) : 0;
-         double rsiDiff=ArraySize(p)>15 ? StringToDouble(p[15]) : 0;
-         double volumeRatio=ArraySize(p)>16 ? StringToDouble(p[16]) : 0;
-         double rejectionScore=ArraySize(p)>17 ? StringToDouble(p[17]) : 0;
-         int trendBonus=ArraySize(p)>18 ? (int)StringToInteger(p[18]) : 0;
-         int distanceBars=ArraySize(p)>19 ? (int)StringToInteger(p[19]) : 0;
-         double currentRSI=ArraySize(p)>20 ? StringToDouble(p[20]) : 0;
+         // DIVTODAY_SIGNALS schema v2:
+         // 0..11 = signal core; 12..20 = strength metadata from RSI_Divergence_Realtime.
+         // Keep legacy files readable; only consume the metadata block when all 9 columns exist.
+         double score=0, strongThreshold=0, rsiDiff=0, volumeRatio=0, rejectionScore=0, currentRSI=0;
+         string strength="";
+         int trendBonus=0, distanceBars=0;
+         if(ArraySize(p)>=21)
+         {
+            score=StringToDouble(p[12]);
+            strength=p[13];
+            strongThreshold=StringToDouble(p[14]);
+            rsiDiff=StringToDouble(p[15]);
+            volumeRatio=StringToDouble(p[16]);
+            rejectionScore=StringToDouble(p[17]);
+            trendBonus=(int)StringToInteger(p[18]);
+            distanceBars=(int)StringToInteger(p[19]);
+            currentRSI=StringToDouble(p[20]);
+         }
          if(symbol=="" || (direction!="BUY" && direction!="SELL") || signalTime<=0) continue;
          if(sigType!="RT" && sigType!="HIST") sigType="RT";
          itemCount++;
