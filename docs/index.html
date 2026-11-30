@@ -208,7 +208,13 @@ body.trade-fullscreen .chart-pickers select{flex:0 1 auto;min-width:0;width:clam
 .ohlc-change{font-weight:700}
 
 #priceChart{height:clamp(300px,54vh,620px);width:100%;position:relative;background:var(--panel)}
-#d1PanelCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;display:none}
+#d1Panel{position:absolute;top:8px;right:52px;z-index:8;width:176px;max-width:calc(100% - 64px);border:1px solid rgba(148,163,184,.5);border-radius:7px;background:rgba(13,25,41,.94);box-shadow:0 3px 12px rgba(0,0,0,.28);overflow:hidden;pointer-events:auto}
+#d1Panel[hidden]{display:none}
+#d1PanelToggle{display:flex;align-items:center;justify-content:space-between;width:100%;height:25px;padding:0 8px;border:0;background:rgba(75,85,99,.38);color:#dbe5f1;font:700 10px system-ui,sans-serif;text-align:left;cursor:pointer}
+#d1PanelToggle:active{background:rgba(100,116,139,.55)}
+#d1PanelCanvas{display:block;width:100%;height:86px;pointer-events:none}
+#d1Panel.collapsed #d1PanelCanvas{display:none}
+@media(max-width:600px){#d1Panel{top:6px;right:46px;width:150px}#d1PanelCanvas{height:76px}}
 #rsiChart{height:105px;width:100%;position:relative;border-top:1px solid var(--line);background:var(--panel)}
 #rsiChart:before{
   content:'RSI 14';
@@ -2065,80 +2071,84 @@ const priceChart = LightweightCharts.createChart($('priceChart'), {
   handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
 });
 
-// Bảng nến D1 độc lập, vẽ phủ lên chart chính và không nhận thao tác chạm.
+// Bảng nến D1 ghim ở góc trên bên phải; có thể thu gọn/mở rộng.
+const d1Panel = document.createElement('div');
+d1Panel.id = 'd1Panel';
+d1Panel.className = 'd1-panel';
+const d1PanelToggle = document.createElement('button');
+d1PanelToggle.id = 'd1PanelToggle';
+d1PanelToggle.type = 'button';
+d1PanelToggle.setAttribute('aria-expanded', 'true');
+d1PanelToggle.innerHTML = '<span>D1 · 5 nến gần nhất</span><span class="d1-panel-chevron">−</span>';
 const d1PanelCanvas = document.createElement('canvas');
 d1PanelCanvas.id = 'd1PanelCanvas';
-$('priceChart').appendChild(d1PanelCanvas);
+d1Panel.appendChild(d1PanelToggle);
+d1Panel.appendChild(d1PanelCanvas);
+$('priceChart').appendChild(d1Panel);
 const d1PanelContext = d1PanelCanvas.getContext('2d');
 let d1PanelCandles = [];
+let d1PanelCollapsed = false;
+
+d1PanelToggle.addEventListener('click', () => {
+  d1PanelCollapsed = !d1PanelCollapsed;
+  d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
+  d1PanelToggle.setAttribute('aria-expanded', String(!d1PanelCollapsed));
+  d1PanelToggle.querySelector('.d1-panel-chevron').textContent = d1PanelCollapsed ? '+' : '−';
+  drawD1Panel();
+});
 
 function drawD1Panel() {
   const host = $('priceChart');
-  const width = host.clientWidth, height = host.clientHeight;
-  if (!d1PanelContext || width <= 0 || height <= 0) return;
+  const candles = d1PanelCandles.slice(-5);
+  if ($('tf').value === 'D1' || !candles.length) {
+    d1Panel.hidden = true;
+    return;
+  }
+  d1Panel.hidden = false;
+  d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
+  d1PanelToggle.setAttribute('aria-expanded', String(!d1PanelCollapsed));
+  d1PanelToggle.querySelector('.d1-panel-chevron').textContent = d1PanelCollapsed ? '+' : '−';
+  if (d1PanelCollapsed) return;
+
+  const width = Math.max(1, d1PanelCanvas.clientWidth);
+  const height = Math.max(1, d1PanelCanvas.clientHeight);
   const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
   const pixelWidth = Math.round(width * dpr), pixelHeight = Math.round(height * dpr);
   if (d1PanelCanvas.width !== pixelWidth || d1PanelCanvas.height !== pixelHeight) {
     d1PanelCanvas.width = pixelWidth;
     d1PanelCanvas.height = pixelHeight;
   }
-  d1PanelCanvas.style.width = width + 'px';
-  d1PanelCanvas.style.height = height + 'px';
-  d1PanelContext.setTransform(dpr, 0, 0, dpr, 0, 0);
-  d1PanelContext.clearRect(0, 0, width, height);
-
-  const candles = d1PanelCandles.slice(-5).reverse();
-  if ($('tf').value === 'D1' || !candles.length) {
-    d1PanelCanvas.style.display = 'none';
-    return;
-  }
-  d1PanelCanvas.style.display = 'block';
-
   const ctx = d1PanelContext;
-  let scaleWidth = 60;
-  try { scaleWidth = Math.max(40, priceChart.priceScale('right').width()); } catch (_) {}
-  const panelWidth = Math.max(120, Math.min(300, width * 0.28));
-  const panelHeight = Math.max(72, Math.min(150, height * 0.20));
-  const x = Math.max(8, width - scaleWidth - panelWidth - 12);
-  const y = Math.max(56, height - panelHeight - 42);
-  const padX = 9, padTop = 19, padBottom = 8;
-  const plotTop = y + padTop, plotBottom = y + panelHeight - padBottom;
-  const highs = candles.map(c => Number(c.high)).filter(Number.isFinite);
-  const lows = candles.map(c => Number(c.low)).filter(Number.isFinite);
-  if (!highs.length || !lows.length) { d1PanelCanvas.style.display = 'none'; return; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const padX = 5, padTop = 5, padBottom = 5;
+  const plotTop = padTop, plotBottom = height - padBottom;
+  const highs = candles.map(c => Number(c.high));
+  const lows = candles.map(c => Number(c.low));
+  if (!highs.length || !lows.length) return;
   let hi = Math.max(...highs), lo = Math.min(...lows);
   if (!(hi > lo)) { const pad = Math.max(Math.abs(hi) * 0.0005, 0.00001); hi += pad; lo -= pad; }
   const range = hi - lo;
   const toY = price => plotTop + ((hi - price) / range) * (plotBottom - plotTop);
 
-  ctx.fillStyle = 'rgba(75, 85, 99, 0.30)';
-  ctx.fillRect(x, y, panelWidth, panelHeight);
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, panelWidth - 1, panelHeight - 1);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.font = '700 10px system-ui, sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('D1', x + 8, y + 10);
-
-  const slotWidth = (panelWidth - padX * 2) / candles.length;
-  const bodyWidth = Math.max(3, Math.min(12, slotWidth * 0.48));
+  // Phân bổ slot sát nhau hơn, giảm khoảng trống giữa các thân nến.
+  const slotWidth = (width - padX * 2) / candles.length;
+  const bodyWidth = Math.max(5, Math.min(15, slotWidth * 0.72));
   candles.forEach((c, index) => {
     const open = Number(c.open), close = Number(c.close);
     const high = Number(c.high), low = Number(c.low);
     if (![open, close, high, low].every(Number.isFinite)) return;
-    const cx = x + padX + slotWidth * (index + 0.5);
+    const cx = padX + slotWidth * (index + 0.5);
     const color = close >= open ? '#27c995' : '#d1d5db';
-    const yHigh = toY(high), yLow = toY(low);
-    const yOpen = toY(open), yClose = toY(close);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(cx, yHigh);
-    ctx.lineTo(cx, yLow);
+    ctx.moveTo(cx, toY(high));
+    ctx.lineTo(cx, toY(low));
     ctx.stroke();
-    const bodyTop = Math.min(yOpen, yClose);
-    const bodyHeight = Math.max(1.5, Math.abs(yClose - yOpen));
+    const bodyTop = Math.min(toY(open), toY(close));
+    const bodyHeight = Math.max(1.5, Math.abs(toY(close) - toY(open)));
     ctx.fillStyle = color;
     ctx.fillRect(cx - bodyWidth / 2, bodyTop, bodyWidth, bodyHeight);
   });
