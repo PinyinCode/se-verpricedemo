@@ -2144,12 +2144,15 @@ function drawD1Panel() {
 
   // Phân bổ slot sát nhau hơn, giảm khoảng trống giữa các thân nến.
   const slotWidth = (width - padX * 2) / candles.length;
-  const bodyWidth = Math.max(4, Math.min(18, slotWidth * 0.78));
+  // Thu gọn cả thân nến và khoảng cách tâm-nến còn một nửa; không đổi chiều cao panel.
+  const candlePitch = slotWidth * 0.5;
+  const bodyWidth = Math.max(2, Math.min(9, slotWidth * 0.39));
+  const firstCenter = padX + ((width - padX * 2) - candlePitch * (candles.length - 1)) / 2;
   candles.forEach((c, index) => {
     const open = Number(c.open), close = Number(c.close);
     const high = Number(c.high), low = Number(c.low);
     if (![open, close, high, low].every(Number.isFinite)) return;
-    const cx = padX + slotWidth * (index + 0.5);
+    const cx = firstCenter + candlePitch * index;
     const color = close >= open ? '#27c995' : '#d1d5db';
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.2;
