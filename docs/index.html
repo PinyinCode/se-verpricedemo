@@ -3813,14 +3813,36 @@ function renderSignals(signals, bars) {
   candleSeries.setMarkers(chartSignalBars.length ? markers : []);
 }
 
-// Chạm vào đúng cây nến có marker để xem dữ liệu tín hiệu server gửi.
-priceChart.subscribeClick(param => {
-  if (!param || param.time == null || !chartSignalMarkers.length) return;
-  const matches = chartSignalMarkers.filter(item => item.time === param.time);
+// Bắt chạm trực tiếp trên vùng chart: Lightweight Charts không đảm bảo
+// marker click được nhận ổn định trên mọi phiên bản Safari/iOS.
+const chartTouchHost = $('priceChart');
+let chartSignalPointerStart = null;
+chartTouchHost.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  chartSignalPointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId };
+}, { passive: true });
+chartTouchHost.addEventListener('pointerup', event => {
+  const start = chartSignalPointerStart;
+  chartSignalPointerStart = null;
+  if (!start || start.id !== event.pointerId || !chartSignalMarkers.length) return;
+  // Bỏ qua thao tác kéo/di chuyển biểu đồ.
+  if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
+  const rect = chartTouchHost.getBoundingClientRect();
+  const x = event.clientX - rect.left;
+  const y = event.clientY - rect.top;
+  // Chỉ nhận thao tác trong vùng vẽ nến, không nhận trên toolbar/panel D1.
+  if (x < 0 || y < 0 || x > rect.width || y > rect.height) return;
+  const matches = chartSignalMarkers.map(item => ({
+    ...item,
+    x: priceChart.timeScale().timeToCoordinate(item.time),
+  })).filter(item => Number.isFinite(item.x))
+    .map(item => ({ ...item, distance: Math.abs(item.x - x) }))
+    .filter(item => item.distance <= 30)
+    .sort((a, b) => a.distance - b.distance);
   if (!matches.length) return;
-  const selected = matches[matches.length - 1].signal;
-  openChartSignalDetails(selected);
-});
+  openChartSignalDetails(matches[0].signal);
+}, { passive: true });
+chartTouchHost.addEventListener('pointercancel', () => { chartSignalPointerStart = null; }, { passive: true });
 
 setInterval(expireOldRealtimeSignal, 15000); // qua 00:00 GMT+7 thì tự gỡ
 
