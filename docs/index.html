@@ -2143,11 +2143,12 @@ function drawD1Panel() {
   const toY = price => plotTop + ((hi - price) / range) * (plotBottom - plotTop);
 
   // Phân bổ slot sát nhau hơn, giảm khoảng trống giữa các thân nến.
-  const slotWidth = (width - padX * 2) / candles.length;
-  // Thu gọn cả thân nến và khoảng cách tâm-nến còn một nửa; không đổi chiều cao panel.
-  const candlePitch = slotWidth * 0.82;
-  const bodyWidth = Math.max(2, Math.min(9, slotWidth * 0.39));
-  const firstCenter = padX + ((width - padX * 2) - candlePitch * (candles.length - 1)) / 2;
+  // Giữ nguyên bề rộng thân nến; chỉ phân bố lại tâm nến để lấp phần ngang của panel.
+  const bodyWidth = 8;
+  const candlePitch = candles.length > 1
+    ? (width - padX * 2 - bodyWidth) / (candles.length - 1)
+    : 0;
+  const firstCenter = padX + bodyWidth / 2;
   candles.forEach((c, index) => {
     const open = Number(c.open), close = Number(c.close);
     const high = Number(c.high), low = Number(c.low);
