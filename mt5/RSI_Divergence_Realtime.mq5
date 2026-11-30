@@ -1962,7 +1962,21 @@ void ProcessSymbolTF(int idx, SRTLine &rtLines[], int &rtCount, string &histLine
    if(rsiHandle == INVALID_HANDLE) return;
 
    int readCount = MS_BARS_DEFAULT + 50;
-   if(CopyBuffer(rsiHandle, 0, 0, readCount, arrSymTF[idx].rsiBuf) < readCount) return;
+   ResetLastError();
+   int copiedCount = CopyBuffer(rsiHandle, 0, 0, readCount, arrSymTF[idx].rsiBuf);
+   if(copiedCount < readCount)
+   {
+      // Diagnostic only: do not change the existing processing decision.
+      static datetime lastCopyBufferDiag = 0;
+      datetime diagNow = TimeLocal();
+      if(lastCopyBufferDiag == 0 || diagNow - lastCopyBufferDiag >= 10)
+      {
+         PrintFormat("[RSI_DATA_DIAG] CopyBuffer incomplete | symbol=%s | tf=%s | requested=%d | copied=%d | bars_calculated=%d | error=%d",
+            sym, tfStr, readCount, copiedCount, BarsCalculated(rsiHandle), GetLastError());
+         lastCopyBufferDiag = diagNow;
+      }
+      return;
+   }
 
    SPivot highs[], lows[];
    int highCount = CollectPivots(sym, tf, arrSymTF[idx].rsiBuf, true, highs);
