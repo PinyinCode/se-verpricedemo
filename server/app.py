@@ -2316,7 +2316,7 @@ def get_commissions(symbol: str | None = Query(default=None, min_length=3, max_l
 def chart_data(
     symbol: str = Query(min_length=3, max_length=32),
     timeframe: Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1"] = Query(default="M15"),
-    limit: int = Query(default=500, ge=50, le=2000),
+    limit: int = Query(default=500, ge=1, le=2000),
 ):
     symbol = symbol.strip().upper()
     with db() as conn:
