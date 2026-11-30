@@ -885,7 +885,7 @@ body.trade-fullscreen .chart-overlay-top .status-strip{display:inline-flex;width
 #moreMenu{display:contents}
 #moreButton,#moreMenu .more-system-link{display:none}
 .chart-actions-tools #lockButton{order:1}
-#settingsButton{order:2}#positionsButton{order:3}#statsButton{order:4}#tradeHistoryButton{order:5}#fitChart{order:6}#refresh{order:7}#psWidthButton{order:8}
+#settingsButton{order:2}#positionsButton{order:3}#statsButton{order:4}#tradeHistoryButton{order:5}#fitChart{order:6}#psWidthButton{order:8}
 @media (pointer:coarse) and (min-width:601px){
   body.trade-fullscreen .chart-overlay-top .chart-actions-tools{gap:6px}
   body.trade-fullscreen .chart-overlay-top .chart-actions-tools button{min-width:40px;min-height:36px;font-size:16px}
@@ -912,7 +912,6 @@ body.trade-fullscreen .chart-overlay-top .status-strip{display:inline-flex;width
   #settingsButton::after{content:"Cài đặt lệnh"}
   #statsButton::after{content:"Thống kê"}
   #fitChart::after{content:"Vừa khung"}
-  #refresh::after{content:"Làm mới dữ liệu"}
   #psWidthButton::after{content:attr(data-label)}
   #moreMenu .more-system-link{order:10;font-size:13px;font-weight:700}
   #moreMenu .more-system-link::before{content:"🛠";font-size:16px}
@@ -1090,6 +1089,15 @@ html,body{touch-action:pan-x pan-y;overscroll-behavior-x:none}
 body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:8px}
 .chart-credit{margin:10px 14px 12px;font-size:11px;color:#7f92ab;text-align:center}
 .chart-credit a{color:#93c5fd}
+/* Nút làm mới: icon nhỏ góc phải dưới biểu đồ, nằm bên trái thang giá */
+.chart-stage{position:relative}
+.chart-stage #refresh{position:absolute;z-index:20;right:calc(var(--refresh-ps,60px) + 6px);bottom:6px;width:30px;height:30px;min-width:0;min-height:0;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid rgba(125,155,190,.38);border-radius:50%;background:rgba(11,21,37,.55);color:#cfe0f5;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* vùng chạm rộng hơn icon để dễ bấm trên điện thoại */
+.chart-stage #refresh::before{content:"";position:absolute;inset:-7px}
+.chart-stage #refresh:active{background:rgba(37,99,235,.5);border-color:#60a5fa}
+.chart-stage #refresh svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.chart-stage #refresh.spinning svg{animation:refresh-spin .8s linear infinite}
+@keyframes refresh-spin{to{transform:rotate(360deg)}}
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -1204,6 +1212,9 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
           </div>
           <div id="rsiResizeHandle" role="separator" aria-label="Kéo để thay đổi chiều cao RSI" title="Kéo để thay đổi chiều cao RSI"></div>
           <div id="rsiChart"></div>
+          <button id="refresh" type="button" aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.4"/><path d="M20 4v7h-7"/></svg>
+          </button>
 
           <div class="chart-overlay-top">
             <div class="panel-head chart-head">
@@ -1238,7 +1249,6 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
                     <button id="settingsButton" type="button" aria-label="Cài đặt" title="Cài đặt API key, Risk, Entry">⚙</button>
                     <button id="statsButton" type="button" aria-label="Thống kê" title="Thống kê tín hiệu và lịch sử giao dịch">▤</button>
                     <button id="fitChart" type="button" aria-label="Vừa khung" title="Vừa khung biểu đồ">⤢</button>
-                    <button id="refresh" type="button" title="Làm mới dữ liệu">↻</button>
                     <button id="psWidthButton" type="button">↔</button>
                     <a class="control-link more-system-link" href="./settings.html">Điều khiển hệ thống</a>
                   </div>
@@ -2139,6 +2149,7 @@ function syncPriceScaleWidth() {
   syncedPriceScaleWidth = width;
   rsiChart.priceScale('right').applyOptions({ minimumWidth: width });
   $('priceChart').style.setProperty('--ps-w', width + 'px');
+  $('refresh').parentElement.style.setProperty('--refresh-ps', width + 'px');
 }
 function applyPriceScaleMode() {
   const mode = PRICE_SCALE_MODES[priceScaleMode];
@@ -5414,7 +5425,21 @@ $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
 $('symbol').addEventListener('change', () => { serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
 $('tf').addEventListener('change', () => { liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); syncRealtimeReopenButton(); });
-$('refresh').addEventListener('click', () => { lastBarsSignature = ''; load(true); void syncD1Option(); void syncEaSettings(); void syncSymbolCommission($('symbol').value); });
+$('refresh').addEventListener('click', async () => {
+  const button = $('refresh');
+  if (button.classList.contains('spinning')) return;
+  button.classList.add('spinning');
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  try {
+    lastBarsSignature = '';
+    const loading = load(true);
+    void syncD1Option(); void syncEaSettings(); void syncSymbolCommission($('symbol').value);
+    // quay tối thiểu 0,6s để thấy đã bấm, tối đa 15s nếu mạng treo
+    await Promise.race([Promise.all([loading, wait(600)]), wait(15000)]);
+  } finally {
+    button.classList.remove('spinning');
+  }
+});
 
 const rsiResizeHandle = $('rsiResizeHandle');
 let activeResize = null, resizeStartY = 0, resizeStartHeight = 0;
