@@ -36,6 +36,7 @@ input int MS_SwingBars = 3;
 input bool RT_RequireMonotonicMove = true;
 input int RT_ConsecutiveBars = 1;
 input bool EnableSignalOutput = true;
+input bool AuditOnlyMode = true; // Ban thu nghiem: khong gui bat ky dau ra nao sang EA
 input int SignalExpirySeconds = 300;
 input string ExcludeSymbols = "";
 input int    MaxQuoteAgeSeconds    = 600;
@@ -355,6 +356,7 @@ void PublishDirectSignalToEA_GV(int idx, string sym, ENUM_TIMEFRAMES tf,
                                 double entryPrice, double slPrice, double tpPrice,
                                 datetime signalTime, string signalKey)
 {
+   if(AuditOnlyMode) return; // Audit copy never publishes executable EA signals
    if(!PublishToDirectEA_GV) return;
    if(entryPrice <= 0 || slPrice <= 0) return;
    if(!IsValidSLForDirection(side, entryPrice, slPrice)) return;
@@ -401,6 +403,7 @@ void EmitRealtimeSignal(int idx, string sym, ENUM_TIMEFRAMES tf,
                         double entryPrice, double slPrice, double tpPrice,
                         datetime signalTime, string signalKey)
 {
+   if(AuditOnlyMode) return; // Audit copy never forwards RT candidates to EA
    if(SendOnlyStrongSignal && !isStrong) return;
    if(entryPrice <= 0 || slPrice <= 0) return;
    if(!IsValidSLForDirection(side, entryPrice, slPrice)) return;
@@ -1109,6 +1112,7 @@ void SendDivergenceNotify(string sym, string tfStr, string divType, string direc
 
 void WriteStrongSignalToGV(string sym, string tfStr, string type, double entryPrice, double slPrice, double highPrice, double lowPrice, bool isStrong, string divType, datetime signalTime, double score = 0)
 {
+   if(AuditOnlyMode) return; // Audit copy never writes EA strong-signal payloads
    if(!EnableSignalOutput || !isStrong) return;
    if(!IsValidSLForDirection(type, entryPrice, slPrice)) return;
    datetime nowGmt7 = TimeGMT7();
