@@ -1100,15 +1100,42 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 </head>
 <body class="trade-fullscreen">
 <script>
-// Chặn pinch-zoom của Safari ngoài vùng biểu đồ; giữ pinch bên trong chart.
+// Chặn pinch-zoom toàn trang trên iOS Safari, ngoại trừ khi thao tác bắt đầu trong chart.
 (function(){
   const chartSelector = '#priceChart, #rsiChart';
-  const outsideChart = event => !(event.target && event.target.closest && event.target.closest(chartSelector));
+  const outsideChart = target => !(target && target.closest && target.closest(chartSelector));
+  let firstTouchOutsideChart = false;
+  let blockPagePinch = false;
+
+  document.addEventListener('touchstart', event => {
+    if (event.touches.length === 1) {
+      firstTouchOutsideChart = outsideChart(event.target);
+      blockPagePinch = false;
+    } else if (event.touches.length >= 2) {
+      blockPagePinch = firstTouchOutsideChart || outsideChart(event.target);
+      if (blockPagePinch) event.preventDefault();
+    }
+  }, { passive: false, capture: true });
+
+  document.addEventListener('touchmove', event => {
+    if (blockPagePinch && event.touches.length >= 2) event.preventDefault();
+  }, { passive: false, capture: true });
+
+  const stopBlockedGesture = event => {
+    if (blockPagePinch) event.preventDefault();
+  };
   ['gesturestart','gesturechange','gestureend'].forEach(type => {
-    document.addEventListener(type, event => {
-      if (outsideChart(event)) event.preventDefault();
-    }, { passive: false, capture: true });
+    document.addEventListener(type, stopBlockedGesture, { passive: false, capture: true });
   });
+
+  const resetPinch = event => {
+    if (!event.touches || event.touches.length < 2) {
+      blockPagePinch = false;
+      firstTouchOutsideChart = false;
+    }
+  };
+  document.addEventListener('touchend', resetPinch, { passive: true, capture: true });
+  document.addEventListener('touchcancel', resetPinch, { passive: true, capture: true });
 })();
 </script>
 
