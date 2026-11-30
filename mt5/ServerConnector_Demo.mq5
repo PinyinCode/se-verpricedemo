@@ -1,10 +1,10 @@
 //+------------------------------------------------------------------+
 //| ServerConnector_Demo.mq5                                         |
 //| Non-blocking OnTick buffer + batched/coalesced tick flush.       |
-//| Auto-syncs symbols from Market Watch when list inputs are empty. |
+//| Auto-syncs symbols from Market Watch without re-selecting hidden.|
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.56"
+#property version "1.57"
 
 #include <Trade\Trade.mqh>
 
@@ -180,6 +180,14 @@ string TrimUpper(string s)
    return s;
 }
 
+bool IsSymbolVisibleInMarketWatch(string sym)
+{
+   string clean = TrimUpper(sym);
+   if(clean == "") return false;
+   if(clean == TrimUpper(_Symbol)) return true;
+   return (SymbolInfoInteger(clean, SYMBOL_SELECT) != 0);
+}
+
 void AddUniqueSymbol(string &list[], string sym)
 {
    string clean = TrimUpper(sym);
@@ -248,7 +256,7 @@ void RenderConnectionComment()
       statusLabel = "MT5 DISCONNECTED";
 
    string txt =
-      "=== SERVER CONNECTOR v1.56 ===\n" +
+      "=== SERVER CONNECTOR v1.57 ===\n" +
       StringFormat("Trang thai : %s (MT5:%s | HTTP:%d)\n",
                    statusLabel, mt5Conn ? "OK" : "MAT KET NOI", g_lastConnHttp) +
       StringFormat("Consumer   : %s | Server: %s\n", ConsumerId, ServerBaseURL) +
@@ -352,7 +360,7 @@ bool IsFastTickTarget(string sym)
 
    // Khi FastTickSymbols de trong -> moi cap dang hien thi tren Market Watch deu la target
    if(trimmedCsv == "")
-      return (SymbolInfoInteger(cleanSym, SYMBOL_SELECT) != 0);
+      return IsSymbolVisibleInMarketWatch(cleanSym);
 
    string list[];
    int n = StringSplit(trimmedCsv, ',', list);
@@ -391,7 +399,7 @@ void BufferAllTicks()
    for(int i=0; i<n; i++)
    {
       string s = targets[i];
-      if(s != TrimUpper(_Symbol) && !SymbolSelect(s, true)) continue;
+      if(!IsSymbolVisibleInMarketWatch(s)) continue;
       BufferTick(s);
    }
 }
@@ -414,6 +422,7 @@ void FlushBufferedTicks()
    for(int i=0; i<ArraySize(g_bufSym); i++)
    {
       if(!g_bufDirty[i]) continue;
+      if(!IsSymbolVisibleInMarketWatch(g_bufSym[i])) continue;
       if(nowMs - g_bufLastSentMs[i] < (ulong)minGap) continue;
 
       if(itemsJson != "") itemsJson += ",";
@@ -568,7 +577,7 @@ void PublishCommissionSnapshot()
    for(int i = 0; i < count; i++)
    {
       string symbol = symbols[i];
-      if(symbol == "" || !SymbolSelect(symbol, true)) continue;
+      if(symbol == "" || !IsSymbolVisibleInMarketWatch(symbol)) continue;
 
       bool hasHistory = false;
       double commission = ReadCommissionPerLotFromHistory(symbol, hasHistory);
@@ -970,7 +979,7 @@ int FindCandleCacheIndex(string key)
 bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bool forceFull)
 {
    if(g_netBusy || symbol=="" || period==PERIOD_CURRENT) return false;
-   if(!SymbolSelect(symbol,true)) return false;
+   if(!IsSymbolVisibleInMarketWatch(symbol)) return false;
 
    ResetDailyCountersIfNeeded();
 
@@ -1140,7 +1149,7 @@ int OnInit()
    ResetDailyCountersIfNeeded();
    EventSetTimer(1);
    RenderConnectionComment();
-   Print("ServerConnector v1.56 initialized. Market Watch auto-sync enabled when list inputs are blank.");
+   Print("ServerConnector v1.57 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
    return INIT_SUCCEEDED;
 }
 
