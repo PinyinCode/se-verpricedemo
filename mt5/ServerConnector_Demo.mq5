@@ -35,6 +35,8 @@ input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
 input int FullCandleSyncSeconds = 60;
 input int FastCandleBars = 25;
 input int ChartBarsToSend = 500;
+input int D1FastCandleBars = 3;          // D1 bars sent during fast updates
+input int D1ChartBarsToSend = 10;        // D1 bars sent during full snapshots
 input string FallbackSymbols = "";      // De trong = tu dong theo Market Watch
 input string FallbackTimeframes = "M15,H1";
 
@@ -993,9 +995,22 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    string cacheKey = symbol + "|" + tfText;
    int cacheIdx = FindCandleCacheIndex(cacheKey);
 
-   int want = forceFull
-      ? MathMax(50, MathMin(1000, ChartBarsToSend))
-      : MathMax(5, MathMin(200, FastCandleBars));
+   int want;
+   if(period == PERIOD_D1)
+   {
+      // D1 is only used by the compact daily-candle panel; avoid sending
+      // hundreds of daily bars on every full synchronization.
+      want = forceFull
+         ? MathMax(2, MathMin(100, D1ChartBarsToSend))
+         : MathMax(2, MathMin(20, D1FastCandleBars));
+   }
+   else
+   {
+      // Keep the existing M15/H1 (and other timeframe) feed unchanged.
+      want = forceFull
+         ? MathMax(50, MathMin(1000, ChartBarsToSend))
+         : MathMax(5, MathMin(200, FastCandleBars));
+   }
 
    MqlRates rates[];
    ArraySetAsSeries(rates,false);
