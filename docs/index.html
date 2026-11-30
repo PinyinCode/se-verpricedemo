@@ -1083,6 +1083,9 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle[aria-
 .drag-line.entry{--lc:#60a5fa}.drag-line.sl{--lc:#f06478}.drag-line.tp{--lc:#22c58b}
 .drag-line::after{content:"";position:absolute;left:0;right:var(--ps-w,60px);top:0;border-top:2px dashed var(--lc);pointer-events:none}
 .drag-line span{z-index:1;left:auto;right:calc(var(--ps-w,60px) + 6px);top:-9px;height:20px;padding:0 6px;border:1px dashed var(--lc);background:rgba(11,21,37,.92);color:var(--lc);font-size:10px;line-height:18px}
+/* Ngăn Safari phóng to toàn trang; nhường thao tác cảm ứng cho vùng biểu đồ */
+html,body{touch-action:pan-x pan-y;overscroll-behavior-x:none}
+#priceChart,#rsiChart{touch-action:none}
 /* nút TRADE ở góc dưới trái; nguồn thư viện biểu đồ ghi trong hộp Cài đặt */
 body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:8px}
 .chart-credit{margin:10px 14px 12px;font-size:11px;color:#7f92ab;text-align:center}
@@ -1096,6 +1099,19 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body class="trade-fullscreen">
+<script>
+// Chặn pinch-zoom của Safari ngoài vùng biểu đồ; giữ pinch bên trong chart.
+(function(){
+  const chartSelector = '#priceChart, #rsiChart';
+  const outsideChart = event => !(event.target && event.target.closest && event.target.closest(chartSelector));
+  ['gesturestart','gesturechange','gestureend'].forEach(type => {
+    document.addEventListener(type, event => {
+      if (outsideChart(event)) event.preventDefault();
+    }, { passive: false, capture: true });
+  });
+})();
+</script>
+
 <div id="accountAuthOverlay" role="dialog" aria-modal="true" aria-labelledby="accountAuthTitle">
  <div class="account-auth-card">
   <h1 class="account-auth-title" id="accountAuthTitle">Forex AI · Đăng nhập</h1>
