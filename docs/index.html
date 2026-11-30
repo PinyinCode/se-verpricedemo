@@ -2099,6 +2099,14 @@ d1PanelToggle.addEventListener('click', () => {
 
 function drawD1Panel() {
   const host = $('priceChart');
+  const overlayTop = document.querySelector('.chart-overlay-top');
+  if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
+    const chartRect = host.getBoundingClientRect();
+    const overlayRect = overlayTop.getBoundingClientRect();
+    d1Panel.style.top = Math.ceil(overlayRect.bottom - chartRect.top + 8) + 'px';
+  } else {
+    d1Panel.style.top = '8px';
+  }
   const candles = d1PanelCandles.slice(-5);
   if ($('tf').value === 'D1' || !candles.length) {
     d1Panel.hidden = true;
