@@ -4464,7 +4464,7 @@ function syncSymbolOptionsFromScanStatus(scanStatus) {
   if (!scan || Number(scan.age_seconds) > 30) return;
 
   const symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
-    .map(item => String(item || '').trim().split(/\\s+/)[0].toUpperCase())
+    .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
     .filter(Boolean))];
   const select = $('symbol');
   const current = String(select.value || '').toUpperCase();
