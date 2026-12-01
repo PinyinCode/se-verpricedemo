@@ -2401,8 +2401,10 @@ function drawVolumeProfile() {
     const rect = host.getBoundingClientRect(), x = e.clientX - rect.left;
     const range = volumeProfileFixedRange && !volumeProfileFixedRange.draft ? volumeProfileFixedRange : null;
     const xa = range ? xAt(range.from) : null, xb = range ? xAt(range.to) : null;
-    let action = 'draw';
-    if (!volumeProfilePicking && xa != null && xb != null) {
+    // Only create a new FRVP when no fixed range exists. Once a range
+    // is present, touches outside it must never start another range.
+    let action = range ? 'none' : 'draw';
+    if (range && !volumeProfilePicking && xa != null && xb != null) {
       const left = Math.min(xa, xb), right = Math.max(xa, xb);
       const inside = x >= left - 8 && x <= right + 8;
       if (volumeProfileRangeLocked && inside) {
@@ -2418,6 +2420,7 @@ function drawVolumeProfile() {
         else if (x > left && x < right) action = 'move';
       }
     }
+    if (action === 'none') return;
     active = { id:e.pointerId, action, startX:e.clientX, lastX:e.clientX,
       original:range ? {from:range.from,to:range.to} : null };
     if (action === 'draw') {
