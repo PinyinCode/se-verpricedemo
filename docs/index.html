@@ -2257,8 +2257,14 @@ function buildIndicatorPanel(manager) {
       toggle.type = 'button'; toggle.textContent = active ? 'Tắt' : 'Bật';
       toggle.setAttribute('aria-pressed', String(active));
       toggle.addEventListener('click', () => {
-        if (active) manager.remove(def.id);
-        else manager.add(def.id, prefs);
+        if (active) {
+          manager.remove(def.id);
+          indicatorPreferences[def.id] = { ...prefs, enabled: false };
+        } else {
+          manager.add(def.id, prefs);
+          indicatorPreferences[def.id] = { ...prefs, enabled: true };
+        }
+        persistIndicatorPreferences();
         render();
       });
       row.append(info, toggle);
