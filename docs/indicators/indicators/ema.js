@@ -14,7 +14,7 @@ export default {
       color: current.color,
       lineWidth: current.lineWidth,
       priceLineVisible: false,
-      lastValueVisible: false,
+      lastValueVisible: current.showValueLabels === true,
       title: "EMA " + current.period
     });
     if (pooledSeries) {
@@ -49,6 +49,7 @@ export default {
         series.applyOptions({
           color: current.color,
           lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 2)),
+          lastValueVisible: current.showValueLabels === true,
           title: "EMA " + current.period
         });
       },
