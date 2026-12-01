@@ -2369,18 +2369,19 @@ function drawVolumeProfile() {
     drawOneVolumeProfile(volumeProfileRangeBars('visible'), w - 58, 8, h - 24, Math.min(150, w * .25), 32);
   }
   if (volumeProfilePicking && volumeProfileFixedRange?.draft) {
-    const left = Math.max(0, Math.min(volumeProfileFixedRange.x1, volumeProfileFixedRange.x2));
-    const right = Math.min(w, Math.max(volumeProfileFixedRange.x1, volumeProfileFixedRange.x2));
-    volumeProfileCtx.fillStyle = 'rgba(34,197,139,.12)';
-    volumeProfileCtx.fillRect(left, 0, Math.max(0, right - left), h - 24);
-    volumeProfileCtx.strokeStyle = 'rgba(34,197,139,.72)';
-    volumeProfileCtx.lineWidth = 0.75;
-    volumeProfileCtx.strokeRect(left + .5, .5, Math.max(0, right - left - 1), h - 25);
-    volumeProfileCtx.fillStyle = 'rgba(34,197,139,.95)';
-    volumeProfileCtx.font = '12px system-ui';
-    volumeProfileCtx.textAlign = 'center';
-    volumeProfileCtx.fillText('FRVP: kéo để tạo vùng', w / 2, h - 42);
-    volumeProfileCtx.textAlign = 'left';
+    const left=Math.max(0,Math.min(volumeProfileFixedRange.x1,volumeProfileFixedRange.x2));
+    const right=Math.min(w,Math.max(volumeProfileFixedRange.x1,volumeProfileFixedRange.x2));
+    const top=Math.max(0,Math.min(volumeProfileFixedRange.y1,volumeProfileFixedRange.y2));
+    const bottom=Math.min(h-24,Math.max(volumeProfileFixedRange.y1,volumeProfileFixedRange.y2));
+    volumeProfileCtx.fillStyle='rgba(34,197,139,.12)';
+    volumeProfileCtx.fillRect(left,top,Math.max(0,right-left),Math.max(0,bottom-top));
+    volumeProfileCtx.strokeStyle='rgba(34,197,139,.72)';
+    volumeProfileCtx.lineWidth=.75;
+    volumeProfileCtx.strokeRect(left+.5,top+.5,Math.max(0,right-left-1),Math.max(0,bottom-top-1));
+    volumeProfileCtx.fillStyle='rgba(34,197,139,.95)';
+    volumeProfileCtx.font='12px system-ui';volumeProfileCtx.textAlign='center';
+    volumeProfileCtx.fillText('FRVP: kéo để tạo vùng',(left+right)/2,Math.max(14,top-8));
+    volumeProfileCtx.textAlign='left';
   }
 }
 
@@ -2420,7 +2421,7 @@ function drawVolumeProfile() {
       const hit=corners.find(([,cx,cy])=>Math.hypot(x-cx,y-cy)<=15);
       if(hit)action=hit[0]==='bl'?'delete-corner':'corner-'+hit[0];
       else if(x>=left&&x<=right&&y>=top&&y<=bottom){
-        if(volumeProfileRangeLocked){volumeProfileRangeLocked=false;volumeProfilePickedAt=Date.now();drawVolumeProfile();e.preventDefault();e.stopPropagation();return;}
+        if(volumeProfileRangeLocked){volumeProfileRangeLocked=false;volumeProfilePickedAt=Date.now();}
         action='move';
       }
     }
