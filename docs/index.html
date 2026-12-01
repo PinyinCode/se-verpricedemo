@@ -2253,6 +2253,7 @@ priceChart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom
 let volumeProfileBars = [];
 let volumeProfileMode = 'vrvp';
 let volumeProfileFixedRange = null;
+let volumeProfileRangeLocked = true;
 let volumeProfilePicking = false;
 let volumeProfilePickedAt = 0;
 const isVolumeProfileTap = () => volumeProfilePicking || Date.now() - volumeProfilePickedAt < 500;
@@ -2347,12 +2348,14 @@ function drawVolumeProfile() {
       if (right > left) {
         volumeProfileCtx.fillStyle = 'rgba(34,197,139,.10)';
         volumeProfileCtx.fillRect(left, 0, right - left, h - 24);
-        volumeProfileCtx.strokeStyle = 'rgba(34,197,139,.8)';
-        volumeProfileCtx.lineWidth = 1.25;
+        volumeProfileCtx.strokeStyle = 'rgba(34,197,139,.72)';
+        volumeProfileCtx.lineWidth = 0.75;
         volumeProfileCtx.strokeRect(left + .5, .5, Math.max(0, right - left - 1), h - 25);
-        volumeProfileCtx.fillStyle = 'rgba(34,197,139,.9)';
-        volumeProfileCtx.fillRect(left - 2, 0, 4, h - 24);
-        volumeProfileCtx.fillRect(right - 2, 0, 4, h - 24);
+        if (!volumeProfileRangeLocked) {
+          volumeProfileCtx.fillStyle = 'rgba(34,197,139,.9)';
+          volumeProfileCtx.fillRect(left - 1, 0, 2, h - 24);
+          volumeProfileCtx.fillRect(right - 1, 0, 2, h - 24);
+        }
       }
     }
     drawOneVolumeProfile(volumeProfileRangeBars('fixed'), w - 58, 8, h - 24, Math.min(150, w * .25), 32);
@@ -2401,9 +2404,19 @@ function drawVolumeProfile() {
     let action = 'draw';
     if (!volumeProfilePicking && xa != null && xb != null) {
       const left = Math.min(xa, xb), right = Math.max(xa, xb);
-      if (Math.abs(x - left) <= 12) action = 'left';
-      else if (Math.abs(x - right) <= 12) action = 'right';
-      else if (x > left && x < right) action = 'move';
+      const inside = x >= left - 8 && x <= right + 8;
+      if (volumeProfileRangeLocked && inside) {
+        volumeProfileRangeLocked = false;
+        volumeProfilePickedAt = Date.now();
+        drawVolumeProfile();
+        e.preventDefault(); e.stopPropagation();
+        return;
+      }
+      if (!volumeProfileRangeLocked) {
+        if (Math.abs(x - left) <= 8) action = 'left';
+        else if (Math.abs(x - right) <= 8) action = 'right';
+        else if (x > left && x < right) action = 'move';
+      }
     }
     active = { id:e.pointerId, action, startX:e.clientX, lastX:e.clientX,
       original:range ? {from:range.from,to:range.to} : null };
@@ -2444,10 +2457,12 @@ function drawVolumeProfile() {
     active=null;
     if(p.action==='draw'&&volumeProfileFixedRange?.draft) {
       const from=timeAt(p.startX),to=timeAt(e.clientX);
-      if(Math.abs(e.clientX-p.startX)>=8&&from!=null&&to!=null&&from!==to)
+      if(Math.abs(e.clientX-p.startX)>=8&&from!=null&&to!=null&&from!==to) {
         volumeProfileFixedRange={from:Math.min(from,to),to:Math.max(from,to)};
-      else volumeProfileFixedRange=null;
+        volumeProfileRangeLocked=true;
+      } else volumeProfileFixedRange=null;
     }
+    if (p.action !== 'draw' && p.original) volumeProfileRangeLocked=true;
     volumeProfilePicking=false; volumeProfilePickedAt=Date.now();
     drawVolumeProfile(); e.preventDefault(); e.stopPropagation();
   }
@@ -2576,7 +2591,7 @@ function buildIndicatorPanel(manager) {
     drawVolumeProfile();
   });
   panel.querySelector('#vpClearRange').addEventListener('click', () => {
-    volumeProfileFixedRange=null; volumeProfileMode='frvp'; volumeProfilePicking=true;
+    volumeProfileFixedRange=null; volumeProfileRangeLocked=true; volumeProfileMode='frvp'; volumeProfilePicking=true;
     panel.querySelector('#vpModeFrvp').checked=true; drawVolumeProfile();
   });
   document.addEventListener('pointerdown', event => {
