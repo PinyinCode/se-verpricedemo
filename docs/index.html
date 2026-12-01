@@ -2843,7 +2843,7 @@ function buildIndicatorPanel(manager) {
           manager.remove(def.id);
           indicatorPreferences[def.id] = { ...prefs, enabled: false };
         } else {
-          manager.add(def.id, prefs);
+          manager.add(def.id, { ...prefs, showValueLabels: chartValueLabelsVisible });
           indicatorPreferences[def.id] = { ...prefs, enabled: true };
         }
         persistIndicatorPreferences();
