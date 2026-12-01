@@ -1115,7 +1115,7 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 
 /* Indicator manager UI */
 #indicatorManagerButton{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px;white-space:nowrap}
-#indicatorManagerButton span{font:italic 700 17px/1 Georgia,serif;letter-spacing:-1.2px}
+#indicatorManagerButton span{font:italic 400 17px/1 Georgia,serif;letter-spacing:-1.2px}
 #indicatorManagerButton.active{border-color:#22c58b;color:#22c58b;background:rgba(34,197,139,.1)}
 .vp-section-head{border-top:1px solid #26374d;padding-top:10px;margin-top:10px;margin-bottom:4px}
 .vp-actions button{padding:5px 8px;background:#1c2d43;border:1px solid #40536d;color:#dce8f7;border-radius:6px}
@@ -2258,13 +2258,13 @@ function updateD1PanelFromTick(tick) {
 // Giữ series tồn tại khi tắt chỉ báo để thứ tự lớp không bị thay đổi khi bật lại.
 const indicatorSeriesPool = {
   sma: priceChart.addLineSeries({
-    color: '#f5c451', lineWidth: 2, priceLineVisible: false,
-    lastValueVisible: true, title: 'SMA', visible: false,
+    color: '#f5c451', lineWidth: 1, priceLineVisible: false,
+    lastValueVisible: chartValueLabelsVisible, title: 'SMA', visible: false,
     priceFormat: { type: 'price', precision: mt5Digits, minMove: mt5TickSize },
   }),
   ema: priceChart.addLineSeries({
-    color: '#55a7ff', lineWidth: 2, priceLineVisible: false,
-    lastValueVisible: true, title: 'EMA', visible: false,
+    color: '#55a7ff', lineWidth: 1, priceLineVisible: false,
+    lastValueVisible: chartValueLabelsVisible, title: 'EMA', visible: false,
     priceFormat: { type: 'price', precision: mt5Digits, minMove: mt5TickSize },
   }),
 };
@@ -2290,6 +2290,8 @@ let volumeProfileEnabled = false;
 let volumeProfileMode = 'vrvp';
 let sessionSeparatorsEnabled = false;
 try { sessionSeparatorsEnabled = localStorage.getItem('chartSessionSeparatorsV1') === 'true'; } catch (_) {}
+let chartValueLabelsVisible = false;
+try { chartValueLabelsVisible = localStorage.getItem('chartValueLabelsVisibleV1') === 'true'; } catch (_) {}
 let volumeProfileFixedRange = null;
 let volumeProfileRangeLocked = true;
 let volumeProfilePicking = false;
@@ -2415,7 +2417,7 @@ function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount, pric
       volumeProfileCtx.beginPath(); volumeProfileCtx.moveTo(right - maxWidth, y); volumeProfileCtx.lineTo(right, y); volumeProfileCtx.stroke();
       volumeProfileCtx.setLineDash([]);
     }
-    drawVolumeProfileLabel(level.name + ' ' + level.price.toFixed(mt5Digits), right - maxWidth - 4, y, level.place, level.color);
+    if (chartValueLabelsVisible) drawVolumeProfileLabel(level.name + ' ' + level.price.toFixed(mt5Digits), right - maxWidth - 4, y, level.place, level.color);
   }
 }
 
@@ -2817,7 +2819,7 @@ function buildIndicatorPanel(manager) {
     panel.id = 'indicatorManagerPanel';
     panel.setAttribute('aria-label', 'Quản lý chỉ báo');
   }
-  panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div id="indicatorPanelRows"></div><div class="indicator-panel-head vp-section-head"><span>Volume Profile</span></div><label class="vp-option"><input id="vpModeVrvp" name="vpMode" type="radio" value="vrvp" checked> Visible Range (VRVP)</label><label class="vp-option"><input id="vpModeFrvp" name="vpMode" type="radio" value="frvp"> Fixed Range (FRVP)</label><div class="vp-actions"><button type="button" id="vpClearRange">Xóa vùng FRVP</button></div><div class="vp-note">Chỉ bật một chế độ. Chọn FRVP rồi kéo trên biểu đồ để tạo vùng; kéo bên trong vùng để di chuyển, kéo hai cạnh để chỉnh phạm vi. Vùng có nền xanh mờ. VAH/VAL là mép trên và dưới của vùng chứa 70% volume; FRVP chỉ tính phần giá nằm trong khung.</div><div class="indicator-panel-note">Các chỉ báo chỉ hiển thị trên biểu đồ. Cấu hình được lưu trên thiết bị này.</div>';
+  panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div id="indicatorPanelRows"></div><div class="indicator-panel-head vp-section-head"><span>Thông số trên biểu đồ</span></div><label class="vp-option"><input id="chartValueLabelsToggle" type="checkbox"> Hiển thị giá trị SMA / EMA / VAH / POC / VAL</label><div class="indicator-panel-head vp-section-head"><span>Volume Profile</span></div><label class="vp-option"><input id="vpModeVrvp" name="vpMode" type="radio" value="vrvp" checked> Visible Range (VRVP)</label><label class="vp-option"><input id="vpModeFrvp" name="vpMode" type="radio" value="frvp"> Fixed Range (FRVP)</label><div class="vp-actions"><button type="button" id="vpClearRange">Xóa vùng FRVP</button></div><div class="vp-note">Chỉ bật một chế độ. Chọn FRVP rồi kéo trên biểu đồ để tạo vùng; kéo bên trong vùng để di chuyển, kéo hai cạnh để chỉnh phạm vi. Vùng có nền xanh mờ. VAH/VAL là mép trên và dưới của vùng chứa 70% volume; FRVP chỉ tính phần giá nằm trong khung.</div><div class="indicator-panel-note">Các chỉ báo chỉ hiển thị trên biểu đồ. Cấu hình được lưu trên thiết bị này.</div>';
   if (!panel.isConnected) document.body.appendChild(panel);
   const rows = panel.querySelector('#indicatorPanelRows');
   const render = () => {
@@ -2875,6 +2877,16 @@ function buildIndicatorPanel(manager) {
       rows.appendChild(row);
     });
   };
+  const valueToggle = panel.querySelector('#chartValueLabelsToggle');
+  if (valueToggle) {
+    valueToggle.checked = chartValueLabelsVisible;
+    valueToggle.addEventListener('change', () => {
+      chartValueLabelsVisible = valueToggle.checked;
+      try { localStorage.setItem('chartValueLabelsVisibleV1', String(chartValueLabelsVisible)); } catch (_) {}
+      Object.values(indicatorSeriesPool).forEach(series => series.applyOptions({ lastValueVisible: chartValueLabelsVisible }));
+      drawVolumeProfile();
+    });
+  }
   render();
   if (panel.classList.contains('open')) button.setAttribute('aria-expanded', 'true');
   panel.querySelector('#indicatorPanelClose').addEventListener('click', () => {
