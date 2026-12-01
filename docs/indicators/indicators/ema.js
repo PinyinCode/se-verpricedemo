@@ -15,7 +15,7 @@ export default {
       lineWidth: current.lineWidth,
       priceLineVisible: false,
       lastValueVisible: current.showValueLabels === true,
-      title: "EMA " + current.period
+      title: current.showValueLabels === true ? "EMA " + current.period : ""
     });
     if (pooledSeries) {
       series.applyOptions({
