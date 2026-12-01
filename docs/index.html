@@ -2446,10 +2446,12 @@ function drawVolumeProfile() {
     blockChartEvent(e);
     const rect=host.getBoundingClientRect(),x=Math.max(0,Math.min(rect.width,e.clientX-rect.left));
     const y=Math.max(0,Math.min(rect.height-24,e.clientY-rect.top)),currentPrice=priceAt(e.clientY);
-    if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)>5)p.moved=true;
+    // Cập nhật ngay từ chuyển động đầu tiên để cạnh vùng và profile bám theo con trỏ,
+    // không chờ vượt ngưỡng kéo hoặc pointerup.
+    if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)>1)p.moved=true;
     if(p.action==='draw'){
       if(volumeProfileFixedRange?.draft){volumeProfileFixedRange.x2=x;volumeProfileFixedRange.y2=y;volumeProfileFixedRange.p2=currentPrice;}
-    }else if(p.original&&p.moved){
+    }else if(p.original){
       const a0=volumeProfileBars.findIndex(b=>b.time>=p.original.from),b0=volumeProfileBars.findIndex(b=>b.time>=p.original.to);
       const now=indexAt(e.clientX),startIndex=indexAt(p.startX),delta=now==null||startIndex==null?0:now-startIndex;
       const startPrice=priceAt(p.startY),priceDelta=startPrice==null||currentPrice==null?0:currentPrice-startPrice;
@@ -2461,6 +2463,7 @@ function drawVolumeProfile() {
         const corner=p.action.slice(7);
         if(corner.includes('l')&&now!=null)a=Math.min(Math.max(0,now),Math.max(0,b-1));
         if(corner.includes('r')&&now!=null)b=Math.max(Math.min(volumeProfileBars.length-1,now),Math.min(volumeProfileBars.length-1,a+1));
+        // Hai cạnh giá được tính lại theo tọa độ con trỏ ở TỪNG pointermove.
         if(corner.includes('t')&&currentPrice!=null)top=currentPrice;
         if(corner.includes('b')&&currentPrice!=null)bottom=currentPrice;
       }else if(p.action==='delete-corner'){
