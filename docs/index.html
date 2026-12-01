@@ -2511,27 +2511,10 @@ function drawSessionSeparators(ctx, width, height) {
     const maxLabelWidth=Math.max(0,plotRight-4);
     const drawLabelWidth=Math.min(labelWidth,maxLabelWidth);
     const leftEdge=2, rightEdge=Math.max(leftEdge,plotRight-drawLabelWidth);
-    const normalX=Math.max(leftEdge,Math.min(rightEdge,x+4));
-    let labelX=normalX;
-    // Khi đường phiên tiến về mép trái, nhãn trượt dần sang phải;
-    // khi đường vượt mép trái, nhãn đi từ mép phải ngược dần vào trong.
-    const leftApproach=Math.max(1,drawLabelWidth+4);
-    if (x >= 0 && x < leftApproach) {
-      const p=1-x/leftApproach;
-      labelX=normalX+(rightEdge-normalX)*p;
-    } else if (x < 0) {
-      const p=Math.min(1,Math.max(0,-x/220));
-      labelX=rightEdge+(leftEdge-rightEdge)*p;
-    }
-    // Cơ chế đối xứng ở mép phải.
-    const rightApproach=plotRight-drawLabelWidth-4;
-    if (x <= plotRight && x > rightApproach) {
-      const p=(x-rightApproach)/Math.max(1,plotRight-rightApproach);
-      labelX=normalX+(leftEdge-normalX)*p;
-    } else if (x > plotRight) {
-      const p=Math.min(1,Math.max(0,(x-plotRight)/220));
-      labelX=leftEdge+(rightEdge-leftEdge)*p;
-    }
+    // Mỗi nhãn chỉ dùng đúng bề rộng của chính nó; chỉ dịch khi hộp
+    // nhãn chạm biên trái/phải, không nội suy chạy xuyên qua chart.
+    const requestedX=x+4;
+    const labelX=Math.max(leftEdge,Math.min(rightEdge,requestedX));
     const labelY=Math.max(2,timeScaleTop-17);
     ctx.save();
     ctx.beginPath();ctx.rect(0,0,plotRight,height);ctx.clip();
