@@ -4455,6 +4455,44 @@ function renderChartPositions(positions, pendingOrders = []) {
   renderRealLines();
 }
 
+function syncSymbolOptionsFromScanStatus(scanStatus) {
+  const scan = (Array.isArray(scanStatus) ? scanStatus : []).find(
+    item => String(item.component || '').toUpperCase() === 'AI-OOP-V8'
+  );
+  // Chỉ áp dụng danh sách mới khi trạng thái scan còn tươi; nếu EA mất kết nối,
+  // giữ nguyên dropdown hiện tại thay vì ẩn nhầm toàn bộ symbol.
+  if (!scan || Number(scan.age_seconds) > 30) return;
+
+  const symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
+    .map(item => String(item || '').trim().split(/\\s+/)[0].toUpperCase())
+    .filter(Boolean))];
+  const select = $('symbol');
+  const current = String(select.value || '').toUpperCase();
+  const signature = symbols.join('|');
+  if (select.dataset.scanSymbols === signature) return;
+
+  select.dataset.scanSymbols = signature;
+  select.replaceChildren();
+  if (!symbols.length) {
+    select.add(new Option('Không có symbol theo dõi', ''));
+    select.disabled = true;
+    if (current) {
+      $('chartTitle').textContent = 'Không có symbol theo dõi';
+      $('feedState').textContent = 'Hãy bật lại symbol trong Market Watch/EA trên MT5.';
+    }
+    return;
+  }
+
+  select.disabled = false;
+  symbols.forEach(symbol => select.add(new Option(symbol, symbol)));
+  if (!symbols.includes(current)) {
+    select.value = symbols[0];
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  } else {
+    select.value = current;
+  }
+}
+
 async function refreshChartPositions() {
   if (!apiAccessGranted || activeRealDragItem || pendingSltpChange || pendingPendingChange) return;
   try {
@@ -4463,6 +4501,7 @@ async function refreshChartPositions() {
     const d = await r.json();
     rememberDigits(d.symbol_digits);
     rememberBrokerOffset(d.broker_offset_sec);
+    syncSymbolOptionsFromScanStatus(d.scan_status);
     if (Array.isArray(d.today_signals)) applyRealtimeList(d.today_signals);
     const openList = Array.isArray(d.mt5_positions) ? d.mt5_positions : [];
     const pendingList = Array.isArray(d.mt5_pending_orders) ? d.mt5_pending_orders : [];
