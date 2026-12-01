@@ -1139,7 +1139,7 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 @media(max-width:640px){#indicatorManagerPanel{top:58px;right:8px}.indicator-row-controls{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 /* Quick selector for VRVP / FRVP */
-#volumeProfileMenu{display:none;position:absolute;z-index:26;right:calc(var(--refresh-ps,60px) + 42px);bottom:44px;min-width:158px;padding:8px;border:1px solid rgba(125,155,190,.42);border-radius:9px;background:rgba(11,21,37,.96);box-shadow:0 10px 28px rgba(0,0,0,.42);color:#dce8f7}
+#volumeProfileMenu{display:none;position:fixed;z-index:2147483000;left:8px;top:8px;right:auto;bottom:auto;min-width:158px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:8px;border:1px solid rgba(125,155,190,.55);border-radius:9px;background:rgba(11,21,37,.99);box-shadow:0 12px 34px rgba(0,0,0,.62);color:#dce8f7;isolation:isolate;pointer-events:auto}
 #volumeProfileMenu.open{display:flex;flex-direction:column;gap:5px}
 #volumeProfileMenu .vp-quick-title{padding:2px 5px 5px;font-size:9px;font-weight:800;letter-spacing:.7px;color:#91a4bb}
 #volumeProfileMenu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:30px;padding:5px 7px;border:1px solid transparent;border-radius:6px;background:#18283d;color:#dce8f7;font-size:11px;text-align:left}
@@ -2645,6 +2645,19 @@ function drawVolumeProfile() {
   window.addEventListener('resize',drawVolumeProfile);
   const vpToggle = $('volumeProfileToggle');
   const vpMenu = $('volumeProfileMenu');
+  // Đưa menu ra khỏi stacking context của chart để luôn nổi trên mọi panel/overlay.
+  if (vpMenu && vpMenu.parentElement !== document.body) document.body.appendChild(vpMenu);
+  const positionVpMenu = () => {
+    if (!vpToggle || !vpMenu) return;
+    const rect = vpToggle.getBoundingClientRect();
+    const width = Math.min(190, window.innerWidth - 16);
+    const estimatedHeight = Math.min(170, window.innerHeight - 16);
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width));
+    let top = rect.top - estimatedHeight - 8;
+    if (top < 8) top = Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + 8);
+    vpMenu.style.left = Math.round(left) + 'px';
+    vpMenu.style.top = Math.max(8, Math.round(top)) + 'px';
+  };
   const syncToggle = () => {
     if (vpToggle) {
       vpToggle.classList.toggle('active', volumeProfileEnabled);
@@ -2661,7 +2674,9 @@ function drawVolumeProfile() {
     syncToggle();
     vpToggle.addEventListener('click', event => {
       event.stopPropagation();
-      vpMenu.classList.toggle('open');
+      const willOpen = !vpMenu.classList.contains('open');
+      if (willOpen) positionVpMenu();
+      vpMenu.classList.toggle('open', willOpen);
       syncToggle();
     });
     vpMenu.querySelectorAll('[data-vp-mode]').forEach(button => button.addEventListener('click', () => {
@@ -2687,6 +2702,8 @@ function drawVolumeProfile() {
     document.addEventListener('pointerdown', event => {
       if (!vpMenu.contains(event.target) && !vpToggle.contains(event.target)) closeVpMenu();
     });
+    window.addEventListener('resize', () => { if (vpMenu.classList.contains('open')) positionVpMenu(); });
+    window.addEventListener('scroll', () => { if (vpMenu.classList.contains('open')) positionVpMenu(); }, true);
   }
   const sessionSetting = $('showSessionSeparators');
   if (sessionSetting) {
@@ -2915,9 +2932,9 @@ rsiChart.subscribeCrosshairMove(param => {
 /* Độ rộng thang giá: Siêu gọn / Gọn / Rộng */
 const PRICE_SCALE_STORAGE = 'chartPriceScaleMode';
 const PRICE_SCALE_MODES = {
-  tiny:    { label: 'Siêu gọn', fontSize: 10 },
-  compact: { label: 'Gọn', fontSize: 10 },
-  wide:    { label: 'Rộng', fontSize: 12 },
+  tiny:    { label: 'Siêu gọn', fontSize: 9, minWidth: 34 },
+  compact: { label: 'Gọn', fontSize: 11, minWidth: 48 },
+  wide:    { label: 'Rộng', fontSize: 12, minWidth: 64 },
 };
 let priceScaleMode = 'compact';
 try { const saved = localStorage.getItem(PRICE_SCALE_STORAGE); if (Object.hasOwn(PRICE_SCALE_MODES, saved)) priceScaleMode = saved; } catch (_) {}
@@ -2940,8 +2957,10 @@ function syncPriceScaleWidth() {
 function applyPriceScaleMode() {
   const mode = PRICE_SCALE_MODES[priceScaleMode];
   priceChart.applyOptions({ layout: { fontSize: mode.fontSize }, localization: { priceFormatter: formatAxisPrice } });
+  // Mỗi mức có cỡ chữ và bề rộng tối thiểu riêng, không chỉ đổi nhãn.
+  priceChart.priceScale('right').applyOptions({ minimumWidth: mode.minWidth });
   rsiChart.applyOptions({ layout: { fontSize: mode.fontSize } });
-  // bỏ bề rộng tối thiểu cũ, nếu không thang RSI không thu nhỏ lại được
+  // RSI lấy lại đúng bề rộng trục giá sau khi chart cập nhật layout.
   rsiChart.priceScale('right').applyOptions({ minimumWidth: 0 });
   syncedPriceScaleWidth = 0;
   const button = $('psWidthButton');
