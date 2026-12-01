@@ -1,0 +1,48 @@
+/**
+ * Exponential Moving Average — display-only overlay.
+ * Input bars: [{ time, close, ... }]
+ */
+export default {
+  id: "ema",
+  name: "EMA",
+  description: "Đường trung bình động hàm mũ",
+  type: "overlay",
+  defaults: { period: 20, color: "#55a7ff", lineWidth: 2 },
+  create({ chart, settings }) {
+    let current = { ...settings };
+    const series = chart.addLineSeries({
+      color: current.color,
+      lineWidth: current.lineWidth,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      title: "EMA " + current.period
+    });
+
+    function calculate(bars) {
+      const period = Math.max(1, Math.floor(Number(current.period) || 20));
+      const alpha = 2 / (period + 1);
+      const output = [];
+      let ema = null;
+      for (const bar of bars) {
+        const close = Number(bar?.close);
+        if (!Number.isFinite(close)) continue;
+        ema = ema === null ? close : close * alpha + ema * (1 - alpha);
+        output.push({ time: bar.time, value: ema });
+      }
+      return output;
+    }
+
+    return {
+      setData(bars) { series.setData(calculate(bars)); },
+      setOptions(next) {
+        current = { ...next };
+        series.applyOptions({
+          color: current.color,
+          lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 2)),
+          title: "EMA " + current.period
+        });
+      },
+      destroy() { chart.removeSeries(series); }
+    };
+  }
+};
