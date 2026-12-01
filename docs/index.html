@@ -2280,6 +2280,37 @@ function volumeProfileRangeBars(mode) {
   return to >= from ? volumeProfileBars.slice(from, to + 1) : [];
 }
 
+const VALUE_AREA_RATIO = 0.70;
+
+// Vùng giá trị: bắt đầu ở POC, mỗi lần lấy thêm thanh liền kề lớn hơn đến khi đủ 70% volume
+function volumeProfileValueArea(bins, poc, ratio = VALUE_AREA_RATIO) {
+  const target = bins.reduce((sum, v) => sum + v, 0) * ratio;
+  let low = poc, high = poc, covered = bins[poc];
+  while (covered < target && (low > 0 || high < bins.length - 1)) {
+    const above = high < bins.length - 1 ? bins[high + 1] : -1;
+    const below = low > 0 ? bins[low - 1] : -1;
+    if (above >= below) covered += bins[++high];
+    else covered += bins[--low];
+  }
+  return { low, high };
+}
+
+// Nhãn giá của POC / VAH / VAL, nền tối để đọc được khi đè lên nến
+function drawVolumeProfileLabel(text, x, y, baseline, color) {
+  const ctx = volumeProfileCtx;
+  ctx.font = '600 10px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  const cy = baseline === 'above' ? y - 7 : baseline === 'below' ? y + 7 : y;
+  const width = ctx.measureText(text).width;
+  ctx.fillStyle = 'rgba(8,15,27,.78)';
+  ctx.fillRect(x - width - 3, cy - 6, width + 6, 12);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, cy);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+}
+
 function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount, priceBounds = null) {
   if (!bars.length) return;
   let minPrice = priceBounds ? Math.min(priceBounds.top, priceBounds.bottom) : Infinity;
@@ -2304,8 +2335,7 @@ function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount, pric
   const maxVol = Math.max(...bins);
   if (!(maxVol > 0)) return;
   const poc = bins.indexOf(maxVol);
-  const usableHeight = Math.max(1, bottom - top);
-  const scale = usableHeight / (maxPrice - minPrice);
+  const area = volumeProfileValueArea(bins, poc);
   for (let i = 0; i < binCount; i++) {
     const priceLo = minPrice + i * step, priceHi = priceLo + step;
     const y1 = candleSeries.priceToCoordinate(priceHi);
@@ -2313,7 +2343,9 @@ function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount, pric
     if (y1 == null || y2 == null) continue;
     const width = maxWidth * bins[i] / maxVol;
     const h = Math.max(1, Math.abs(y2 - y1) - 1);
-    volumeProfileCtx.fillStyle = i === poc ? 'rgba(34,197,139,.88)' : 'rgba(34,197,139,.34)';
+    // trong vùng giá trị đậm hơn ngoài vùng
+    volumeProfileCtx.fillStyle = i === poc ? 'rgba(34,197,139,.88)'
+      : i >= area.low && i <= area.high ? 'rgba(34,197,139,.46)' : 'rgba(34,197,139,.18)';
     volumeProfileCtx.fillRect(right - width, Math.min(y1, y2), width, h);
   }
   const pocPrice = minPrice + (poc + .5) * step;
@@ -2324,6 +2356,26 @@ function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount, pric
     volumeProfileCtx.setLineDash([3, 3]);
     volumeProfileCtx.beginPath(); volumeProfileCtx.moveTo(right - maxWidth, pocY); volumeProfileCtx.lineTo(right, pocY); volumeProfileCtx.stroke();
     volumeProfileCtx.setLineDash([]);
+  }
+
+  // VAH = mép trên của thanh cao nhất trong vùng, VAL = mép dưới của thanh thấp nhất
+  const levels = [
+    { name: 'VAH', price: minPrice + (area.high + 1) * step, color: '#fbbf24', place: 'above' },
+    { name: 'POC', price: pocPrice, color: '#6ee7b7', place: 'middle' },
+    { name: 'VAL', price: minPrice + area.low * step, color: '#fbbf24', place: 'below' },
+  ];
+  const plotBottom = bottom;
+  for (const level of levels) {
+    const y = candleSeries.priceToCoordinate(level.price);
+    if (y == null || y < 0 || y > plotBottom) continue;
+    if (level.name !== 'POC') {
+      volumeProfileCtx.strokeStyle = 'rgba(251,191,36,.9)';
+      volumeProfileCtx.lineWidth = 1;
+      volumeProfileCtx.setLineDash([6, 3]);
+      volumeProfileCtx.beginPath(); volumeProfileCtx.moveTo(right - maxWidth, y); volumeProfileCtx.lineTo(right, y); volumeProfileCtx.stroke();
+      volumeProfileCtx.setLineDash([]);
+    }
+    drawVolumeProfileLabel(level.name + ' ' + level.price.toFixed(mt5Digits), right - maxWidth - 4, y, level.place, level.color);
   }
 }
 
@@ -2547,7 +2599,7 @@ function buildIndicatorPanel(manager) {
     panel.id = 'indicatorManagerPanel';
     panel.setAttribute('aria-label', 'Quản lý chỉ báo');
   }
-  panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div id="indicatorPanelRows"></div><div class="indicator-panel-head vp-section-head"><span>Volume Profile</span></div><label class="vp-option"><input id="vpModeVrvp" name="vpMode" type="radio" value="vrvp" checked> Visible Range (VRVP)</label><label class="vp-option"><input id="vpModeFrvp" name="vpMode" type="radio" value="frvp"> Fixed Range (FRVP)</label><div class="vp-actions"><button type="button" id="vpClearRange">Xóa vùng FRVP</button></div><div class="vp-note">Chỉ bật một chế độ. Chọn FRVP rồi kéo trên biểu đồ để tạo vùng; kéo bên trong vùng để di chuyển, kéo hai cạnh để chỉnh phạm vi. Vùng có nền xanh mờ.</div><div class="indicator-panel-note">Các chỉ báo chỉ hiển thị trên biểu đồ. Cấu hình được lưu trên thiết bị này.</div>';
+  panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div id="indicatorPanelRows"></div><div class="indicator-panel-head vp-section-head"><span>Volume Profile</span></div><label class="vp-option"><input id="vpModeVrvp" name="vpMode" type="radio" value="vrvp" checked> Visible Range (VRVP)</label><label class="vp-option"><input id="vpModeFrvp" name="vpMode" type="radio" value="frvp"> Fixed Range (FRVP)</label><div class="vp-actions"><button type="button" id="vpClearRange">Xóa vùng FRVP</button></div><div class="vp-note">Chỉ bật một chế độ. Chọn FRVP rồi kéo trên biểu đồ để tạo vùng; kéo bên trong vùng để di chuyển, kéo hai cạnh để chỉnh phạm vi. Vùng có nền xanh mờ. VAH/VAL là mép trên và dưới của vùng chứa 70% volume; FRVP chỉ tính phần giá nằm trong khung.</div><div class="indicator-panel-note">Các chỉ báo chỉ hiển thị trên biểu đồ. Cấu hình được lưu trên thiết bị này.</div>';
   if (!panel.isConnected) document.body.appendChild(panel);
   const rows = panel.querySelector('#indicatorPanelRows');
   const render = () => {
