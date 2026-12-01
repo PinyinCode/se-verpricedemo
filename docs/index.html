@@ -2240,6 +2240,9 @@ let volumeProfileVisible = true;
 let volumeProfileFixedVisible = false;
 let volumeProfileFixedRange = null;
 let volumeProfilePicking = false;
+let volumeProfilePickedAt = 0;
+// Đang chọn điểm FRVP (hoặc vừa chọn xong) thì lần chạm đó không mở chi tiết tín hiệu / lệnh
+const isVolumeProfileTap = () => volumeProfilePicking || Date.now() - volumeProfilePickedAt < 500;
 const volumeProfileCanvas = document.createElement('canvas');
 volumeProfileCanvas.id = 'volumeProfileCanvas';
 $('priceChart').appendChild(volumeProfileCanvas);
@@ -2325,9 +2328,21 @@ function drawVolumeProfile() {
   if (volumeProfileVisible) drawOneVolumeProfile(volumeProfileRangeBars('visible'), w - 58, 8, h - 24, Math.min(150, w * .25), 32);
   if (volumeProfileFixedVisible && volumeProfileFixedRange && !volumeProfileFixedRange.pending) drawOneVolumeProfile(volumeProfileRangeBars('fixed'), w - 58 - (volumeProfileVisible ? Math.min(150, w * .25) + 8 : 0), 8, h - 24, Math.min(150, w * .25), 32);
   if (volumeProfilePicking) {
+    const first = volumeProfileFixedRange?.from;
     volumeProfileCtx.fillStyle = 'rgba(251,191,36,.95)';
-    volumeProfileCtx.font = '11px system-ui';
-    volumeProfileCtx.fillText('FRVP: chọn 2 điểm trên biểu đồ', 12, h - 12);
+    volumeProfileCtx.strokeStyle = 'rgba(251,191,36,.95)';
+    volumeProfileCtx.font = '12px system-ui';
+    volumeProfileCtx.textAlign = 'center';
+    volumeProfileCtx.fillText(first == null ? 'FRVP: chạm điểm 1 trên biểu đồ' : 'FRVP: chạm điểm 2', w / 2, h - 52);
+    volumeProfileCtx.textAlign = 'left';
+    // Vạch đánh dấu điểm 1 để biết lần chạm đầu đã được nhận
+    const x = first == null ? null : priceChart.timeScale().timeToCoordinate(first);
+    if (x != null) {
+      volumeProfileCtx.lineWidth = 1.5;
+      volumeProfileCtx.setLineDash([5, 4]);
+      volumeProfileCtx.beginPath(); volumeProfileCtx.moveTo(x, 0); volumeProfileCtx.lineTo(x, h - 26); volumeProfileCtx.stroke();
+      volumeProfileCtx.setLineDash([]);
+    }
   }
 }
 
@@ -2345,7 +2360,11 @@ function drawVolumeProfile() {
     const bar = volumeProfileBars[index];
     if (!bar) return;
 
-    if (!volumeProfileFixedRange || volumeProfileFixedRange.pending) {
+    volumeProfilePickedAt = Date.now();
+
+    // Điểm 1 chưa có "from"; có rồi thì lần chạm này là điểm 2.
+    // (Không dùng cờ pending để phân biệt vì cờ này vẫn bật sau điểm 1.)
+    if (volumeProfileFixedRange?.from == null) {
       volumeProfileFixedRange = { from: bar.time, to: bar.time, pending: true };
     } else {
       volumeProfileFixedRange = { from: volumeProfileFixedRange.from, to: bar.time };
@@ -2360,7 +2379,9 @@ function drawVolumeProfile() {
   // Pointer events cover touch, pen and mouse. A small movement threshold
   // distinguishes a tap from chart panning/dragging on mobile.
   chartHost.addEventListener('pointerdown', e => {
-    if (!volumeProfilePicking || !e.isPrimary || e.target.closest('button')) return;
+    pickPointerStart = null;
+    // Chỉ nhận chạm trên chính biểu đồ (bỏ qua phiếu lệnh, bảng D1, popup...)
+    if (!volumeProfilePicking || !e.isPrimary || !e.target.closest('.tv-lightweight-charts')) return;
     pickPointerStart = { id: e.pointerId, x: e.clientX, y: e.clientY };
   }, { capture: true, passive: true });
 
@@ -4158,7 +4179,7 @@ chartTouchHost.addEventListener('pointerdown', event => {
 chartTouchHost.addEventListener('pointerup', event => {
   const start = chartSignalPointerStart;
   chartSignalPointerStart = null;
-  if (!start || start.id !== event.pointerId || !chartSignalMarkers.length) return;
+  if (!start || start.id !== event.pointerId || !chartSignalMarkers.length || isVolumeProfileTap()) return;
   // Bỏ qua thao tác kéo/di chuyển biểu đồ.
   if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
   const rect = chartTouchHost.getBoundingClientRect();
@@ -5369,7 +5390,7 @@ function initTradeDetail(host) {
   host.addEventListener('pointerup', e => {
     const start = down;
     down = null;
-    if (!start || !tradeHistoryOpt.show) return;
+    if (!start || !tradeHistoryOpt.show || isVolumeProfileTap()) return;
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8 || Date.now() - start.at > 700) return;
     if (e.target.closest('button, .order-ticket, #tradeDetail, .real-entry-marker, .rt-signal-toast')) return;
     const rect = host.getBoundingClientRect();
