@@ -8,15 +8,25 @@ export default {
   description: "Đường trung bình động hàm mũ",
   type: "overlay",
   defaults: { period: 20, color: "#55a7ff", lineWidth: 2 },
-  create({ chart, settings }) {
+  create({ chart, settings, series: pooledSeries = null }) {
     let current = { ...settings };
-    const series = chart.addLineSeries({
+    const series = pooledSeries || chart.addLineSeries({
       color: current.color,
       lineWidth: current.lineWidth,
       priceLineVisible: false,
       lastValueVisible: true,
       title: "EMA " + current.period
     });
+    if (pooledSeries) {
+      series.applyOptions({
+        visible: true,
+        color: current.color,
+        lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 2)),
+        priceLineVisible: false,
+        lastValueVisible: true,
+        title: "EMA " + current.period
+      });
+    }
 
     function calculate(bars) {
       const period = Math.max(1, Math.floor(Number(current.period) || 20));
@@ -42,7 +52,14 @@ export default {
           title: "EMA " + current.period
         });
       },
-      destroy() { chart.removeSeries(series); }
+      destroy() {
+        if (pooledSeries) {
+          series.setData([]);
+          series.applyOptions({ visible: false });
+        } else {
+          chart.removeSeries(series);
+        }
+      }
     };
   }
 };
