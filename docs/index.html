@@ -1107,6 +1107,22 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 .chart-stage #refresh svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .chart-stage #refresh.spinning svg{animation:refresh-spin .8s linear infinite}
 @keyframes refresh-spin{to{transform:rotate(360deg)}}
+
+/* Indicator manager UI */
+#indicatorManagerButton{border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap}
+#indicatorManagerButton.active{border-color:#22c58b;color:#22c58b}
+#indicatorManagerPanel{position:fixed;z-index:10050;top:72px;right:14px;width:min(340px,calc(100vw - 24px));max-height:min(70vh,620px);overflow:auto;background:#111c2e;border:1px solid #34445c;border-radius:12px;box-shadow:0 16px 48px #0009;color:#dce8f7;padding:13px;display:none}
+#indicatorManagerPanel.open{display:block}
+.indicator-panel-head{display:flex;align-items:center;justify-content:space-between;font-weight:800;margin-bottom:10px}
+.indicator-panel-head button,.indicator-row button{background:#1c2d43;border:1px solid #40536d;color:#dce8f7;border-radius:6px;padding:5px 8px}
+.indicator-row{border-top:1px solid #26374d;padding:10px 0;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.indicator-row small{display:block;color:#91a4bb;margin-top:3px}
+.indicator-row-controls{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.indicator-row-controls label{font-size:10px;color:#9fb1c7;display:flex;flex-direction:column;gap:4px}
+.indicator-row-controls input{width:100%;min-width:0;background:#0b1524;color:#e5edf7;border:1px solid #40536d;border-radius:5px;padding:5px}
+.indicator-panel-note{font-size:11px;color:#91a4bb;line-height:1.45;margin-top:8px}
+@media(max-width:640px){#indicatorManagerPanel{top:58px;right:8px}.indicator-row-controls{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -1229,6 +1245,7 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
             <div class="panel-head chart-head">
               <div class="chart-pickers">
                 <strong id="chartTitle">EURUSD · M15</strong>
+                <button id="indicatorManagerButton" type="button" aria-expanded="false">INDICATORS</button>
                 <select id="symbol">
                   <option>EURUSD</option>
                   <option>GBPUSD</option>
@@ -2205,6 +2222,116 @@ const volumeSeries = priceChart.addHistogramSeries({
   base: 0,
 });
 priceChart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false, autoScale: true });
+ 
+// Indicator plugins: display-only overlays; no signals or trade actions.
+let indicatorManager = null;
+let indicatorManagerReady = false;
+const INDICATOR_PREF_KEY = 'chartIndicatorPreferencesV1';
+let indicatorPreferences = {};
+try { indicatorPreferences = JSON.parse(localStorage.getItem(INDICATOR_PREF_KEY) || '{}') || {}; } catch (_) {}
+
+function persistIndicatorPreferences() {
+  try { localStorage.setItem(INDICATOR_PREF_KEY, JSON.stringify(indicatorPreferences)); } catch (_) {}
+}
+function buildIndicatorPanel(manager) {
+  const button = $('indicatorManagerButton');
+  if (!button) return;
+  const panel = document.createElement('section');
+  panel.id = 'indicatorManagerPanel';
+  panel.setAttribute('aria-label', 'Quản lý chỉ báo');
+  panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div id="indicatorPanelRows"></div><div class="indicator-panel-note">Các chỉ báo chỉ hiển thị trên biểu đồ. Cấu hình được lưu trên thiết bị này.</div>';
+  document.body.appendChild(panel);
+  const rows = panel.querySelector('#indicatorPanelRows');
+  const render = () => {
+    rows.replaceChildren();
+    manager.list().forEach(def => {
+      const active = manager.getActive().some(item => item.id === def.id);
+      const prefs = indicatorPreferences[def.id] || { ...def.defaults };
+      const row = document.createElement('div');
+      row.className = 'indicator-row';
+      const info = document.createElement('div');
+      const name = document.createElement('strong'); name.textContent = def.name;
+      const desc = document.createElement('small'); desc.textContent = def.description || 'Chỉ báo hiển thị';
+      info.append(name, desc);
+      const toggle = document.createElement('button');
+      toggle.type = 'button'; toggle.textContent = active ? 'Tắt' : 'Bật';
+      toggle.setAttribute('aria-pressed', String(active));
+      toggle.addEventListener('click', () => {
+        if (active) manager.remove(def.id);
+        else manager.add(def.id, prefs);
+        render();
+      });
+      row.append(info, toggle);
+      if (active) {
+        const controls = document.createElement('div');
+        controls.className = 'indicator-row-controls';
+        const fields = [
+          { key: 'period', label: 'Chu kỳ', type: 'number', min: 1, max: 500, step: 1 },
+          { key: 'color', label: 'Màu', type: 'color' },
+          { key: 'lineWidth', label: 'Độ dày', type: 'number', min: 1, max: 4, step: 1 }
+        ];
+        fields.forEach(field => {
+          const label = document.createElement('label'); label.textContent = field.label;
+          const input = document.createElement('input');
+          input.type = field.type; input.value = prefs[field.key] ?? def.defaults[field.key];
+          if (field.min != null) input.min = field.min;
+          if (field.max != null) input.max = field.max;
+          if (field.step != null) input.step = field.step;
+          input.addEventListener('change', () => {
+            const next = field.type === 'number' ? Math.max(field.min, Math.min(field.max, Number(input.value) || field.min)) : input.value;
+            prefs[field.key] = next;
+            indicatorPreferences[def.id] = { ...prefs };
+            persistIndicatorPreferences();
+            manager.setOptions(def.id, { [field.key]: next });
+          });
+          label.appendChild(input); controls.appendChild(label);
+        });
+        row.appendChild(controls);
+      }
+      rows.appendChild(row);
+    });
+  };
+  button.addEventListener('click', () => {
+    const open = !panel.classList.contains('open');
+    panel.classList.toggle('open', open);
+    button.classList.toggle('active', open);
+    button.setAttribute('aria-expanded', String(open));
+    if (open) render();
+  });
+  panel.querySelector('#indicatorPanelClose').addEventListener('click', () => {
+    panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded', 'false');
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!panel.contains(event.target) && !button.contains(event.target)) {
+      panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded', 'false');
+    }
+  });
+  render();
+}
+
+(async function initializeIndicatorPlugins() {
+  try {
+    const [{ IndicatorManager }, smaModule, emaModule] = await Promise.all([
+      import('./indicators/indicator-manager.js'),
+      import('./indicators/indicators/sma.js'),
+      import('./indicators/indicators/ema.js')
+    ]);
+    indicatorManager = new IndicatorManager({ chart: priceChart });
+    indicatorManager.register(smaModule.default);
+    indicatorManager.register(emaModule.default);
+    buildIndicatorPanel(indicatorManager);
+    indicatorManagerReady = true;
+    for (const def of indicatorManager.list()) {
+      const saved = indicatorPreferences[def.id];
+      if (saved && saved.enabled) indicatorManager.add(def.id, saved);
+    }
+  } catch (error) {
+    console.warn('Indicator plugins unavailable:', error);
+    const button = $('indicatorManagerButton');
+    if (button) { button.disabled = true; button.title = 'Không tải được module chỉ báo'; }
+  }
+})();
+
 
 const rsiChart = LightweightCharts.createChart($('rsiChart'), {
   layout: { background: { color: '#111c2e' }, textColor: '#a9b8ca', attributionLogo: false },
@@ -4078,6 +4205,7 @@ function applyLiveTick() {
     ? { time, open: liveBar.open, high: Math.max(liveBar.high, p), low: Math.min(liveBar.low, p), close: p }
     : { time, open: p, high: p, low: p, close: p };
   candleSeries.update(liveBar);
+  if (indicatorManagerReady) indicatorManager?.setData(candleSeries.data());
   latestMarketPrice = p;
   if (t.ask > 0) serverAskPrice = t.ask;
   if ($('orderMode').value === 'MARKET' && activeFormDragKey !== 'entry') $('entryPrice').value = p.toFixed(mt5Digits);
@@ -4215,6 +4343,7 @@ async function load(forceNetwork = false) {
     const signature = JSON.stringify(bars);
     if (signature !== lastBarsSignature) {
       candleSeries.setData(bars);
+      if (indicatorManagerReady) indicatorManager?.setData(bars);
       // Đồng bộ cách tính volume với MT5: Tick Volume / SMA 11 nến (tính cả nến hiện tại).
       // Ngưỡng 1.2 lấy từ VolumeAutoRatio trong RSI_Divergence_Realtime.mq5.
       volumeSeries.setData(bars.filter(b => Number.isFinite(b.volume) && b.volume >= 0).map((b, i) => {
