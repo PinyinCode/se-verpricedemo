@@ -2254,6 +2254,9 @@ function updateD1PanelFromTick(tick) {
   drawD1Panel();
 }
 
+let chartValueLabelsVisible = false;
+try { chartValueLabelsVisible = localStorage.getItem('chartValueLabelsVisibleV1') === 'true'; } catch (_) {}
+
 // SMA/EMA được tạo trước nến để luôn nằm dưới lớp candlestick (Lightweight Charts 4.2.2).
 // Giữ series tồn tại khi tắt chỉ báo để thứ tự lớp không bị thay đổi khi bật lại.
 const indicatorSeriesPool = {
@@ -2290,8 +2293,7 @@ let volumeProfileEnabled = false;
 let volumeProfileMode = 'vrvp';
 let sessionSeparatorsEnabled = false;
 try { sessionSeparatorsEnabled = localStorage.getItem('chartSessionSeparatorsV1') === 'true'; } catch (_) {}
-let chartValueLabelsVisible = false;
-try { chartValueLabelsVisible = localStorage.getItem('chartValueLabelsVisibleV1') === 'true'; } catch (_) {}
+
 let volumeProfileFixedRange = null;
 let volumeProfileRangeLocked = true;
 let volumeProfilePicking = false;
