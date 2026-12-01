@@ -2485,6 +2485,12 @@ function buildSessionSeparatorCache(width, height) {
       cursor += 86400000;
     }
   }
+  // Sắp xếp tất cả phiên theo thời gian để xác định ô hiển thị riêng
+  // của từng nhãn: từ đường giao phiên này đến đường giao phiên kế tiếp.
+  lines.sort((a,b)=>a.x-b.x);
+  for (let i=0;i<lines.length;i++) {
+    lines[i].cellRight = i+1<lines.length ? lines[i+1].x : width-62;
+  }
   sessionSeparatorCacheKey = key;
   sessionSeparatorCache = lines;
   return lines;
@@ -2508,19 +2514,21 @@ function drawSessionSeparators(ctx, width, height) {
     }
     ctx.setLineDash([]);
     const label=item.label, labelWidth=ctx.measureText(item.label).width+6;
-    const maxLabelWidth=Math.max(0,plotRight-4);
-    const drawLabelWidth=Math.min(labelWidth,maxLabelWidth);
-    const leftEdge=2, rightEdge=Math.max(leftEdge,plotRight-drawLabelWidth);
-    // Mỗi nhãn chỉ dùng đúng bề rộng của chính nó; chỉ dịch khi hộp
-    // nhãn chạm biên trái/phải, không nội suy chạy xuyên qua chart.
-    const requestedX=x+4;
-    const labelX=Math.max(leftEdge,Math.min(rightEdge,requestedX));
+    const cellLeft=Math.max(0,x);
+    const cellRight=Math.max(cellLeft,Math.min(plotRight,item.cellRight ?? plotRight));
+    const cellWidth=Math.max(0,cellRight-cellLeft);
+    const drawLabelWidth=Math.min(labelWidth,cellWidth);
+    // Nhãn bám vào đường phiên của nó. Khi mép chart ép nhãn ngược
+    // về đường này, phần chữ bị clip dần tại đường giao phiên; không
+    // thể tràn sang ô của phiên kế tiếp.
+    const labelX=Math.min(x+4,plotRight-labelWidth);
     const labelY=Math.max(2,timeScaleTop-17);
     ctx.save();
-    ctx.beginPath();ctx.rect(0,0,plotRight,height);ctx.clip();
-    ctx.fillStyle='rgba(8,15,27,.92)';ctx.fillRect(labelX,labelY,drawLabelWidth,14);
+    ctx.beginPath();ctx.rect(cellLeft,0,cellWidth,height);ctx.clip();
+    ctx.fillStyle='rgba(8,15,27,.92)';
+    ctx.fillRect(Math.max(cellLeft,labelX),labelY,Math.max(0,Math.min(labelWidth,cellRight-labelX)),14);
     ctx.fillStyle='rgba(190,205,224,.95)';
-    ctx.beginPath();ctx.rect(labelX+3,labelY,Math.max(0,drawLabelWidth-6),14);ctx.clip();
+    ctx.beginPath();ctx.rect(Math.max(cellLeft,labelX+3),labelY,Math.max(0,Math.min(labelWidth-6,cellRight-labelX-6)),14);ctx.clip();
     ctx.fillText(label,labelX+3,labelY+10);
     ctx.restore();
     ctx.setLineDash([3,5]);
