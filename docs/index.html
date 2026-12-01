@@ -2412,14 +2412,38 @@ try { indicatorPreferences = JSON.parse(localStorage.getItem(INDICATOR_PREF_KEY)
 function persistIndicatorPreferences() {
   try { localStorage.setItem(INDICATOR_PREF_KEY, JSON.stringify(indicatorPreferences)); } catch (_) {}
 }
+
+// Gắn sự kiện ƒx ngay khi script chạy, không chờ các module chỉ báo import xong.
+const indicatorButton = $('indicatorManagerButton');
+if (indicatorButton) {
+  indicatorButton.addEventListener('click', () => {
+    let panel = $('indicatorManagerPanel');
+    if (!panel) {
+      panel = document.createElement('section');
+      panel.id = 'indicatorManagerPanel';
+      panel.setAttribute('aria-label', 'Quản lý chỉ báo');
+      panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span></div><div class="indicator-panel-note">Đang tải danh sách chỉ báo…</div>';
+      document.body.appendChild(panel);
+      panel.classList.add('open');
+    } else {
+      panel.classList.toggle('open');
+    }
+    const open = panel.classList.contains('open');
+    indicatorButton.classList.toggle('active', open);
+    indicatorButton.setAttribute('aria-expanded', String(open));
+  });
+}
 function buildIndicatorPanel(manager) {
   const button = $('indicatorManagerButton');
   if (!button) return;
-  const panel = document.createElement('section');
-  panel.id = 'indicatorManagerPanel';
-  panel.setAttribute('aria-label', 'Quản lý chỉ báo');
+  let panel = $('indicatorManagerPanel');
+  if (!panel) {
+    panel = document.createElement('section');
+    panel.id = 'indicatorManagerPanel';
+    panel.setAttribute('aria-label', 'Quản lý chỉ báo');
+  }
   panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div id="indicatorPanelRows"></div><div class="indicator-panel-head vp-section-head"><span>Volume Profile</span></div><label class="vp-option"><input id="vpVisibleToggle" type="checkbox" checked> Visible Range (VRVP)</label><label class="vp-option"><input id="vpFixedToggle" type="checkbox"> Fixed Range (FRVP)</label><div class="vp-actions"><button type="button" id="vpPickRange">Chọn vùng FRVP</button><button type="button" id="vpClearRange">Xóa vùng</button></div><div class="vp-note">VRVP tự cập nhật theo vùng nến đang hiển thị. FRVP tính trong khoảng được chọn bằng hai lần chạm/click trên biểu đồ. POC được nhấn bằng xanh đậm.</div><div class="indicator-panel-note">Các chỉ báo chỉ hiển thị trên biểu đồ. Cấu hình được lưu trên thiết bị này.</div>';
-  document.body.appendChild(panel);
+  if (!panel.isConnected) document.body.appendChild(panel);
   const rows = panel.querySelector('#indicatorPanelRows');
   const render = () => {
     rows.replaceChildren();
@@ -2476,13 +2500,8 @@ function buildIndicatorPanel(manager) {
       rows.appendChild(row);
     });
   };
-  button.addEventListener('click', () => {
-    const open = !panel.classList.contains('open');
-    panel.classList.toggle('open', open);
-    button.classList.toggle('active', open);
-    button.setAttribute('aria-expanded', String(open));
-    if (open) render();
-  });
+  render();
+  if (panel.classList.contains('open')) button.setAttribute('aria-expanded', 'true');
   panel.querySelector('#indicatorPanelClose').addEventListener('click', () => {
     panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded', 'false');
   });
@@ -2495,7 +2514,6 @@ function buildIndicatorPanel(manager) {
       panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded', 'false');
     }
   });
-  render();
 }
 
 (async function initializeIndicatorPlugins() {
@@ -2517,7 +2535,16 @@ function buildIndicatorPanel(manager) {
   } catch (error) {
     console.warn('Indicator plugins unavailable:', error);
     const button = $('indicatorManagerButton');
-    if (button) { button.disabled = true; button.title = 'Không tải được module chỉ báo'; }
+    const panel = $('indicatorManagerPanel');
+    if (panel) {
+      panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div class="indicator-panel-note">Không tải được module chỉ báo. Hãy tải lại trang và kiểm tra kết nối các file trong thư mục indicators.</div>';
+      panel.querySelector('#indicatorPanelClose')?.addEventListener('click', () => {
+        panel.classList.remove('open');
+        button?.classList.remove('active');
+        button?.setAttribute('aria-expanded', 'false');
+      });
+    }
+    if (button) button.title = 'Chỉ báo kỹ thuật';
   }
 })();
 
