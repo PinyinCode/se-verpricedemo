@@ -1138,6 +1138,22 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 .indicator-panel-note{font-size:11px;color:#91a4bb;line-height:1.45;margin-top:8px}
 @media(max-width:640px){#indicatorManagerPanel{top:58px;right:8px}.indicator-row-controls{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
+/* Quick selector for VRVP / FRVP */
+#volumeProfileMenu{display:none;position:absolute;z-index:26;right:calc(var(--refresh-ps,60px) + 42px);bottom:44px;min-width:158px;padding:8px;border:1px solid rgba(125,155,190,.42);border-radius:9px;background:rgba(11,21,37,.96);box-shadow:0 10px 28px rgba(0,0,0,.42);color:#dce8f7}
+#volumeProfileMenu.open{display:flex;flex-direction:column;gap:5px}
+#volumeProfileMenu .vp-quick-title{padding:2px 5px 5px;font-size:9px;font-weight:800;letter-spacing:.7px;color:#91a4bb}
+#volumeProfileMenu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:30px;padding:5px 7px;border:1px solid transparent;border-radius:6px;background:#18283d;color:#dce8f7;font-size:11px;text-align:left}
+#volumeProfileMenu button.active{border-color:#22c58b;color:#6ee7b7;background:rgba(34,197,139,.10)}
+#volumeProfileMenu button small{font-size:9px;color:#91a4bb}
+#volumeProfileMenu .vp-quick-divider{height:1px;background:#34445c;margin:2px 0}
+/* Thu gọn chiều cao các điều khiển trên thanh chart còn khoảng 2/3 */
+body.trade-fullscreen .chart-overlay-top .chart-head .chart-pickers :is(select,button),
+body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions :is(button,a.control-link){height:24px!important;min-height:24px!important;padding-top:2px!important;padding-bottom:2px!important;font-size:11px!important;line-height:18px!important}
+body.trade-fullscreen .chart-overlay-top .chart-head .chart-pickers select{padding-left:6px!important;padding-right:6px!important;min-width:66px}
+body.trade-fullscreen .chart-overlay-top .chart-head .chart-pickers strong{font-size:11px!important}
+body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions .primary-chart-action{min-width:60px!important;padding-left:7px!important;padding-right:7px!important;letter-spacing:.2px!important}
+body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button{min-width:24px!important;padding-left:5px!important;padding-right:5px!important}
+
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -1255,9 +1271,16 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
           <button id="refresh" type="button" aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.4"/><path d="M20 4v7h-7"/></svg>
           </button>
-          <button id="volumeProfileToggle" type="button" aria-label="Tắt Volume Profile" aria-pressed="true" title="Bật/tắt Volume Profile">
+          <button id="volumeProfileToggle" type="button" aria-label="Chọn chế độ Volume Profile" aria-expanded="false" title="Chọn VRVP / FRVP">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h4v10zM10 19V4h4v15zM16 19v-7h4v7z"/></svg>
           </button>
+          <div id="volumeProfileMenu" role="group" aria-label="Chế độ Volume Profile">
+            <div class="vp-quick-title">VOLUME PROFILE</div>
+            <button type="button" data-vp-mode="vrvp">VRVP <small>Visible Range</small></button>
+            <button type="button" data-vp-mode="frvp">FRVP <small>Fixed Range</small></button>
+            <div class="vp-quick-divider"></div>
+            <button type="button" data-vp-visible="toggle">Ẩn Volume Profile</button>
+          </div>
 
           <div class="chart-overlay-top">
             <div class="panel-head chart-head">
@@ -1397,6 +1420,10 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
       <label class="settings-checkbox-row" for="showAskLine">
         <input id="showAskLine" type="checkbox">
         <span>Hiện đường Ask line trên biểu đồ giá</span>
+      </label>
+      <label class="settings-checkbox-row" for="showSessionSeparators">
+        <input id="showSessionSeparators" type="checkbox">
+        <span>Hiện đường phân cách phiên giao dịch (GMT+7)</span>
       </label>
       <label class="settings-checkbox-row" for="showTradeHistory">
         <input id="showTradeHistory" type="checkbox">
@@ -2261,6 +2288,8 @@ priceChart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom
 let volumeProfileBars = [];
 let volumeProfileEnabled = true;
 let volumeProfileMode = 'vrvp';
+let sessionSeparatorsEnabled = false;
+try { sessionSeparatorsEnabled = localStorage.getItem('chartSessionSeparatorsV1') === 'true'; } catch (_) {}
 let volumeProfileFixedRange = null;
 let volumeProfileRangeLocked = true;
 let volumeProfilePicking = false;
@@ -2390,6 +2419,40 @@ function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount, pric
   }
 }
 
+function drawSessionSeparators(ctx, width, height) {
+  if (!sessionSeparatorsEnabled || !volumeProfileBars.length) return;
+  const days = new Map();
+  for (const bar of volumeProfileBars) {
+    const seconds = Number(bar.time);
+    if (!Number.isFinite(seconds)) continue;
+    const local = new Date((seconds + 7 * 3600) * 1000);
+    const key = [local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()].join('-');
+    if (!days.has(key)) days.set(key, {y:local.getUTCFullYear(),m:local.getUTCMonth(),d:local.getUTCDate()});
+  }
+  const sessions = [{hour:7,label:'ASIA'},{hour:15,label:'LONDON'},{hour:20,label:'NEW YORK'}];
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3,5]);
+  ctx.font = '600 9px system-ui,sans-serif';
+  for (const day of days.values()) {
+    for (const session of sessions) {
+      const stamp = Date.UTC(day.y, day.m, day.d, session.hour - 7, 0, 0) / 1000;
+      const x = priceChart.timeScale().timeToCoordinate(stamp);
+      if (x == null || x < 0 || x > width) continue;
+      ctx.strokeStyle = 'rgba(165,184,207,.42)';
+      ctx.beginPath(); ctx.moveTo(Math.round(x)+.5, 0); ctx.lineTo(Math.round(x)+.5, height-1); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(8,15,27,.72)';
+      const tw = ctx.measureText(session.label).width;
+      ctx.fillRect(x+3, 5, tw+6, 13);
+      ctx.fillStyle = 'rgba(190,205,224,.82)';
+      ctx.fillText(session.label, x+6, 14);
+      ctx.setLineDash([3,5]);
+    }
+  }
+  ctx.restore();
+}
+
 function drawVolumeProfile() {
   if (!volumeProfileCtx) return;
   const host = $('priceChart'), w = host.clientWidth, h = host.clientHeight;
@@ -2403,6 +2466,7 @@ function drawVolumeProfile() {
   }
   volumeProfileCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   volumeProfileCtx.clearRect(0, 0, w, h);
+  drawSessionSeparators(volumeProfileCtx, w, h);
   if (!volumeProfileEnabled) return;
   const fixedReady = volumeProfileMode === 'frvp' && volumeProfileFixedRange && !volumeProfileFixedRange.draft;
   if (fixedReady) {
@@ -2579,15 +2643,54 @@ function drawVolumeProfile() {
   host.addEventListener('pointerup', scheduleVpRedraw, {capture:true,passive:true});
   window.addEventListener('resize',drawVolumeProfile);
   const vpToggle = $('volumeProfileToggle');
-  if (vpToggle) {
-    const syncToggle = () => {
-      vpToggle.classList.toggle('active', volumeProfileEnabled);
-      vpToggle.setAttribute('aria-pressed', String(volumeProfileEnabled));
-      vpToggle.setAttribute('aria-label', volumeProfileEnabled ? 'Tắt Volume Profile' : 'Bật Volume Profile');
-      vpToggle.title = volumeProfileEnabled ? 'Tắt Volume Profile' : 'Bật Volume Profile';
-    };
+  const vpMenu = $('volumeProfileMenu');
+  const syncToggle = () => {
+    if (!vpToggle) return;
+    vpToggle.classList.toggle('active', volumeProfileEnabled);
+    vpToggle.setAttribute('aria-pressed', String(volumeProfileEnabled));
+    vpToggle.setAttribute('aria-expanded', String(!!vpMenu?.classList.contains('open')));
+    vpToggle.title = 'Chọn VRVP / FRVP';
+  };
+  const closeVpMenu = () => { vpMenu?.classList.remove('open'); syncToggle(); };
+  if (vpToggle && vpMenu) {
     syncToggle();
-    vpToggle.addEventListener('click', () => { volumeProfileEnabled = !volumeProfileEnabled; syncToggle(); drawVolumeProfile(); });
+    vpToggle.addEventListener('click', event => {
+      event.stopPropagation();
+      vpMenu.classList.toggle('open');
+      syncToggle();
+    });
+    vpMenu.querySelectorAll('[data-vp-mode]').forEach(button => button.addEventListener('click', () => {
+      volumeProfileMode = button.dataset.vpMode;
+      volumeProfileEnabled = true;
+      volumeProfilePicking = volumeProfileMode === 'frvp' && !volumeProfileFixedRange;
+      const panel = $('indicatorManagerPanel');
+      const vr = panel?.querySelector('#vpModeVrvp'), fr = panel?.querySelector('#vpModeFrvp');
+      if (vr) vr.checked = volumeProfileMode === 'vrvp';
+      if (fr) fr.checked = volumeProfileMode === 'frvp';
+      vpMenu.querySelectorAll('[data-vp-mode]').forEach(item => item.classList.toggle('active', item.dataset.vpMode === volumeProfileMode));
+      const visibility = vpMenu.querySelector('[data-vp-visible]');
+      if (visibility) visibility.textContent = volumeProfileEnabled ? 'Ẩn Volume Profile' : 'Hiện Volume Profile';
+      closeVpMenu();
+      drawVolumeProfile();
+    }));
+    vpMenu.querySelector('[data-vp-visible]')?.addEventListener('click', () => {
+      volumeProfileEnabled = !volumeProfileEnabled;
+      const visibility = vpMenu.querySelector('[data-vp-visible]');
+      if (visibility) visibility.textContent = volumeProfileEnabled ? 'Ẩn Volume Profile' : 'Hiện Volume Profile';
+      syncToggle(); drawVolumeProfile();
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!vpMenu.contains(event.target) && !vpToggle.contains(event.target)) closeVpMenu();
+    });
+  }
+  const sessionSetting = $('showSessionSeparators');
+  if (sessionSetting) {
+    sessionSetting.checked = sessionSeparatorsEnabled;
+    sessionSetting.addEventListener('change', () => {
+      sessionSeparatorsEnabled = sessionSetting.checked;
+      try { localStorage.setItem('chartSessionSeparatorsV1', String(sessionSeparatorsEnabled)); } catch (_) {}
+      drawVolumeProfile();
+    });
   }
   setTimeout(drawVolumeProfile,0);
 })();
@@ -2696,10 +2799,17 @@ function buildIndicatorPanel(manager) {
     panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded', 'false');
   });
   panel.querySelector('#vpModeVrvp').addEventListener('change', () => {
-    volumeProfileMode='vrvp'; volumeProfilePicking=false; drawVolumeProfile();
+    volumeProfileMode='vrvp'; volumeProfilePicking=false; volumeProfileEnabled=true;
+    const quick=$('volumeProfileMenu');
+    quick?.querySelectorAll('[data-vp-mode]').forEach(item=>item.classList.toggle('active',item.dataset.vpMode==='vrvp'));
+    $('volumeProfileToggle')?.classList.add('active');
+    drawVolumeProfile();
   });
   panel.querySelector('#vpModeFrvp').addEventListener('change', () => {
-    volumeProfileMode='frvp'; volumeProfilePicking=!volumeProfileFixedRange;
+    volumeProfileMode='frvp'; volumeProfilePicking=!volumeProfileFixedRange; volumeProfileEnabled=true;
+    const quick=$('volumeProfileMenu');
+    quick?.querySelectorAll('[data-vp-mode]').forEach(item=>item.classList.toggle('active',item.dataset.vpMode==='frvp'));
+    $('volumeProfileToggle')?.classList.add('active');
     panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded','false');
     drawVolumeProfile();
   });
