@@ -2843,8 +2843,9 @@ function buildIndicatorPanel(manager) {
           manager.remove(def.id);
           indicatorPreferences[def.id] = { ...prefs, enabled: false };
         } else {
-          manager.add(def.id, { ...prefs, showValueLabels: chartValueLabelsVisible });
-          indicatorPreferences[def.id] = { ...prefs, enabled: true };
+          const nextPrefs = { ...prefs, showValueLabels: chartValueLabelsVisible };
+          manager.add(def.id, nextPrefs);
+          indicatorPreferences[def.id] = { ...nextPrefs, enabled: true };
         }
         persistIndicatorPreferences();
         render();
@@ -2886,6 +2887,11 @@ function buildIndicatorPanel(manager) {
       chartValueLabelsVisible = valueToggle.checked;
       try { localStorage.setItem('chartValueLabelsVisibleV1', String(chartValueLabelsVisible)); } catch (_) {}
       Object.values(indicatorSeriesPool).forEach(series => series.applyOptions({ lastValueVisible: chartValueLabelsVisible }));
+      manager.getActive().forEach(({ id }) => {
+        indicatorPreferences[id] = { ...(indicatorPreferences[id] || {}), showValueLabels: chartValueLabelsVisible };
+        manager.setOptions(id, { showValueLabels: chartValueLabelsVisible });
+      });
+      persistIndicatorPreferences();
       drawVolumeProfile();
     });
   }
