@@ -2280,10 +2280,11 @@ function volumeProfileRangeBars(mode) {
   return to >= from ? volumeProfileBars.slice(from, to + 1) : [];
 }
 
-function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount) {
+function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount, priceBounds = null) {
   if (!bars.length) return;
-  let minPrice = Infinity, maxPrice = -Infinity;
-  for (const b of bars) {
+  let minPrice = priceBounds ? Math.min(priceBounds.top, priceBounds.bottom) : Infinity;
+  let maxPrice = priceBounds ? Math.max(priceBounds.top, priceBounds.bottom) : -Infinity;
+  if (!priceBounds) for (const b of bars) {
     if (Number.isFinite(b.low)) minPrice = Math.min(minPrice, b.low);
     if (Number.isFinite(b.high)) maxPrice = Math.max(maxPrice, b.high);
   }
@@ -2343,22 +2344,27 @@ function drawVolumeProfile() {
   if (fixedReady) {
     const xa = priceChart.timeScale().timeToCoordinate(volumeProfileFixedRange.from);
     const xb = priceChart.timeScale().timeToCoordinate(volumeProfileFixedRange.to);
-    if (xa != null && xb != null) {
+    const ya = candleSeries.priceToCoordinate(volumeProfileFixedRange.top);
+    const yb = candleSeries.priceToCoordinate(volumeProfileFixedRange.bottom);
+    if (xa != null && xb != null && ya != null && yb != null) {
       const left = Math.max(0, Math.min(xa, xb)), right = Math.min(w, Math.max(xa, xb));
-      if (right > left) {
+      const top = Math.max(0, Math.min(ya, yb)), bottom = Math.min(h - 24, Math.max(ya, yb));
+      if (right > left && bottom > top) {
         volumeProfileCtx.fillStyle = 'rgba(34,197,139,.10)';
-        volumeProfileCtx.fillRect(left, 0, right - left, h - 24);
+        volumeProfileCtx.fillRect(left, top, right-left, bottom-top);
         volumeProfileCtx.strokeStyle = 'rgba(34,197,139,.72)';
         volumeProfileCtx.lineWidth = 0.75;
-        volumeProfileCtx.strokeRect(left + .5, .5, Math.max(0, right - left - 1), h - 25);
-        if (!volumeProfileRangeLocked) {
-          volumeProfileCtx.fillStyle = 'rgba(34,197,139,.9)';
-          volumeProfileCtx.fillRect(left - 1, 0, 2, h - 24);
-          volumeProfileCtx.fillRect(right - 1, 0, 2, h - 24);
-        }
+        volumeProfileCtx.strokeRect(left+.5,top+.5,Math.max(0,right-left-1),Math.max(0,bottom-top-1));
+        [[left,top],[right,top],[left,bottom],[right,bottom]].forEach(([cx,cy],i) => {
+          volumeProfileCtx.beginPath(); volumeProfileCtx.arc(cx,cy,5,0,Math.PI*2);
+          volumeProfileCtx.fillStyle=i===2?'rgba(239,92,92,.98)':'rgba(34,197,139,.98)';
+          volumeProfileCtx.fill(); volumeProfileCtx.strokeStyle='rgba(8,18,30,.95)';
+          volumeProfileCtx.lineWidth=1.2; volumeProfileCtx.stroke();
+        });
       }
     }
-    drawOneVolumeProfile(volumeProfileRangeBars('fixed'), w - 58, 8, h - 24, Math.min(150, w * .25), 32);
+    drawOneVolumeProfile(volumeProfileRangeBars('fixed'), w - 58, 8, h - 24, Math.min(150, w * .25), 32,
+      {top:volumeProfileFixedRange.top,bottom:volumeProfileFixedRange.bottom});
   } else if (volumeProfileMode === 'vrvp') {
     drawOneVolumeProfile(volumeProfileRangeBars('visible'), w - 58, 8, h - 24, Math.min(150, w * .25), 32);
   }
@@ -2394,80 +2400,87 @@ function drawVolumeProfile() {
     const i = indexAt(clientX);
     return i == null ? null : volumeProfileBars[i]?.time ?? null;
   };
+  const priceAt = clientY => {
+    const rect=host.getBoundingClientRect();
+    const value=candleSeries.coordinateToPrice(clientY-rect.top);
+    return Number.isFinite(value)?value:null;
+  };
   const xAt = time => priceChart.timeScale().timeToCoordinate(time);
 
-  host.addEventListener('pointerdown', e => {
-    if (volumeProfileMode !== 'frvp' || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || !e.target.closest('.tv-lightweight-charts')) return;
-    const rect = host.getBoundingClientRect(), x = e.clientX - rect.left;
-    const range = volumeProfileFixedRange && !volumeProfileFixedRange.draft ? volumeProfileFixedRange : null;
-    const xa = range ? xAt(range.from) : null, xb = range ? xAt(range.to) : null;
-    // Only create a new FRVP when no fixed range exists. Once a range
-    // is present, touches outside it must never start another range.
-    let action = range ? 'none' : 'draw';
-    if (range && !volumeProfilePicking && xa != null && xb != null) {
-      const left = Math.min(xa, xb), right = Math.max(xa, xb);
-      const inside = x >= left - 8 && x <= right + 8;
-      if (volumeProfileRangeLocked && inside) {
-        volumeProfileRangeLocked = false;
-        volumeProfilePickedAt = Date.now();
-        drawVolumeProfile();
-        e.preventDefault(); e.stopPropagation();
-        return;
-      }
-      if (!volumeProfileRangeLocked) {
-        if (Math.abs(x - left) <= 8) action = 'left';
-        else if (Math.abs(x - right) <= 8) action = 'right';
-        else if (x > left && x < right) action = 'move';
+  host.addEventListener('pointerdown',e=>{
+    if(volumeProfileMode!=='frvp'||!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0)||!e.target.closest('.tv-lightweight-charts'))return;
+    const rect=host.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+    const range=volumeProfileFixedRange&&!volumeProfileFixedRange.draft?volumeProfileFixedRange:null;
+    const xa=range?xAt(range.from):null,xb=range?xAt(range.to):null;
+    const ya=range?candleSeries.priceToCoordinate(range.top):null,yb=range?candleSeries.priceToCoordinate(range.bottom):null;
+    let action=range?'none':'draw';
+    if(range&&xa!=null&&xb!=null&&ya!=null&&yb!=null){
+      const left=Math.min(xa,xb),right=Math.max(xa,xb),top=Math.min(ya,yb),bottom=Math.max(ya,yb);
+      const corners=[['tl',left,top],['tr',right,top],['bl',left,bottom],['br',right,bottom]];
+      const hit=corners.find(([,cx,cy])=>Math.hypot(x-cx,y-cy)<=15);
+      if(hit)action=hit[0]==='bl'?'delete-corner':'corner-'+hit[0];
+      else if(x>=left&&x<=right&&y>=top&&y<=bottom){
+        if(volumeProfileRangeLocked){volumeProfileRangeLocked=false;volumeProfilePickedAt=Date.now();drawVolumeProfile();e.preventDefault();e.stopPropagation();return;}
+        action='move';
       }
     }
-    if (action === 'none') return;
-    active = { id:e.pointerId, action, startX:e.clientX, lastX:e.clientX,
-      original:range ? {from:range.from,to:range.to} : null };
-    if (action === 'draw') {
-      volumeProfilePicking = true;
-      volumeProfileFixedRange = { draft:true, x1:x, x2:x };
+    if(action==='none')return;
+    active={id:e.pointerId,action,startX:e.clientX,startY:e.clientY,lastX:e.clientX,lastY:e.clientY,
+      original:range?{from:range.from,to:range.to,top:range.top,bottom:range.bottom}:null,moved:false};
+    if(action==='draw'){
+      volumeProfilePicking=true;const p=priceAt(e.clientY);
+      volumeProfileFixedRange={draft:true,x1:x,x2:x,y1:y,y2:y,p1:p,p2:p};
     }
-    try { host.setPointerCapture(e.pointerId); } catch (_) {}
-    e.preventDefault(); e.stopPropagation(); drawVolumeProfile();
-  }, {capture:true,passive:false});
+    try{host.setPointerCapture(e.pointerId);}catch(_){}
+    e.preventDefault();e.stopPropagation();drawVolumeProfile();
+  },{capture:true,passive:false});
 
-  host.addEventListener('pointermove', e => {
-    const p=active; if(!p || p.id!==e.pointerId) return;
-    const rect=host.getBoundingClientRect(), x=Math.max(0,Math.min(rect.width,e.clientX-rect.left));
-    if(p.action==='draw') {
-      if(volumeProfileFixedRange?.draft) volumeProfileFixedRange.x2=x;
-    } else if(p.original) {
-      const now=indexAt(e.clientX), prev=indexAt(p.lastX);
-      const delta=now==null||prev==null?0:now-prev;
-      const a0=volumeProfileBars.findIndex(b=>b.time>=p.original.from);
-      const b0=volumeProfileBars.findIndex(b=>b.time>=p.original.to);
-      if(delta && a0>=0 && b0>=0) {
-        let a=a0,b=b0;
-        if(p.action==='move') {
-          a=Math.max(0,Math.min(volumeProfileBars.length-1,a0+delta));
-          b=Math.max(0,Math.min(volumeProfileBars.length-1,b0+delta));
-        } else if(p.action==='left') a=Math.max(0,Math.min(b0-1,a0+delta));
-        else if(p.action==='right') b=Math.max(a0+1,Math.min(volumeProfileBars.length-1,b0+delta));
-        if(volumeProfileBars[a]&&volumeProfileBars[b]) p.original={from:volumeProfileBars[a].time,to:volumeProfileBars[b].time};
-        volumeProfileFixedRange={from:p.original.from,to:p.original.to};
+  host.addEventListener('pointermove',e=>{
+    const p=active;if(!p||p.id!==e.pointerId)return;
+    const rect=host.getBoundingClientRect(),x=Math.max(0,Math.min(rect.width,e.clientX-rect.left));
+    const y=Math.max(0,Math.min(rect.height-24,e.clientY-rect.top)),currentPrice=priceAt(e.clientY);
+    if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)>5)p.moved=true;
+    if(p.action==='draw'){
+      if(volumeProfileFixedRange?.draft){volumeProfileFixedRange.x2=x;volumeProfileFixedRange.y2=y;volumeProfileFixedRange.p2=currentPrice;}
+    }else if(p.original&&p.moved){
+      const a0=volumeProfileBars.findIndex(b=>b.time>=p.original.from),b0=volumeProfileBars.findIndex(b=>b.time>=p.original.to);
+      const now=indexAt(e.clientX),startIndex=indexAt(p.startX),delta=now==null||startIndex==null?0:now-startIndex;
+      const startPrice=priceAt(p.startY),priceDelta=startPrice==null||currentPrice==null?0:currentPrice-startPrice;
+      let a=a0,b=b0,top=p.original.top,bottom=p.original.bottom;
+      if(p.action==='move'){
+        if(a>=0&&b>=a){a=Math.max(0,Math.min(volumeProfileBars.length-1,a+delta));b=Math.max(a,Math.min(volumeProfileBars.length-1,b+delta));}
+        top+=priceDelta;bottom+=priceDelta;
+      }else if(p.action.startsWith('corner-')){
+        const corner=p.action.slice(7);
+        if(corner.includes('l')&&now!=null)a=Math.min(Math.max(0,now),Math.max(0,b-1));
+        if(corner.includes('r')&&now!=null)b=Math.max(Math.min(volumeProfileBars.length-1,now),Math.min(volumeProfileBars.length-1,a+1));
+        if(corner.includes('t')&&currentPrice!=null)top=currentPrice;
+        if(corner.includes('b')&&currentPrice!=null)bottom=currentPrice;
+      }else if(p.action==='delete-corner'){
+        if(now!=null)a=Math.min(Math.max(0,now),Math.max(0,b-1));
+        if(currentPrice!=null)bottom=currentPrice;
       }
+      const from=volumeProfileBars[a]?.time??p.original.from,to=volumeProfileBars[b]?.time??p.original.to;
+      if(from!=null&&to!=null&&top!==bottom)volumeProfileFixedRange={from:Math.min(from,to),to:Math.max(from,to),top,bottom};
     }
-    p.lastX=e.clientX; drawVolumeProfile(); e.preventDefault(); e.stopPropagation();
-  }, {capture:true,passive:false});
+    p.lastX=e.clientX;p.lastY=e.clientY;drawVolumeProfile();e.preventDefault();e.stopPropagation();
+  },{capture:true,passive:false});
 
-  function end(e) {
-    const p=active; if(!p||p.id!==e.pointerId)return;
-    active=null;
-    if(p.action==='draw'&&volumeProfileFixedRange?.draft) {
-      const from=timeAt(p.startX),to=timeAt(e.clientX);
-      if(Math.abs(e.clientX-p.startX)>=8&&from!=null&&to!=null&&from!==to) {
-        volumeProfileFixedRange={from:Math.min(from,to),to:Math.max(from,to)};
+  function end(e){
+    const p=active;if(!p||p.id!==e.pointerId)return;active=null;
+    if(p.action==='draw'&&volumeProfileFixedRange?.draft){
+      const from=timeAt(p.startX),to=timeAt(e.clientX),p1=volumeProfileFixedRange.p1,p2=priceAt(e.clientY);
+      if(Math.abs(e.clientX-p.startX)>=8&&Math.abs(e.clientY-p.startY)>=8&&from!=null&&to!=null&&from!==to&&p1!=null&&p2!=null&&p1!==p2){
+        volumeProfileFixedRange={from:Math.min(from,to),to:Math.max(from,to),top:Math.max(p1,p2),bottom:Math.min(p1,p2)};
         volumeProfileRangeLocked=true;
-      } else volumeProfileFixedRange=null;
-    }
-    if (p.action !== 'draw' && p.original) volumeProfileRangeLocked=true;
-    volumeProfilePicking=false; volumeProfilePickedAt=Date.now();
-    drawVolumeProfile(); e.preventDefault(); e.stopPropagation();
+      }else volumeProfileFixedRange=null;
+    }else if(p.action==='delete-corner'&&!p.moved){
+      volumeProfileFixedRange=null;volumeProfileRangeLocked=true;volumeProfileMode='vrvp';
+      const panel=$('indicatorManagerPanel');
+      if(panel?.querySelector('#vpModeVrvp'))panel.querySelector('#vpModeVrvp').checked=true;
+      if(panel?.querySelector('#vpModeFrvp'))panel.querySelector('#vpModeFrvp').checked=false;
+    }else if(p.original&&p.moved)volumeProfileRangeLocked=true;
+    volumeProfilePicking=false;volumeProfilePickedAt=Date.now();drawVolumeProfile();e.preventDefault();e.stopPropagation();
   }
   host.addEventListener('pointerup',end,{capture:true,passive:false});
   host.addEventListener('pointercancel',e=>{
