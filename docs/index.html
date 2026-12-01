@@ -1139,13 +1139,10 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 @media(max-width:640px){#indicatorManagerPanel{top:58px;right:8px}.indicator-row-controls{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 /* Quick selector for VRVP / FRVP */
-#volumeProfileMenu{display:none;position:fixed;z-index:2147483000;left:8px;top:8px;right:auto;bottom:auto;min-width:158px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:8px;border:1px solid rgba(125,155,190,.55);border-radius:9px;background:rgba(11,21,37,.99);box-shadow:0 12px 34px rgba(0,0,0,.62);color:#dce8f7;isolation:isolate;pointer-events:auto}
-#volumeProfileMenu.open{display:flex;flex-direction:column;gap:5px}
-#volumeProfileMenu .vp-quick-title{padding:2px 5px 5px;font-size:9px;font-weight:800;letter-spacing:.7px;color:#91a4bb}
-#volumeProfileMenu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:30px;padding:5px 7px;border:1px solid transparent;border-radius:6px;background:#18283d;color:#dce8f7;font-size:11px;text-align:left}
+#volumeProfileMenu{display:none;position:fixed;z-index:2147483000;left:8px;top:8px;right:auto;bottom:auto;min-width:0;max-width:calc(100vw - 16px);padding:5px;border:1px solid rgba(125,155,190,.5);border-radius:8px;background:rgba(11,21,37,.98);box-shadow:0 8px 24px rgba(0,0,0,.5);color:#dce8f7;isolation:isolate;pointer-events:auto}
+#volumeProfileMenu.open{display:flex;flex-direction:row;gap:4px}
+#volumeProfileMenu button{display:flex;align-items:center;justify-content:center;min-width:48px;min-height:26px;padding:3px 8px;border:1px solid transparent;border-radius:5px;background:#18283d;color:#dce8f7;font-size:10px;font-weight:600;letter-spacing:.2px}
 #volumeProfileMenu button.active{border-color:#22c58b;color:#6ee7b7;background:rgba(34,197,139,.10)}
-#volumeProfileMenu button small{font-size:9px;color:#91a4bb}
-#volumeProfileMenu .vp-quick-divider{height:1px;background:#34445c;margin:2px 0}
 /* Thu gọn chiều cao các điều khiển trên thanh chart còn khoảng 2/3 */
 body.trade-fullscreen .chart-overlay-top .chart-head .chart-pickers :is(select,button),
 body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions :is(button,a.control-link){height:24px!important;min-height:24px!important;padding-top:2px!important;padding-bottom:2px!important;font-size:11px!important;line-height:18px!important}
@@ -1275,7 +1272,9 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h4v10zM10 19V4h4v15zM16 19v-7h4v7z"/></svg>
           </button>
           <div id="volumeProfileMenu" role="group" aria-label="Chế độ Volume Profile">
-            <div class="vp-quick-title">VOLUME PROFILE</div>
+            <button type="button" data-vp-mode="vrvp" aria-label="Visible Range Volume Profile">VRVP</button>
+            <button type="button" data-vp-mode="frvp" aria-label="Fixed Range Volume Profile">FRVP</button>
+          </div>
             <button type="button" data-vp-mode="vrvp">VRVP <small>Visible Range</small></button>
             <button type="button" data-vp-mode="frvp">FRVP <small>Fixed Range</small></button>
             <div class="vp-quick-divider"></div>
@@ -2508,7 +2507,7 @@ function drawSessionSeparators(ctx, width, height) {
     ctx.beginPath();ctx.moveTo(Math.round(x)+.5,0);ctx.lineTo(Math.round(x)+.5,timeScaleTop);ctx.stroke();
     ctx.setLineDash([]);
     const label=item.label, labelWidth=ctx.measureText(label).width+6;
-    const labelX=Math.max(2,Math.min(width-labelWidth-2,x-labelWidth/2));
+    const labelX=Math.max(2,Math.min(width-labelWidth-2,x+4));
     const labelY=Math.max(2,timeScaleTop-17);
     ctx.fillStyle='rgba(8,15,27,.88)';ctx.fillRect(labelX,labelY,labelWidth,14);
     ctx.fillStyle='rgba(190,205,224,.9)';ctx.fillText(label,labelX+3,labelY+10);
@@ -2714,8 +2713,8 @@ function drawVolumeProfile() {
   const positionVpMenu = () => {
     if (!vpToggle || !vpMenu) return;
     const rect = vpToggle.getBoundingClientRect();
-    const width = Math.min(190, window.innerWidth - 16);
-    const estimatedHeight = Math.min(170, window.innerHeight - 16);
+    const width = Math.min(116, window.innerWidth - 16);
+    const estimatedHeight = 42;
     const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width));
     let top = rect.top - estimatedHeight - 8;
     if (top < 8) top = Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + 8);
@@ -2730,8 +2729,6 @@ function drawVolumeProfile() {
       vpToggle.title = 'Chọn VRVP / FRVP';
     }
     vpMenu?.querySelectorAll('[data-vp-mode]').forEach(item => item.classList.toggle('active', item.dataset.vpMode === volumeProfileMode));
-    const visibility = vpMenu?.querySelector('[data-vp-visible]');
-    if (visibility) visibility.textContent = volumeProfileEnabled ? 'Ẩn Volume Profile' : 'Hiện Volume Profile';
   };
   const closeVpMenu = () => { vpMenu?.classList.remove('open'); syncToggle(); };
   if (vpToggle && vpMenu) {
@@ -2744,25 +2741,24 @@ function drawVolumeProfile() {
       syncToggle();
     });
     vpMenu.querySelectorAll('[data-vp-mode]').forEach(button => button.addEventListener('click', () => {
-      volumeProfileMode = button.dataset.vpMode;
-      volumeProfileEnabled = true;
-      volumeProfilePicking = volumeProfileMode === 'frvp' && !volumeProfileFixedRange;
+      const selectedMode = button.dataset.vpMode;
+      const sameMode = selectedMode === volumeProfileMode;
+      if (sameMode && volumeProfileEnabled) {
+        volumeProfileEnabled = false;
+        volumeProfilePicking = false;
+      } else {
+        volumeProfileMode = selectedMode;
+        volumeProfileEnabled = true;
+        volumeProfilePicking = volumeProfileMode === 'frvp' && !volumeProfileFixedRange;
+      }
       const panel = $('indicatorManagerPanel');
       const vr = panel?.querySelector('#vpModeVrvp'), fr = panel?.querySelector('#vpModeFrvp');
       if (vr) vr.checked = volumeProfileMode === 'vrvp';
       if (fr) fr.checked = volumeProfileMode === 'frvp';
-      vpMenu.querySelectorAll('[data-vp-mode]').forEach(item => item.classList.toggle('active', item.dataset.vpMode === volumeProfileMode));
-      const visibility = vpMenu.querySelector('[data-vp-visible]');
-      if (visibility) visibility.textContent = volumeProfileEnabled ? 'Ẩn Volume Profile' : 'Hiện Volume Profile';
+      syncToggle();
       closeVpMenu();
       drawVolumeProfile();
     }));
-    vpMenu.querySelector('[data-vp-visible]')?.addEventListener('click', () => {
-      volumeProfileEnabled = !volumeProfileEnabled;
-      const visibility = vpMenu.querySelector('[data-vp-visible]');
-      if (visibility) visibility.textContent = volumeProfileEnabled ? 'Ẩn Volume Profile' : 'Hiện Volume Profile';
-      syncToggle(); drawVolumeProfile();
-    });
     document.addEventListener('pointerdown', event => {
       if (!vpMenu.contains(event.target) && !vpToggle.contains(event.target)) closeVpMenu();
     });
