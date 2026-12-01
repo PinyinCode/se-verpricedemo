@@ -208,7 +208,7 @@ body.trade-fullscreen .chart-pickers select{flex:0 1 auto;min-width:0;width:clam
 .ohlc-change{font-weight:700}
 
 #priceChart{height:clamp(300px,54vh,620px);width:100%;position:relative;background:var(--panel)}
-#d1Panel{position:absolute;top:52px;right:calc(var(--ps-w,60px) + 8px);z-index:2;width:72px;max-width:calc(100% - 64px);max-height:min(132px,24vh);border:1px solid rgba(148,163,184,.24);border-radius:8px;background:rgba(15,23,42,.16);box-shadow:0 3px 12px rgba(0,0,0,.12);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.3) transparent;pointer-events:auto}
+#d1Panel{position:absolute;top:52px;right:calc(var(--ps-w,60px) + 8px);z-index:6;width:72px;max-width:calc(100% - 64px);max-height:min(132px,24vh);border:1px solid rgba(148,163,184,.24);border-radius:8px;background:rgba(15,23,42,.16);box-shadow:0 3px 12px rgba(0,0,0,.12);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.3) transparent;pointer-events:auto}
 #d1Panel[hidden]{display:none}
 #d1PanelToggle{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:center;gap:7px;width:100%;height:22px;padding:0 7px;border:0;background:rgba(100,116,139,.12);color:#dbe5f1;font:700 9px/1 system-ui,sans-serif;letter-spacing:.08em;text-align:center;cursor:pointer;text-shadow:0 1px 3px rgba(0,0,0,.8)}
 #d1PanelToggle .d1-panel-label{opacity:.82}
@@ -2327,7 +2327,7 @@ function drawVolumeProfile() {
   volumeProfileCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   volumeProfileCtx.clearRect(0, 0, w, h);
   if (volumeProfileVisible) drawOneVolumeProfile(volumeProfileRangeBars('visible'), w - 58, 8, h - 24, Math.min(150, w * .25), 32);
-  if (volumeProfileFixedVisible && volumeProfileFixedRange) drawOneVolumeProfile(volumeProfileRangeBars('fixed'), w - 58, 8, h - 24, Math.min(150, w * .25), 32);
+  if (volumeProfileFixedVisible && volumeProfileFixedRange && !volumeProfileFixedRange.pending) drawOneVolumeProfile(volumeProfileRangeBars('fixed'), w - 58 - (volumeProfileVisible ? Math.min(150, w * .25) + 8 : 0), 8, h - 24, Math.min(150, w * .25), 32);
   if (volumeProfilePicking) {
     volumeProfileCtx.fillStyle = 'rgba(251,191,36,.95)';
     volumeProfileCtx.font = '11px system-ui';
@@ -2351,7 +2351,7 @@ function openVolumeProfilePanel(open) {
   $('vpClose').addEventListener('click', () => openVolumeProfilePanel(false));
   $('vpVisibleToggle').addEventListener('change', e => { volumeProfileVisible = e.target.checked; drawVolumeProfile(); });
   $('vpFixedToggle').addEventListener('change', e => { volumeProfileFixedVisible = e.target.checked; drawVolumeProfile(); });
-  $('vpPickRange').addEventListener('click', () => { volumeProfilePicking = true; openVolumeProfilePanel(false); drawVolumeProfile(); });
+  $('vpPickRange').addEventListener('click', () => { volumeProfilePicking = true; volumeProfileFixedRange = { pending: true }; openVolumeProfilePanel(false); drawVolumeProfile(); });
   $('vpClearRange').addEventListener('click', () => { volumeProfileFixedRange = null; volumeProfilePicking = false; $('vpFixedToggle').checked = false; volumeProfileFixedVisible = false; drawVolumeProfile(); });
   document.addEventListener('pointerdown', e => {
     if (!panel.contains(e.target) && !$('volumeProfileButton').contains(e.target)) openVolumeProfilePanel(false);
