@@ -2502,10 +2502,20 @@ function drawSessionSeparators(ctx, width, height) {
     ctx.beginPath();ctx.moveTo(Math.round(x)+.5,0);ctx.lineTo(Math.round(x)+.5,timeScaleTop);ctx.stroke();
     ctx.setLineDash([]);
     const label=item.label, labelWidth=ctx.measureText(label).width+6;
-    const labelX=Math.max(2,Math.min(width-labelWidth-2,x+4));
+    // Neo nhãn trong vùng vẽ nến (không tràn vào thang giá bên phải).
+    // Khi đường phiên sát mép, nhãn trượt theo mép thay vì bị canvas/thang giá che khuất.
+    const plotRight=Math.max(4,width-62);
+    const maxLabelWidth=Math.max(0,plotRight-4);
+    const drawLabelWidth=Math.min(labelWidth,maxLabelWidth);
+    const labelX=Math.max(2,Math.min(plotRight-drawLabelWidth,x+4));
     const labelY=Math.max(2,timeScaleTop-17);
-    ctx.fillStyle='rgba(8,15,27,.88)';ctx.fillRect(labelX,labelY,labelWidth,14);
-    ctx.fillStyle='rgba(190,205,224,.9)';ctx.fillText(label,labelX+3,labelY+10);
+    ctx.save();
+    ctx.beginPath();ctx.rect(0,0,plotRight,height);ctx.clip();
+    ctx.fillStyle='rgba(8,15,27,.92)';ctx.fillRect(labelX,labelY,drawLabelWidth,14);
+    ctx.fillStyle='rgba(190,205,224,.95)';
+    ctx.beginPath();ctx.rect(labelX+3,labelY,Math.max(0,drawLabelWidth-6),14);ctx.clip();
+    ctx.fillText(label,labelX+3,labelY+10);
+    ctx.restore();
     ctx.setLineDash([3,5]);
   }
   ctx.restore();
