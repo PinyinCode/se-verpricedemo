@@ -4215,10 +4215,24 @@ async function load(forceNetwork = false) {
     const signature = JSON.stringify(bars);
     if (signature !== lastBarsSignature) {
       candleSeries.setData(bars);
-      volumeSeries.setData(bars.filter(b => Number.isFinite(b.volume) && b.volume >= 0).map(b => ({
-        time: b.time, value: b.volume,
-        color: b.close >= b.open ? 'rgba(34,197,139,.42)' : 'rgba(240,107,126,.42)',
-      })));
+      // Đồng bộ cách tính volume với MT5: Tick Volume / SMA 11 nến (tính cả nến hiện tại).
+      // Ngưỡng 1.2 lấy từ VolumeAutoRatio trong RSI_Divergence_Realtime.mq5.
+      volumeSeries.setData(bars.filter(b => Number.isFinite(b.volume) && b.volume >= 0).map((b, i) => {
+        const windowBars = bars.slice(i, i + 11);
+        const avgVolume = windowBars.length === 11
+          ? windowBars.reduce((sum, candle) => sum + (Number.isFinite(candle.volume) ? candle.volume : 0), 0) / 11
+          : 0;
+        const volumeRatio = avgVolume > 0 ? b.volume / avgVolume : 0;
+        const isUp = b.close >= b.open;
+        const normalColor = isUp ? 'rgba(34,197,139,.42)' : 'rgba(240,107,126,.42)';
+        const highlightColor = isUp ? 'rgba(34,197,139,.92)' : 'rgba(240,107,126,.92)';
+        const spikeColor = isUp ? 'rgba(34,197,139,1)' : 'rgba(240,107,126,1)';
+        return {
+          time: b.time,
+          value: b.volume,
+          color: volumeRatio >= 1.8 ? spikeColor : volumeRatio >= 1.2 ? highlightColor : normalColor,
+        };
+      }));
       rsiSeries.setData(rsi(bars));
       lastBarsSignature = signature;
       liveBar = bars.length ? { ...bars[bars.length - 1] } : null;
