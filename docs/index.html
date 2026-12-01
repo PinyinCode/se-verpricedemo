@@ -2477,9 +2477,9 @@ function buildSessionSeparatorCache(width, height) {
       const year=date.getUTCFullYear(), month=date.getUTCMonth()+1, day=date.getUTCDate();
       const stamp=sessionLocalTimeToUtcSeconds(year,month,day,session.hour,session.zone);
       const x=priceChart.timeScale().timeToCoordinate(stamp);
-      // Giữ nhãn thêm một đoạn khi đường phiên vừa trượt khỏi mép trái;
-      // nhãn sẽ được neo vào mép chart trong drawSessionSeparators().
-      if (x != null && x >= -220 && x <= width) {
+      // Giữ nhãn ở cả hai phía khi đường phiên vừa trượt khỏi vùng nhìn;
+      // nhãn tự trượt vào trong và neo ở mép tương ứng trong drawSessionSeparators().
+      if (x != null && x >= -220 && x <= width + 220) {
         lines.push({x,label:session.label+' '+SESSION_VN_TIME_FORMATTER.format(new Date(stamp*1000))});
       }
       cursor += 86400000;
