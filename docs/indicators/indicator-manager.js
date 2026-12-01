@@ -3,11 +3,12 @@
  * No signal generation, order logic, or trade execution.
  */
 export class IndicatorManager {
-  constructor({ chart, panelChartFactory = null, onChange = null } = {}) {
+  constructor({ chart, panelChartFactory = null, onChange = null, seriesPool = {} } = {}) {
     if (!chart) throw new Error("IndicatorManager requires a price chart");
     this.chart = chart;
     this.panelChartFactory = panelChartFactory;
     this.onChange = onChange;
+    this.seriesPool = seriesPool || {};
     this.registry = new Map();
     this.instances = new Map();
     this.data = [];
@@ -37,7 +38,7 @@ export class IndicatorManager {
     const hostChart = (definition.type === "oscillator" && this.panelChartFactory)
       ? this.panelChartFactory(definition, settings)
       : this.chart;
-    const instance = definition.create({ chart: hostChart, settings, data: this.data });
+    const instance = definition.create({ chart: hostChart, settings, data: this.data, series: hostChart === this.chart ? this.seriesPool[id] || null : null });
     const record = { id, definition, settings, chart: hostChart, instance };
     this.instances.set(id, record);
     if (this.data.length && typeof instance.setData === "function") instance.setData(this.data);
