@@ -2219,6 +2219,21 @@ function updateD1PanelFromTick(tick) {
   drawD1Panel();
 }
 
+// SMA/EMA được tạo trước nến để luôn nằm dưới lớp candlestick (Lightweight Charts 4.2.2).
+// Giữ series tồn tại khi tắt chỉ báo để thứ tự lớp không bị thay đổi khi bật lại.
+const indicatorSeriesPool = {
+  sma: priceChart.addLineSeries({
+    color: '#f5c451', lineWidth: 2, priceLineVisible: false,
+    lastValueVisible: true, title: 'SMA', visible: false,
+    priceFormat: { type: 'price', precision: mt5Digits, minMove: mt5TickSize },
+  }),
+  ema: priceChart.addLineSeries({
+    color: '#55a7ff', lineWidth: 2, priceLineVisible: false,
+    lastValueVisible: true, title: 'EMA', visible: false,
+    priceFormat: { type: 'price', precision: mt5Digits, minMove: mt5TickSize },
+  }),
+};
+
 const candleSeries = priceChart.addCandlestickSeries({
   upColor: '#22c58b', downColor: '#f06478',
   borderUpColor: '#22c58b', borderDownColor: '#f06478',
@@ -2523,7 +2538,7 @@ function buildIndicatorPanel(manager) {
       import('./indicators/indicators/sma.js'),
       import('./indicators/indicators/ema.js')
     ]);
-    indicatorManager = new IndicatorManager({ chart: priceChart });
+    indicatorManager = new IndicatorManager({ chart: priceChart, seriesPool: indicatorSeriesPool });
     indicatorManager.register(smaModule.default);
     indicatorManager.register(emaModule.default);
     buildIndicatorPanel(indicatorManager);
@@ -4534,9 +4549,9 @@ async function load(forceNetwork = false) {
     const parsedAsk = extractAskFromPayload(data, symbol);
     if (parsedAsk > 0) serverAskPrice = parsedAsk;
 
-    candleSeries.applyOptions({
-      priceFormat: { type: 'price', precision: mt5Digits, minMove: mt5TickSize > 0 ? mt5TickSize : Math.pow(10, -mt5Digits) },
-    });
+    const chartPriceFormat = { type: 'price', precision: mt5Digits, minMove: mt5TickSize > 0 ? mt5TickSize : Math.pow(10, -mt5Digits) };
+    candleSeries.applyOptions({ priceFormat: chartPriceFormat });
+    Object.values(indicatorSeriesPool).forEach(series => series.applyOptions({ priceFormat: chartPriceFormat }));
     for (const id of ['entryPrice', 'slPrice', 'tpPrice']) {
       if (activeFormDragKey === (id === 'entryPrice' ? 'entry' : id === 'slPrice' ? 'sl' : 'tp')) continue;
       if ($(id).value !== '' && Number.isFinite(Number($(id).value))) $(id).value = Number($(id).value).toFixed(mt5Digits);
