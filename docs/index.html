@@ -2929,9 +2929,9 @@ function buildIndicatorPanel(manager) {
 (async function initializeIndicatorPlugins() {
   try {
     const [{ IndicatorManager }, smaModule, emaModule] = await Promise.all([
-      import('./indicators/indicator-manager.js'),
-      import('./indicators/indicators/sma.js'),
-      import('./indicators/indicators/ema.js')
+      import('./indicators/indicator-manager.js?v=20261201-2'),
+      import('./indicators/indicators/sma.js?v=20261201-3'),
+      import('./indicators/indicators/ema.js?v=20261201-3')
     ]);
     indicatorManager = new IndicatorManager({ chart: priceChart, seriesPool: indicatorSeriesPool });
     indicatorManager.register(smaModule.default);
