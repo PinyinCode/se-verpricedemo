@@ -2419,34 +2419,73 @@ function drawOneVolumeProfile(bars, right, top, bottom, maxWidth, binCount, pric
   }
 }
 
+// Chuyển giờ địa phương của một phiên sang Unix UTC bằng timezone database của trình duyệt.
+function sessionZonedParts(timestampSeconds, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year:'numeric', month:'2-digit', day:'2-digit'
+  }).formatToParts(new Date(timestampSeconds * 1000));
+  const out = {};
+  for (const part of parts) if (part.type !== 'literal') out[part.type] = Number(part.value);
+  return { y:out.year, m:out.month, d:out.day };
+}
+function sessionLocalTimeToUtcSeconds(year, month, day, hour, timeZone) {
+  const target = Date.UTC(year, month - 1, day, hour, 0, 0);
+  let guess = target;
+  // Hai vòng hiệu chỉnh đủ để xử lý cả UTC+ và UTC- cùng DST.
+  for (let i = 0; i < 2; i++) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone, year:'numeric', month:'2-digit', day:'2-digit',
+      hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
+    }).formatToParts(new Date(guess));
+    const v = {};
+    for (const part of parts) if (part.type !== 'literal') v[part.type] = Number(part.value);
+    const represented = Date.UTC(v.year, v.month - 1, v.day, v.hour, v.minute, v.second);
+    guess += target - represented;
+  }
+  return Math.floor(guess / 1000);
+}
 function drawSessionSeparators(ctx, width, height) {
   if (!sessionSeparatorsEnabled || !volumeProfileBars.length) return;
-  const days = new Map();
+  const daysByZone = new Map();
+  const sessions = [
+    { key:'asia', label:'ASIA', hour:7, zone:'Asia/Ho_Chi_Minh' },
+    { key:'london', label:'LONDON', hour:8, zone:'Europe/London' },
+    { key:'newyork', label:'NEW YORK', hour:8, zone:'America/New_York' }
+  ];
   for (const bar of volumeProfileBars) {
     const seconds = Number(bar.time);
     if (!Number.isFinite(seconds)) continue;
-    const local = new Date((seconds + 7 * 3600) * 1000);
-    const key = [local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()].join('-');
-    if (!days.has(key)) days.set(key, {y:local.getUTCFullYear(),m:local.getUTCMonth(),d:local.getUTCDate()});
+    for (const session of sessions) {
+      const day = sessionZonedParts(seconds, session.zone);
+      const key = [day.y, day.m, day.d].join('-');
+      if (!daysByZone.has(session.key)) daysByZone.set(session.key, new Map());
+      daysByZone.get(session.key).set(key, day);
+    }
   }
-  const sessions = [{hour:7,label:'ASIA'},{hour:15,label:'LONDON'},{hour:20,label:'NEW YORK'}];
   ctx.save();
   ctx.lineWidth = 1;
   ctx.setLineDash([3,5]);
   ctx.font = '600 9px system-ui,sans-serif';
-  for (const day of days.values()) {
-    for (const session of sessions) {
-      const stamp = Date.UTC(day.y, day.m, day.d, session.hour - 7, 0, 0) / 1000;
+  for (const session of sessions) {
+    const days = daysByZone.get(session.key);
+    if (!days) continue;
+    for (const day of days.values()) {
+      const stamp = sessionLocalTimeToUtcSeconds(day.y, day.m, day.d, session.hour, session.zone);
       const x = priceChart.timeScale().timeToCoordinate(stamp);
       if (x == null || x < 0 || x > width) continue;
+      const vn = sessionZonedParts(stamp, 'Asia/Ho_Chi_Minh');
+      const vnParts = new Intl.DateTimeFormat('en-GB', {
+        timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+      }).format(new Date(stamp * 1000));
+      const label = session.label + ' ' + vnParts;
       ctx.strokeStyle = 'rgba(165,184,207,.42)';
       ctx.beginPath(); ctx.moveTo(Math.round(x)+.5, 0); ctx.lineTo(Math.round(x)+.5, height-1); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = 'rgba(8,15,27,.72)';
-      const tw = ctx.measureText(session.label).width;
+      const tw = ctx.measureText(label).width;
       ctx.fillRect(x+3, 5, tw+6, 13);
       ctx.fillStyle = 'rgba(190,205,224,.82)';
-      ctx.fillText(session.label, x+6, 14);
+      ctx.fillText(label, x+6, 14);
       ctx.setLineDash([3,5]);
     }
   }
