@@ -5290,6 +5290,10 @@ function syncSymbolOptionsFromScanStatus(scanStatus) {
   const symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
     .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
     .filter(Boolean))];
+  // Danh sach rong khong duoc xem la lenh xoa toan bo dropdown.
+  // ServerConnector co fallback Market Watch cho candle feed; giu cac option
+  // hien co neu scan file tam thoi rong/loi de chart khong mat symbol.
+  if (!symbols.length) return;
   const select = $('symbol');
   const current = String(select.value || '').toUpperCase();
   const signature = symbols.join('|');
