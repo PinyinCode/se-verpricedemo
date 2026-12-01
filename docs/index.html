@@ -2262,12 +2262,12 @@ try { chartValueLabelsVisible = localStorage.getItem('chartValueLabelsVisibleV1'
 const indicatorSeriesPool = {
   sma: priceChart.addLineSeries({
     color: '#f5c451', lineWidth: 1, priceLineVisible: false,
-    lastValueVisible: chartValueLabelsVisible, title: 'SMA', visible: false,
+    lastValueVisible: chartValueLabelsVisible, title: '', visible: false,
     priceFormat: { type: 'price', precision: mt5Digits, minMove: mt5TickSize },
   }),
   ema: priceChart.addLineSeries({
     color: '#55a7ff', lineWidth: 1, priceLineVisible: false,
-    lastValueVisible: chartValueLabelsVisible, title: 'EMA', visible: false,
+    lastValueVisible: chartValueLabelsVisible, title: '', visible: false,
     priceFormat: { type: 'price', precision: mt5Digits, minMove: mt5TickSize },
   }),
 };
