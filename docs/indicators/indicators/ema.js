@@ -24,7 +24,7 @@ export default {
         lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 1)),
         priceLineVisible: false,
         lastValueVisible: current.showValueLabels === true,
-        title: "EMA " + current.period
+        title: current.showValueLabels === true ? "EMA " + current.period : ""
       });
     }
 
@@ -50,7 +50,7 @@ export default {
           color: current.color,
           lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 1)),
           lastValueVisible: current.showValueLabels === true,
-          title: "EMA " + current.period
+          title: current.showValueLabels === true ? "EMA " + current.period : ""
         });
       },
       destroy() {
