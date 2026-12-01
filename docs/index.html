@@ -2286,7 +2286,7 @@ priceChart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom
 
 // Volume Profile chỉ là lớp trực quan, không tạo tín hiệu hoặc tác động giao dịch.
 let volumeProfileBars = [];
-let volumeProfileEnabled = true;
+let volumeProfileEnabled = false;
 let volumeProfileMode = 'vrvp';
 let sessionSeparatorsEnabled = false;
 try { sessionSeparatorsEnabled = localStorage.getItem('chartSessionSeparatorsV1') === 'true'; } catch (_) {}
@@ -2936,7 +2936,7 @@ const PRICE_SCALE_MODES = {
   compact: { label: 'Gọn', fontSize: 11, minWidth: 48 },
   wide:    { label: 'Rộng', fontSize: 12, minWidth: 64 },
 };
-let priceScaleMode = 'compact';
+let priceScaleMode = 'tiny';
 try { const saved = localStorage.getItem(PRICE_SCALE_STORAGE); if (Object.hasOwn(PRICE_SCALE_MODES, saved)) priceScaleMode = saved; } catch (_) {}
 let syncedPriceScaleWidth = 0;
 // Chỉ chế độ Siêu gọn bỏ phần lẻ trên thang giá, và chỉ với giá từ 10.000 (BTC, chỉ số)
