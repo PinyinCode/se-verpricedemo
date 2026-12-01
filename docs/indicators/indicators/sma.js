@@ -23,7 +23,7 @@ export default {
         color: current.color,
         lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 1)),
         priceLineVisible: false,
-        lastValueVisible: true,
+        lastValueVisible: current.showValueLabels === true,
         title: "SMA " + current.period
       });
     }
@@ -49,7 +49,7 @@ export default {
         current = { ...next };
         series.applyOptions({
           color: current.color,
-          lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 2)),
+          lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 1)),
           lastValueVisible: current.showValueLabels === true,
           title: "SMA " + current.period
         });
