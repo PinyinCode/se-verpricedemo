@@ -1112,19 +1112,15 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 #indicatorManagerButton{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px;white-space:nowrap}
 #indicatorManagerButton span{font:italic 700 17px/1 Georgia,serif;letter-spacing:-1.2px}
 #indicatorManagerButton.active{border-color:#22c58b;color:#22c58b;background:rgba(34,197,139,.1)}
-#volumeProfileButton{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;padding:0;font-size:11px;font-weight:800;letter-spacing:-.4px;border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px}
-#volumeProfileButton.active{border-color:#22c58b;color:#22c58b;background:rgba(34,197,139,.1)}
-#volumeProfilePanel{position:fixed;z-index:10051;top:72px;right:14px;width:min(300px,calc(100vw - 24px));background:#111c2e;border:1px solid #34445c;border-radius:12px;box-shadow:0 16px 48px #0009;color:#dce8f7;padding:12px;display:none}
-#volumeProfilePanel.open{display:block}
-.vp-head{display:flex;align-items:center;justify-content:space-between;font-weight:800;margin-bottom:9px}
-.vp-head button,.vp-actions button{padding:5px 8px;background:#1c2d43;border:1px solid #40536d;color:#dce8f7;border-radius:6px}
+.vp-section-head{border-top:1px solid #26374d;padding-top:10px;margin-top:10px;margin-bottom:4px}
+.vp-actions button{padding:5px 8px;background:#1c2d43;border:1px solid #40536d;color:#dce8f7;border-radius:6px}
 .vp-option{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:12px}
 .vp-option input{accent-color:#22c58b}
 .vp-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .vp-actions button.active{border-color:#22c58b;color:#22c58b}
 .vp-note{font-size:10px;color:#91a4bb;line-height:1.45;margin-top:8px}
 #volumeProfileCanvas{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
-@media(max-width:640px){#volumeProfilePanel{top:58px;right:8px}}
+
 #indicatorManagerPanel{position:fixed;z-index:10050;top:72px;right:14px;width:min(340px,calc(100vw - 24px));max-height:min(70vh,620px);overflow:auto;background:#111c2e;border:1px solid #34445c;border-radius:12px;box-shadow:0 16px 48px #0009;color:#dce8f7;padding:13px;display:none}
 #indicatorManagerPanel.open{display:block}
 .indicator-panel-head{display:flex;align-items:center;justify-content:space-between;font-weight:800;margin-bottom:10px}
@@ -1274,7 +1270,7 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
                   <option>H1</option>
                 </select>
                 <button id="indicatorManagerButton" type="button" aria-expanded="false" aria-label="Chỉ báo kỹ thuật" title="Chỉ báo kỹ thuật"><span aria-hidden="true">ƒx</span></button>
-                <button id="volumeProfileButton" type="button" aria-expanded="false" aria-label="Volume Profile" title="Volume Profile">VP</button>
+                
               </div>
               <div class="chart-actions">
                 <div class="chart-actions-primary">
@@ -2335,27 +2331,7 @@ function drawVolumeProfile() {
   }
 }
 
-function openVolumeProfilePanel(open) {
-  const panel = $('volumeProfilePanel'), button = $('volumeProfileButton');
-  panel.classList.toggle('open', open);
-  button.classList.toggle('active', open);
-  button.setAttribute('aria-expanded', String(open));
-}
-
 (function initVolumeProfileControls() {
-  const panel = document.createElement('section');
-  panel.id = 'volumeProfilePanel';
-  panel.innerHTML = '<div class="vp-head"><span>Volume Profile</span><button type="button" id="vpClose">✕</button></div><label class="vp-option"><input id="vpVisibleToggle" type="checkbox" checked> Visible Range (VRVP)</label><label class="vp-option"><input id="vpFixedToggle" type="checkbox"> Fixed Range (FRVP)</label><div class="vp-actions"><button type="button" id="vpPickRange">Chọn vùng FRVP</button><button type="button" id="vpClearRange">Xóa vùng</button></div><div class="vp-note">VRVP tự cập nhật theo vùng nến đang hiển thị. FRVP tính trong khoảng được chọn bằng hai lần chạm/click trên biểu đồ. POC được nhấn bằng xanh đậm.</div>';
-  document.body.appendChild(panel);
-  $('volumeProfileButton').addEventListener('click', () => openVolumeProfilePanel(!panel.classList.contains('open')));
-  $('vpClose').addEventListener('click', () => openVolumeProfilePanel(false));
-  $('vpVisibleToggle').addEventListener('change', e => { volumeProfileVisible = e.target.checked; drawVolumeProfile(); });
-  $('vpFixedToggle').addEventListener('change', e => { volumeProfileFixedVisible = e.target.checked; drawVolumeProfile(); });
-  $('vpPickRange').addEventListener('click', () => { volumeProfilePicking = true; volumeProfileFixedRange = { pending: true }; openVolumeProfilePanel(false); drawVolumeProfile(); });
-  $('vpClearRange').addEventListener('click', () => { volumeProfileFixedRange = null; volumeProfilePicking = false; $('vpFixedToggle').checked = false; volumeProfileFixedVisible = false; drawVolumeProfile(); });
-  document.addEventListener('pointerdown', e => {
-    if (!panel.contains(e.target) && !$('volumeProfileButton').contains(e.target)) openVolumeProfilePanel(false);
-  });
   $('priceChart').addEventListener('click', e => {
     if (!volumeProfilePicking || e.target.closest('button')) return;
     const rect = $('priceChart').getBoundingClientRect();
@@ -2396,7 +2372,7 @@ function buildIndicatorPanel(manager) {
   const panel = document.createElement('section');
   panel.id = 'indicatorManagerPanel';
   panel.setAttribute('aria-label', 'Quản lý chỉ báo');
-  panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div id="indicatorPanelRows"></div><div class="indicator-panel-note">Các chỉ báo chỉ hiển thị trên biểu đồ. Cấu hình được lưu trên thiết bị này.</div>';
+  panel.innerHTML = '<div class="indicator-panel-head"><span>Chỉ báo trên biểu đồ</span><button type="button" id="indicatorPanelClose" aria-label="Đóng">✕</button></div><div id="indicatorPanelRows"></div><div class="indicator-panel-head vp-section-head"><span>Volume Profile</span></div><label class="vp-option"><input id="vpVisibleToggle" type="checkbox" checked> Visible Range (VRVP)</label><label class="vp-option"><input id="vpFixedToggle" type="checkbox"> Fixed Range (FRVP)</label><div class="vp-actions"><button type="button" id="vpPickRange">Chọn vùng FRVP</button><button type="button" id="vpClearRange">Xóa vùng</button></div><div class="vp-note">VRVP tự cập nhật theo vùng nến đang hiển thị. FRVP tính trong khoảng được chọn bằng hai lần chạm/click trên biểu đồ. POC được nhấn bằng xanh đậm.</div><div class="indicator-panel-note">Các chỉ báo chỉ hiển thị trên biểu đồ. Cấu hình được lưu trên thiết bị này.</div>';
   document.body.appendChild(panel);
   const rows = panel.querySelector('#indicatorPanelRows');
   const render = () => {
@@ -2464,6 +2440,10 @@ function buildIndicatorPanel(manager) {
   panel.querySelector('#indicatorPanelClose').addEventListener('click', () => {
     panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded', 'false');
   });
+  panel.querySelector('#vpVisibleToggle').addEventListener('change', e => { volumeProfileVisible = e.target.checked; drawVolumeProfile(); });
+  panel.querySelector('#vpFixedToggle').addEventListener('change', e => { volumeProfileFixedVisible = e.target.checked; drawVolumeProfile(); });
+  panel.querySelector('#vpPickRange').addEventListener('click', () => { volumeProfilePicking = true; volumeProfileFixedRange = { pending: true }; panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded', 'false'); drawVolumeProfile(); });
+  panel.querySelector('#vpClearRange').addEventListener('click', () => { volumeProfileFixedRange = null; volumeProfilePicking = false; panel.querySelector('#vpFixedToggle').checked = false; volumeProfileFixedVisible = false; drawVolumeProfile(); });
   document.addEventListener('pointerdown', event => {
     if (!panel.contains(event.target) && !button.contains(event.target)) {
       panel.classList.remove('open'); button.classList.remove('active'); button.setAttribute('aria-expanded', 'false');
