@@ -1107,6 +1107,11 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 .chart-stage #refresh svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .chart-stage #refresh.spinning svg{animation:refresh-spin .8s linear infinite}
 @keyframes refresh-spin{to{transform:rotate(360deg)}}
+.chart-stage #volumeProfileToggle{position:absolute;z-index:20;right:calc(var(--refresh-ps,60px) + 44px);bottom:6px;width:30px;height:30px;min-width:0;min-height:0;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid rgba(125,155,190,.38);border-radius:50%;background:rgba(11,21,37,.55);color:#cfe0f5;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.chart-stage #volumeProfileToggle::before{content:"";position:absolute;inset:-7px}
+.chart-stage #volumeProfileToggle svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.chart-stage #volumeProfileToggle.active{border-color:#22c58b;color:#22c58b;background:rgba(34,197,139,.14)}
+
 
 /* Indicator manager UI */
 #indicatorManagerButton{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px;white-space:nowrap}
@@ -1249,6 +1254,9 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
           <div id="rsiChart"></div>
           <button id="refresh" type="button" aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.4"/><path d="M20 4v7h-7"/></svg>
+          </button>
+          <button id="volumeProfileToggle" type="button" aria-label="Tắt Volume Profile" aria-pressed="true" title="Bật/tắt Volume Profile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h4v10zM10 19V4h4v15zM16 19v-7h4v7z"/></svg>
           </button>
 
           <div class="chart-overlay-top">
@@ -2251,6 +2259,7 @@ priceChart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.82, bottom
 
 // Volume Profile chỉ là lớp trực quan, không tạo tín hiệu hoặc tác động giao dịch.
 let volumeProfileBars = [];
+let volumeProfileEnabled = true;
 let volumeProfileMode = 'vrvp';
 let volumeProfileFixedRange = null;
 let volumeProfileRangeLocked = true;
@@ -2289,8 +2298,10 @@ function volumeProfileValueArea(bins, poc, ratio = VALUE_AREA_RATIO) {
   while (covered < target && (low > 0 || high < bins.length - 1)) {
     const above = high < bins.length - 1 ? bins[high + 1] : -1;
     const below = low > 0 ? bins[low - 1] : -1;
-    if (above >= below) covered += bins[++high];
-    else covered += bins[--low];
+    if (above > below) covered += bins[++high];
+    else if (below > above) covered += bins[--low];
+    else if (poc - low <= high - poc) covered += bins[--low];
+    else covered += bins[++high];
   }
   return { low, high };
 }
@@ -2392,6 +2403,7 @@ function drawVolumeProfile() {
   }
   volumeProfileCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   volumeProfileCtx.clearRect(0, 0, w, h);
+  if (!volumeProfileEnabled) return;
   const fixedReady = volumeProfileMode === 'frvp' && volumeProfileFixedRange && !volumeProfileFixedRange.draft;
   if (fixedReady) {
     const xa = priceChart.timeScale().timeToCoordinate(volumeProfileFixedRange.from);
@@ -2555,7 +2567,28 @@ function drawVolumeProfile() {
   },{capture:true,passive:true});
   priceChart.timeScale().subscribeVisibleLogicalRangeChange(drawVolumeProfile);
   priceChart.subscribeCrosshairMove(drawVolumeProfile);
+  // Kéo thang giá làm đổi priceToCoordinate dù logical range không đổi.
+  let vpRedrawFrame = 0;
+  const scheduleVpRedraw = () => {
+    if (vpRedrawFrame) return;
+    vpRedrawFrame = requestAnimationFrame(() => { vpRedrawFrame = 0; drawVolumeProfile(); });
+  };
+  host.addEventListener('pointermove', scheduleVpRedraw, {capture:true,passive:true});
+  host.addEventListener('touchmove', scheduleVpRedraw, {capture:true,passive:true});
+  host.addEventListener('wheel', scheduleVpRedraw, {capture:true,passive:true});
+  host.addEventListener('pointerup', scheduleVpRedraw, {capture:true,passive:true});
   window.addEventListener('resize',drawVolumeProfile);
+  const vpToggle = $('volumeProfileToggle');
+  if (vpToggle) {
+    const syncToggle = () => {
+      vpToggle.classList.toggle('active', volumeProfileEnabled);
+      vpToggle.setAttribute('aria-pressed', String(volumeProfileEnabled));
+      vpToggle.setAttribute('aria-label', volumeProfileEnabled ? 'Tắt Volume Profile' : 'Bật Volume Profile');
+      vpToggle.title = volumeProfileEnabled ? 'Tắt Volume Profile' : 'Bật Volume Profile';
+    };
+    syncToggle();
+    vpToggle.addEventListener('click', () => { volumeProfileEnabled = !volumeProfileEnabled; syncToggle(); drawVolumeProfile(); });
+  }
   setTimeout(drawVolumeProfile,0);
 })();
  
@@ -2948,6 +2981,9 @@ function renderRsiDivergences(signals, bars) {
 }
 
 let lastBarsSignature = '';
+const volumeColorCache = new Map();
+let volumeColorCacheContext = '';
+let volumeColorCacheLastTime = null;
 let syncing = false, firstLoad = true, autoDirection = 'BUY', pendingOrderType = 'BUY_LIMIT', lastLoadedSymbol = '';
 let activePreset = null;
 
@@ -4726,22 +4762,27 @@ async function load(forceNetwork = false) {
     if (signature !== lastBarsSignature) {
       candleSeries.setData(bars);
       if (indicatorManagerReady) indicatorManager?.setData(bars);
-      // Đồng bộ cách tính volume với MT5: Tick Volume / SMA 11 nến (tính cả nến hiện tại).
-      // Ngưỡng 1.2 lấy từ VolumeAutoRatio trong RSI_Divergence_Realtime.mq5.
-      volumeSeries.setData(bars.filter(b => Number.isFinite(b.volume) && b.volume >= 0).map((b, i) => {
-        const windowBars = bars.slice(i, i + 11);
-        const avgVolume = windowBars.length === 11
-          ? windowBars.reduce((sum, candle) => sum + (Number.isFinite(candle.volume) ? candle.volume : 0), 0) / 11
-          : 0;
-        const volumeRatio = avgVolume > 0 ? b.volume / avgVolume : 0;
-        // Một tông xanh duy nhất; volume càng cao thì độ đậm càng tăng.
-        const opacity = volumeRatio >= 1.8 ? 1 : volumeRatio >= 1.2 ? 0.78 : 0.35;
-        return {
-          time: b.time,
-          value: b.volume,
-          color: `rgba(34,197,139,${opacity})`,
-        };
-      }));
+      // Chỉ phân loại lại màu khi có nến mới hoặc đổi symbol/timeframe.
+      // Dùng SMA 11 nến gần nhất, không dùng dữ liệu tương lai.
+      const colorContext = symbol + '|' + tf;
+      const newestTime = bars.length ? bars[bars.length - 1].time : null;
+      if (colorContext !== volumeColorCacheContext || newestTime !== volumeColorCacheLastTime) {
+        volumeColorCacheContext = colorContext;
+        volumeColorCacheLastTime = newestTime;
+        volumeColorCache.clear();
+        bars.forEach((b, i) => {
+          const windowBars = bars.slice(Math.max(0, i - 10), i + 1);
+          const avgVolume = windowBars.length === 11
+            ? windowBars.reduce((sum, candle) => sum + (Number.isFinite(candle.volume) ? candle.volume : 0), 0) / 11
+            : 0;
+          const ratio = avgVolume > 0 ? b.volume / avgVolume : 0;
+          volumeColorCache.set(b.time, ratio >= 1.8 ? 1 : ratio >= 1.2 ? 0.78 : 0.35);
+        });
+      }
+      volumeSeries.setData(bars.filter(b => Number.isFinite(b.volume) && b.volume >= 0).map(b => ({
+        time: b.time, value: b.volume,
+        color: `rgba(34,197,139,${volumeColorCache.get(b.time) ?? 0.35})`,
+      })));
       rsiSeries.setData(rsi(bars));
       lastBarsSignature = signature;
       liveBar = bars.length ? { ...bars[bars.length - 1] } : null;
