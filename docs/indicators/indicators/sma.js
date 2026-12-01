@@ -1,18 +1,49 @@
-// Đường trung bình đơn giản
+/**
+ * Simple Moving Average — display-only overlay.
+ * Input bars: [{ time, close, ... }]
+ */
 export default {
-  id: 'sma',
-  name: 'SMA',
-  shortName: 'SMA',
-  description: 'Đường trung bình đơn giản theo giá đóng cửa',
-  defaults: { period: 20, color: '#f5c451', lineWidth: 1 },
-  calculate(bars, period) {
-    const out = [];
-    let sum = 0;
-    for (let i = 0; i < bars.length; i++) {
-      sum += bars[i].close;
-      if (i >= period) sum -= bars[i - period].close;
-      if (i >= period - 1) out.push({ time: bars[i].time, value: sum / period });
+  id: "sma",
+  name: "SMA",
+  description: "Đường trung bình động đơn giản",
+  type: "overlay",
+  defaults: { period: 20, color: "#f5c451", lineWidth: 2 },
+  create({ chart, settings }) {
+    let current = { ...settings };
+    const series = chart.addLineSeries({
+      color: current.color,
+      lineWidth: current.lineWidth,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      title: "SMA " + current.period
+    });
+
+    function calculate(bars) {
+      const period = Math.max(1, Math.floor(Number(current.period) || 20));
+      const output = [];
+      for (let i = period - 1; i < bars.length; i++) {
+        let sum = 0, valid = true;
+        for (let j = i - period + 1; j <= i; j++) {
+          const close = Number(bars[j]?.close);
+          if (!Number.isFinite(close)) { valid = false; break; }
+          sum += close;
+        }
+        if (valid) output.push({ time: bars[i].time, value: sum / period });
+      }
+      return output;
     }
-    return out;
-  },
+
+    return {
+      setData(bars) { series.setData(calculate(bars)); },
+      setOptions(next) {
+        current = { ...next };
+        series.applyOptions({
+          color: current.color,
+          lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 2)),
+          title: "SMA " + current.period
+        });
+      },
+      destroy() { chart.removeSeries(series); }
+    };
+  }
 };
