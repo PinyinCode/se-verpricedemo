@@ -1,48 +1,23 @@
-/**
- * Exponential Moving Average — display-only overlay.
- * Input bars: [{ time, close, ... }]
- */
+// Đường trung bình luỹ thừa, khởi tạo bằng SMA của "period" nến đầu
 export default {
-  id: "ema",
-  name: "EMA",
-  description: "Đường trung bình động hàm mũ",
-  type: "overlay",
-  defaults: { period: 20, color: "#55a7ff", lineWidth: 2 },
-  create({ chart, settings }) {
-    let current = { ...settings };
-    const series = chart.addLineSeries({
-      color: current.color,
-      lineWidth: current.lineWidth,
-      priceLineVisible: false,
-      lastValueVisible: true,
-      title: "EMA " + current.period
-    });
-
-    function calculate(bars) {
-      const period = Math.max(1, Math.floor(Number(current.period) || 20));
-      const alpha = 2 / (period + 1);
-      const output = [];
-      let ema = null;
-      for (const bar of bars) {
-        const close = Number(bar?.close);
-        if (!Number.isFinite(close)) continue;
-        ema = ema === null ? close : close * alpha + ema * (1 - alpha);
-        output.push({ time: bar.time, value: ema });
+  id: 'ema',
+  name: 'EMA',
+  shortName: 'EMA',
+  description: 'Đường trung bình luỹ thừa theo giá đóng cửa',
+  defaults: { period: 50, color: '#60a5fa', lineWidth: 1 },
+  calculate(bars, period) {
+    const out = [], k = 2 / (period + 1);
+    let sum = 0, value = 0;
+    for (let i = 0; i < bars.length; i++) {
+      if (i < period) {
+        sum += bars[i].close;
+        if (i < period - 1) continue;
+        value = sum / period;
+      } else {
+        value += (bars[i].close - value) * k;
       }
-      return output;
+      out.push({ time: bars[i].time, value });
     }
-
-    return {
-      setData(bars) { series.setData(calculate(bars)); },
-      setOptions(next) {
-        current = { ...next };
-        series.applyOptions({
-          color: current.color,
-          lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 2)),
-          title: "EMA " + current.period
-        });
-      },
-      destroy() { chart.removeSeries(series); }
-    };
-  }
+    return out;
+  },
 };
