@@ -2477,7 +2477,9 @@ function buildSessionSeparatorCache(width, height) {
       const year=date.getUTCFullYear(), month=date.getUTCMonth()+1, day=date.getUTCDate();
       const stamp=sessionLocalTimeToUtcSeconds(year,month,day,session.hour,session.zone);
       const x=priceChart.timeScale().timeToCoordinate(stamp);
-      if (x != null && x >= 0 && x <= width) {
+      // Giữ nhãn thêm một đoạn khi đường phiên vừa trượt khỏi mép trái;
+      // nhãn sẽ được neo vào mép chart trong drawSessionSeparators().
+      if (x != null && x >= -220 && x <= width) {
         lines.push({x,label:session.label+' '+SESSION_VN_TIME_FORMATTER.format(new Date(stamp*1000))});
       }
       cursor += 86400000;
@@ -2498,13 +2500,14 @@ function drawSessionSeparators(ctx, width, height) {
   ctx.font='600 9px system-ui,sans-serif';
   for (const item of lines) {
     const x=item.x;
-    ctx.strokeStyle='rgba(165,184,207,.42)';
-    ctx.beginPath();ctx.moveTo(Math.round(x)+.5,0);ctx.lineTo(Math.round(x)+.5,timeScaleTop);ctx.stroke();
-    ctx.setLineDash([]);
-    const label=item.label, labelWidth=ctx.measureText(label).width+6;
-    // Neo nhãn trong vùng vẽ nến (không tràn vào thang giá bên phải).
-    // Khi đường phiên sát mép, nhãn trượt theo mép thay vì bị canvas/thang giá che khuất.
+    // Chỉ vẽ đường khi còn nằm trong vùng chart; nhãn vẫn được giữ khi đường vừa ra ngoài mép trái.
     const plotRight=Math.max(4,width-62);
+    if (x >= 0 && x <= plotRight) {
+      ctx.strokeStyle='rgba(165,184,207,.42)';
+      ctx.beginPath();ctx.moveTo(Math.round(x)+.5,0);ctx.lineTo(Math.round(x)+.5,timeScaleTop);ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const label=item.label, labelWidth=ctx.measureText(item.label).width+6;
     const maxLabelWidth=Math.max(0,plotRight-4);
     const drawLabelWidth=Math.min(labelWidth,maxLabelWidth);
     const labelX=Math.max(2,Math.min(plotRight-drawLabelWidth,x+4));
