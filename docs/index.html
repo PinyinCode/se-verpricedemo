@@ -2478,7 +2478,7 @@ function drawSessionSeparators(ctx, width, height) {
         timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
       }).format(new Date(stamp * 1000));
       const label = session.label + ' ' + vnParts;
-      // Đường phân phiên dừng ngay phía trên thanh thời gian; nhãn nằm trong chính thanh thời gian.
+      // Nhãn nằm trong vùng chart, sát phía trên thanh thời gian; không đè lên trục thời gian.
       const timeScaleTop = Math.max(0, height - 24);
       ctx.strokeStyle = 'rgba(165,184,207,.42)';
       ctx.beginPath(); ctx.moveTo(Math.round(x)+.5, 0); ctx.lineTo(Math.round(x)+.5, timeScaleTop); ctx.stroke();
@@ -2487,7 +2487,7 @@ function drawSessionSeparators(ctx, width, height) {
       const tw = ctx.measureText(label).width;
       const labelWidth = tw + 6;
       const labelX = Math.max(2, Math.min(width - labelWidth - 2, x - labelWidth / 2));
-      const labelY = timeScaleTop + 4;
+      const labelY = Math.max(2, timeScaleTop - 17);
       ctx.fillStyle = 'rgba(8,15,27,.88)';
       ctx.fillRect(labelX, labelY, labelWidth, 14);
       ctx.fillStyle = 'rgba(190,205,224,.9)';
