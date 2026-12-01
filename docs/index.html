@@ -2408,6 +2408,8 @@ function drawVolumeProfile() {
   };
   const xAt = time => priceChart.timeScale().timeToCoordinate(time);
 
+  const previousTouchAction=host.style.touchAction;
+  const blockChartEvent=e=>{if(e.cancelable)e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();};
   host.addEventListener('pointerdown',e=>{
     if(volumeProfileMode!=='frvp'||!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0)||!e.target.closest('.tv-lightweight-charts'))return;
     const rect=host.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
@@ -2432,12 +2434,16 @@ function drawVolumeProfile() {
       volumeProfilePicking=true;const p=priceAt(e.clientY);
       volumeProfileFixedRange={draft:true,x1:x,x2:x,y1:y,y2:y,p1:p,p2:p};
     }
+    // While manipulating FRVP, disable browser/chart gestures and capture
+    // the pointer so chart pan/zoom handlers cannot receive this interaction.
+    host.style.touchAction='none';
     try{host.setPointerCapture(e.pointerId);}catch(_){}
-    e.preventDefault();e.stopPropagation();drawVolumeProfile();
+    blockChartEvent(e);drawVolumeProfile();
   },{capture:true,passive:false});
 
   host.addEventListener('pointermove',e=>{
     const p=active;if(!p||p.id!==e.pointerId)return;
+    blockChartEvent(e);
     const rect=host.getBoundingClientRect(),x=Math.max(0,Math.min(rect.width,e.clientX-rect.left));
     const y=Math.max(0,Math.min(rect.height-24,e.clientY-rect.top)),currentPrice=priceAt(e.clientY);
     if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)>5)p.moved=true;
@@ -2464,11 +2470,12 @@ function drawVolumeProfile() {
       const from=volumeProfileBars[a]?.time??p.original.from,to=volumeProfileBars[b]?.time??p.original.to;
       if(from!=null&&to!=null&&top!==bottom)volumeProfileFixedRange={from:Math.min(from,to),to:Math.max(from,to),top,bottom};
     }
-    p.lastX=e.clientX;p.lastY=e.clientY;drawVolumeProfile();e.preventDefault();e.stopPropagation();
+    p.lastX=e.clientX;p.lastY=e.clientY;drawVolumeProfile();
   },{capture:true,passive:false});
 
   function end(e){
-    const p=active;if(!p||p.id!==e.pointerId)return;active=null;
+    const p=active;if(!p||p.id!==e.pointerId)return;
+    blockChartEvent(e);active=null;host.style.touchAction=previousTouchAction;
     if(p.action==='draw'&&volumeProfileFixedRange?.draft){
       const from=timeAt(p.startX),to=timeAt(e.clientX),p1=volumeProfileFixedRange.p1,p2=priceAt(e.clientY);
       if(Math.abs(e.clientX-p.startX)>=8&&Math.abs(e.clientY-p.startY)>=8&&from!=null&&to!=null&&from!==to&&p1!=null&&p2!=null&&p1!==p2){
@@ -2481,12 +2488,13 @@ function drawVolumeProfile() {
       if(panel?.querySelector('#vpModeVrvp'))panel.querySelector('#vpModeVrvp').checked=true;
       if(panel?.querySelector('#vpModeFrvp'))panel.querySelector('#vpModeFrvp').checked=false;
     }else if(p.original&&p.moved)volumeProfileRangeLocked=true;
-    volumeProfilePicking=false;volumeProfilePickedAt=Date.now();drawVolumeProfile();e.preventDefault();e.stopPropagation();
+    volumeProfilePicking=false;volumeProfilePickedAt=Date.now();drawVolumeProfile();
   }
   host.addEventListener('pointerup',end,{capture:true,passive:false});
+  host.addEventListener('wheel',e=>{if(active)blockChartEvent(e);},{capture:true,passive:false});
   host.addEventListener('pointercancel',e=>{
     if(active?.id!==e.pointerId)return;
-    active=null; volumeProfilePicking=false;
+    blockChartEvent(e);active=null;host.style.touchAction=previousTouchAction;volumeProfilePicking=false;
     if(volumeProfileFixedRange?.draft)volumeProfileFixedRange=null;
     drawVolumeProfile();
   },{capture:true,passive:true});
