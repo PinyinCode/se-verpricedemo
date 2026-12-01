@@ -2478,14 +2478,20 @@ function drawSessionSeparators(ctx, width, height) {
         timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
       }).format(new Date(stamp * 1000));
       const label = session.label + ' ' + vnParts;
+      // Đường phân phiên dừng ngay phía trên thanh thời gian; nhãn nằm trong chính thanh thời gian.
+      const timeScaleTop = Math.max(0, height - 24);
       ctx.strokeStyle = 'rgba(165,184,207,.42)';
-      ctx.beginPath(); ctx.moveTo(Math.round(x)+.5, 0); ctx.lineTo(Math.round(x)+.5, height-1); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(Math.round(x)+.5, 0); ctx.lineTo(Math.round(x)+.5, timeScaleTop); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(8,15,27,.72)';
+      ctx.font = '600 9px system-ui,sans-serif';
       const tw = ctx.measureText(label).width;
-      ctx.fillRect(x+3, 5, tw+6, 13);
-      ctx.fillStyle = 'rgba(190,205,224,.82)';
-      ctx.fillText(label, x+6, 14);
+      const labelWidth = tw + 6;
+      const labelX = Math.max(2, Math.min(width - labelWidth - 2, x - labelWidth / 2));
+      const labelY = timeScaleTop + 4;
+      ctx.fillStyle = 'rgba(8,15,27,.88)';
+      ctx.fillRect(labelX, labelY, labelWidth, 14);
+      ctx.fillStyle = 'rgba(190,205,224,.9)';
+      ctx.fillText(label, labelX + 3, labelY + 10);
       ctx.setLineDash([3,5]);
     }
   }
