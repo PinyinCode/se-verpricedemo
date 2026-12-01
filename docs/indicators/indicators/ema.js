@@ -7,21 +7,21 @@ export default {
   name: "EMA",
   description: "Đường trung bình động hàm mũ",
   type: "overlay",
-  defaults: { period: 20, color: "#55a7ff", lineWidth: 2 },
+  defaults: { period: 20, color: "#55a7ff", lineWidth: 1 },
   create({ chart, settings, series: pooledSeries = null }) {
     let current = { ...settings };
     const series = pooledSeries || chart.addLineSeries({
       color: current.color,
       lineWidth: current.lineWidth,
       priceLineVisible: false,
-      lastValueVisible: true,
+      lastValueVisible: false,
       title: "EMA " + current.period
     });
     if (pooledSeries) {
       series.applyOptions({
         visible: true,
         color: current.color,
-        lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 2)),
+        lineWidth: Math.max(1, Math.min(4, Number(current.lineWidth) || 1)),
         priceLineVisible: false,
         lastValueVisible: true,
         title: "EMA " + current.period
