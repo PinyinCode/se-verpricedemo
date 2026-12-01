@@ -1109,8 +1109,9 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
 @keyframes refresh-spin{to{transform:rotate(360deg)}}
 
 /* Indicator manager UI */
-#indicatorManagerButton{border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px;padding:6px 9px;font-size:11px;font-weight:700;white-space:nowrap}
-#indicatorManagerButton.active{border-color:#22c58b;color:#22c58b}
+#indicatorManagerButton{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px;white-space:nowrap}
+#indicatorManagerButton span{font:italic 700 17px/1 Georgia,serif;letter-spacing:-1.2px}
+#indicatorManagerButton.active{border-color:#22c58b;color:#22c58b;background:rgba(34,197,139,.1)}
 #indicatorManagerPanel{position:fixed;z-index:10050;top:72px;right:14px;width:min(340px,calc(100vw - 24px));max-height:min(70vh,620px);overflow:auto;background:#111c2e;border:1px solid #34445c;border-radius:12px;box-shadow:0 16px 48px #0009;color:#dce8f7;padding:13px;display:none}
 #indicatorManagerPanel.open{display:block}
 .indicator-panel-head{display:flex;align-items:center;justify-content:space-between;font-weight:800;margin-bottom:10px}
@@ -1245,7 +1246,6 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
             <div class="panel-head chart-head">
               <div class="chart-pickers">
                 <strong id="chartTitle">EURUSD · M15</strong>
-                <button id="indicatorManagerButton" type="button" aria-expanded="false">INDICATORS</button>
                 <select id="symbol">
                   <option>EURUSD</option>
                   <option>GBPUSD</option>
@@ -1260,6 +1260,7 @@ body.trade-fullscreen .chart-stage #tradePanelToggle.floating-trade-toggle{left:
                   <option>M15</option>
                   <option>H1</option>
                 </select>
+                <button id="indicatorManagerButton" type="button" aria-expanded="false" aria-label="Chỉ báo kỹ thuật" title="Chỉ báo kỹ thuật"><span aria-hidden="true">ƒx</span></button>
               </div>
               <div class="chart-actions">
                 <div class="chart-actions-primary">
