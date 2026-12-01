@@ -775,28 +775,46 @@ void PublishScanStatus()
       raw=FileReadString(file);
       FileClose(file);
    }
+
    string fields[];
    int fieldCount=StringSplit(raw,'#',fields);
    datetime scanTime=0;
-   string symbolsJson="[]";
    if(fieldCount>=1) scanTime=(datetime)StringToInteger(fields[0]);
+
+   string scanSymbols[];
+   ArrayResize(scanSymbols,0);
    if(fieldCount>=2 && scanTime>0 && NowGmt7()-scanTime<=30)
    {
       string entries[];
       int entryCount=StringSplit(fields[1],';',entries);
-      string jsonItems="";
       for(int i=0;i<entryCount;i++)
       {
          string pair[];
          if(StringSplit(entries[i],'|',pair)<2) continue;
-         string item=pair[0]+" "+pair[1];
-         if(item==" ") continue;
-         if(jsonItems!="") jsonItems+=",";
-         jsonItems+="\""+JsonEscape(item)+"\"";
+         string symbol=TrimUpper(pair[0]);
+         string tf=TrimUpper(pair[1]);
+         if(symbol=="" || tf=="") continue;
+         AddUniqueSymbol(scanSymbols,symbol);
       }
-      symbolsJson="["+jsonItems+"]";
    }
-   string body="{\"component\":\"AI-OOP-V8\",\"symbols\":"+symbolsJson+"}";
+
+   // Scan file rong/het han: dung cung fallback Market Watch voi candle feed.
+   // Khong gui scan rong trong khi BuildChartTargets van co the dang gui candles.
+   if(ArraySize(scanSymbols)==0)
+   {
+      string fallbackSymbols[];
+      CollectSymbolsFromCsvOrMarketWatch(FallbackSymbols,fallbackSymbols,true);
+      for(int i=0;i<ArraySize(fallbackSymbols);i++)
+         AddUniqueSymbol(scanSymbols,fallbackSymbols[i]);
+   }
+
+   string jsonItems="";
+   for(int i=0;i<ArraySize(scanSymbols);i++)
+   {
+      if(jsonItems!="") jsonItems+=",";
+      jsonItems+="\\""+JsonEscape(scanSymbols[i])+"\\"";
+   }
+   string body="{\\"component\\":\\"AI-OOP-V8\\",\\"symbols\\":["+jsonItems+"]}";
    if(body == g_lastScanPayload && !Due(g_lastScanSent,10)) return;
 
    string response; int status;
