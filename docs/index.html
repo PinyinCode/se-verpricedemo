@@ -2618,6 +2618,7 @@ function drawVolumeProfile() {
       const panel=$('indicatorManagerPanel');
       if(panel?.querySelector('#vpModeVrvp'))panel.querySelector('#vpModeVrvp').checked=true;
       if(panel?.querySelector('#vpModeFrvp'))panel.querySelector('#vpModeFrvp').checked=false;
+      $('volumeProfileMenu')?.querySelectorAll('[data-vp-mode]').forEach(item=>item.classList.toggle('active',item.dataset.vpMode==='vrvp'));
     }else if(p.original&&p.moved)volumeProfileRangeLocked=true;
     volumeProfilePicking=false;volumeProfilePickedAt=Date.now();drawVolumeProfile();
   }
@@ -2645,11 +2646,15 @@ function drawVolumeProfile() {
   const vpToggle = $('volumeProfileToggle');
   const vpMenu = $('volumeProfileMenu');
   const syncToggle = () => {
-    if (!vpToggle) return;
-    vpToggle.classList.toggle('active', volumeProfileEnabled);
-    vpToggle.setAttribute('aria-pressed', String(volumeProfileEnabled));
-    vpToggle.setAttribute('aria-expanded', String(!!vpMenu?.classList.contains('open')));
-    vpToggle.title = 'Chọn VRVP / FRVP';
+    if (vpToggle) {
+      vpToggle.classList.toggle('active', volumeProfileEnabled);
+      vpToggle.setAttribute('aria-pressed', String(volumeProfileEnabled));
+      vpToggle.setAttribute('aria-expanded', String(!!vpMenu?.classList.contains('open')));
+      vpToggle.title = 'Chọn VRVP / FRVP';
+    }
+    vpMenu?.querySelectorAll('[data-vp-mode]').forEach(item => item.classList.toggle('active', item.dataset.vpMode === volumeProfileMode));
+    const visibility = vpMenu?.querySelector('[data-vp-visible]');
+    if (visibility) visibility.textContent = volumeProfileEnabled ? 'Ẩn Volume Profile' : 'Hiện Volume Profile';
   };
   const closeVpMenu = () => { vpMenu?.classList.remove('open'); syncToggle(); };
   if (vpToggle && vpMenu) {
