@@ -2332,24 +2332,49 @@ function drawVolumeProfile() {
 }
 
 (function initVolumeProfileControls() {
-  $('priceChart').addEventListener('click', e => {
-    if (!volumeProfilePicking || e.target.closest('button')) return;
-    const rect = $('priceChart').getBoundingClientRect();
-    const logical = priceChart.timeScale().coordinateToLogical(e.clientX - rect.left);
+  const chartHost = $('priceChart');
+  let pickPointerStart = null;
+
+  function selectVolumeProfilePoint(clientX) {
+    if (!volumeProfilePicking) return;
+    const rect = chartHost.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const logical = priceChart.timeScale().coordinateToLogical(x);
     if (logical == null || !Number.isFinite(logical)) return;
     const index = Math.max(0, Math.min(volumeProfileBars.length - 1, Math.round(logical)));
     const bar = volumeProfileBars[index];
     if (!bar) return;
+
     if (!volumeProfileFixedRange || volumeProfileFixedRange.pending) {
       volumeProfileFixedRange = { from: bar.time, to: bar.time, pending: true };
     } else {
       volumeProfileFixedRange = { from: volumeProfileFixedRange.from, to: bar.time };
       volumeProfilePicking = false;
       volumeProfileFixedVisible = true;
-      $('vpFixedToggle').checked = true;
+      const fixedToggle = $('vpFixedToggle');
+      if (fixedToggle) fixedToggle.checked = true;
     }
     drawVolumeProfile();
-  });
+  }
+
+  // Pointer events cover touch, pen and mouse. A small movement threshold
+  // distinguishes a tap from chart panning/dragging on mobile.
+  chartHost.addEventListener('pointerdown', e => {
+    if (!volumeProfilePicking || !e.isPrimary || e.target.closest('button')) return;
+    pickPointerStart = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  }, { capture: true, passive: true });
+
+  chartHost.addEventListener('pointerup', e => {
+    const start = pickPointerStart;
+    pickPointerStart = null;
+    if (!start || start.id !== e.pointerId || !volumeProfilePicking) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) return;
+    if (e.target.closest('button')) return;
+    selectVolumeProfilePoint(e.clientX);
+  }, { capture: true, passive: true });
+
+  chartHost.addEventListener('pointercancel', () => { pickPointerStart = null; }, { passive: true });
+
   priceChart.timeScale().subscribeVisibleLogicalRangeChange(drawVolumeProfile);
   priceChart.subscribeCrosshairMove(() => { if (volumeProfileVisible || volumeProfileFixedVisible) drawVolumeProfile(); });
   window.addEventListener('resize', drawVolumeProfile);
