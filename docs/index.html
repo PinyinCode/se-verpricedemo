@@ -4223,14 +4223,12 @@ async function load(forceNetwork = false) {
           ? windowBars.reduce((sum, candle) => sum + (Number.isFinite(candle.volume) ? candle.volume : 0), 0) / 11
           : 0;
         const volumeRatio = avgVolume > 0 ? b.volume / avgVolume : 0;
-        const isUp = b.close >= b.open;
-        const normalColor = isUp ? 'rgba(34,197,139,.42)' : 'rgba(240,107,126,.42)';
-        const highlightColor = isUp ? 'rgba(34,197,139,.92)' : 'rgba(240,107,126,.92)';
-        const spikeColor = isUp ? 'rgba(34,197,139,1)' : 'rgba(240,107,126,1)';
+        // Một tông xanh duy nhất; volume càng cao thì độ đậm càng tăng.
+        const opacity = volumeRatio >= 1.8 ? 1 : volumeRatio >= 1.2 ? 0.78 : 0.35;
         return {
           time: b.time,
           value: b.volume,
-          color: volumeRatio >= 1.8 ? spikeColor : volumeRatio >= 1.2 ? highlightColor : normalColor,
+          color: `rgba(34,197,139,${opacity})`,
         };
       }));
       rsiSeries.setData(rsi(bars));
