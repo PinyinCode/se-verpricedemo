@@ -2324,6 +2324,29 @@ function findBarAtTime(targetTime, bars) {
   }
   return best;
 }
+// Cực trị giá và cực trị RSI có thể nằm ở nến khác mốc thời gian của tín hiệu:
+// dịch điểm vẽ tới đúng nến lân cận để đường chạm đỉnh/đáy nến và nằm trên đường RSI.
+function snapPriceTime(t, price, isBull, bars) {
+  const at = bars.findIndex(b => b.time === nearestTime(t, bars));
+  if (at < 0) return t;
+  const tolerance = Math.abs(price) * 1e-7;
+  for (const step of [0, -1, 1]) {
+    const bar = bars[at + step];
+    if (bar && Math.abs((isBull ? bar.low : bar.high) - price) <= tolerance) return bar.time;
+  }
+  return bars[at].time;
+}
+function snapRsiTime(t, value, rsiData) {
+  const at = rsiData.findIndex(p => p.time === nearestTime(t, rsiData));
+  if (at < 0) return t;
+  let best = rsiData[at], delta = Math.abs(best.value - value);
+  // vùng realtime của indicator rộng 3 nến
+  for (let i = Math.max(0, at - 2); i <= Math.min(rsiData.length - 1, at + 2); i++) {
+    const d = Math.abs(rsiData[i].value - value);
+    if (d < delta - 0.5) { best = rsiData[i]; delta = d; }
+  }
+  return delta <= 1.5 ? best.time : rsiData[at].time;
+}
 function renderRsiDivergences(signals, bars) {
   clearDivergenceLines();
   if (!bars.length) return;
@@ -2360,10 +2383,10 @@ function renderRsiDivergences(signals, bars) {
         color, lineWidth: width, lineStyle,
         priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, pointMarkersVisible: true,
       });
-      series.setData([
-        { time: nearestTime(t1, bars), value: v1 },
-        { time: nearestTime(t2, bars), value: v2 },
-      ]);
+      const r1 = snapRsiTime(t1, v1, rsiData), r2 = snapRsiTime(t2, v2, rsiData);
+      series.setData(r2 > r1
+        ? [{ time: r1, value: v1 }, { time: r2, value: v2 }]
+        : [{ time: nearestTime(t1, bars), value: v1 }, { time: nearestTime(t2, bars), value: v2 }]);
       divergenceSeries.push(series);
     }
 
@@ -2373,10 +2396,10 @@ function renderRsiDivergences(signals, bars) {
         color, lineWidth: width, lineStyle,
         priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, pointMarkersVisible: true,
       });
-      priceLine.setData([
-        { time: nearestTime(t1, bars), value: p1 },
-        { time: nearestTime(t2, bars), value: p2 },
-      ]);
+      const c1 = snapPriceTime(t1, p1, isBull, bars), c2 = snapPriceTime(t2, p2, isBull, bars);
+      priceLine.setData(c2 > c1
+        ? [{ time: c1, value: p1 }, { time: c2, value: p2 }]
+        : [{ time: nearestTime(t1, bars), value: p1 }, { time: nearestTime(t2, bars), value: p2 }]);
       priceDivergenceSeries.push(priceLine);
     } else if (isRealtime) {
       // Line phân kỳ realtime dự phòng khi chỉ có mốc signal_time / price2
@@ -3366,7 +3389,7 @@ function showRealtimeToast(s, { open = false } = {}) {
     $('priceChart').appendChild(toast);
   }
   // Chỉ dựng lại nội dung khi đổi, tránh mất thao tác chạm sau mỗi lần đồng bộ
-  const sig = signalKey(s) + '#' + total + '#' + digitsFor(s.symbol);
+  const sig = signalKey(s) + '#' + total + '#' + digitsFor(s.symbol) + '#' + s.price2;
   if (toast.dataset.sig !== sig) {
     toast.dataset.sig = sig;
     const isBuy = s.direction === 'BUY';
@@ -3404,7 +3427,7 @@ function showRealtimeToast(s, { open = false } = {}) {
 function renderRealtimeList() {
   $('rtListTitle').textContent = 'TÍN HIỆU REALTIME HÔM NAY (' + rtSignals.length + ')';
   const body = $('rtListBody');
-  const sig = rtSignals.map(s => signalKey(s) + ':' + digitsFor(s.symbol)).join(';');
+  const sig = rtSignals.map(s => signalKey(s) + ':' + digitsFor(s.symbol) + ':' + s.price2).join(';');
   if (body.dataset.sig === sig) return;
   body.dataset.sig = sig;
   const scroll = body.scrollTop;
@@ -3829,8 +3852,12 @@ function renderSignals(signals, bars) {
 // marker click được nhận ổn định trên mọi phiên bản Safari/iOS.
 const chartTouchHost = $('priceChart');
 let chartSignalPointerStart = null;
+// popup RT, nút TRADE, phiếu lệnh, bảng D1... đều nằm trong #priceChart: chỉ nhận chạm trên chính biểu đồ
+const isChartSurface = target => !!(target && target.closest && target.closest('.tv-lightweight-charts'));
 chartTouchHost.addEventListener('pointerdown', event => {
+  chartSignalPointerStart = null;
   if (event.pointerType === 'mouse' && event.button !== 0) return;
+  if (!isChartSurface(event.target)) return;
   chartSignalPointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId };
 }, { passive: true });
 chartTouchHost.addEventListener('pointerup', event => {
