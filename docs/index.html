@@ -2526,9 +2526,10 @@ function drawSessionSeparators(ctx, width, height) {
     ctx.save();
     ctx.beginPath();ctx.rect(cellLeft,0,cellWidth,height);ctx.clip();
     ctx.fillStyle='rgba(8,15,27,.92)';
-    ctx.fillRect(Math.max(cellLeft,labelX),labelY,Math.max(0,Math.min(labelWidth,cellRight-labelX)),14);
+    // Khung và chữ dùng cùng một tọa độ dịch chuyển; clipping theo ô
+    // phiên sẽ che đồng thời cả nền lẫn ký tự ở ranh giới.
+    ctx.fillRect(labelX,labelY,labelWidth,14);
     ctx.fillStyle='rgba(190,205,224,.95)';
-    ctx.beginPath();ctx.rect(Math.max(cellLeft,labelX+3),labelY,Math.max(0,Math.min(labelWidth-6,cellRight-labelX-6)),14);ctx.clip();
     ctx.fillText(label,labelX+3,labelY+10);
     ctx.restore();
     ctx.setLineDash([3,5]);
