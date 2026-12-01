@@ -2518,17 +2518,11 @@ function drawSessionSeparators(ctx, width, height) {
     const cellRight=Math.max(cellLeft,Math.min(plotRight,item.cellRight ?? plotRight));
     const cellWidth=Math.max(0,cellRight-cellLeft);
     const drawLabelWidth=Math.min(labelWidth,cellWidth);
-    // Nhãn bám vào đường phiên của nó. Khi mép chart ép nhãn ngược
-    // về đường này, phần chữ bị clip dần tại đường giao phiên; không
-    // thể tràn sang ô của phiên kế tiếp.
-    // Mép phải: nhãn bị đẩy lùi vào trong như trước.
-    // Mép trái: khi đường phiên vượt khỏi viewport, đẩy cả nhãn sang
-    // phải theo đúng quãng đường vượt mép; dừng tại đường phiên kế tiếp
-    // để clipping làm chữ khuất dần trong ranh giới ô của nó.
+    // Khi bị ép ở mép trái/phải, nhãn neo cố định vào chính mép đó.
+    // Phần nền và chữ vẫn được clip cùng nhau trong ô phiên tương ứng.
     const leftEdge=2;
-    const rightLimit=Math.max(leftEdge,cellRight);
     const labelX=x<0
-      ? Math.min(rightLimit, leftEdge + (-x) + 2)
+      ? leftEdge
       : Math.min(x+4, plotRight-labelWidth);
     const labelY=Math.max(2,timeScaleTop-17);
     ctx.save();
