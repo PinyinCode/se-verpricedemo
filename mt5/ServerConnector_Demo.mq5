@@ -812,9 +812,9 @@ void PublishScanStatus()
    for(int i=0;i<ArraySize(scanSymbols);i++)
    {
       if(jsonItems!="") jsonItems+=",";
-      jsonItems+="\\""+JsonEscape(scanSymbols[i])+"\\"";
+      jsonItems+="\""+JsonEscape(scanSymbols[i])+"\"";
    }
-   string body="{\\"component\\":\\"AI-OOP-V8\\",\\"symbols\\":["+jsonItems+"]}";
+   string body="{\"component\":\"AI-OOP-V8\",\"symbols\":["+jsonItems+"]}";
    if(body == g_lastScanPayload && !Due(g_lastScanSent,10)) return;
 
    string response; int status;
