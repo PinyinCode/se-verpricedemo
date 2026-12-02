@@ -113,11 +113,11 @@ function init(){
   const cfg=window.FOREX_FIREBASE_CONFIG;
   if(!cfg||!cfg.apiKey||!cfg.projectId)throw new Error('Thiếu cấu hình Firebase trong config.js.');
   if(typeof firebase==='undefined'||!firebase.apps)throw new Error('Firebase SDK chưa tải được. Kiểm tra kết nối mạng hoặc CDN.');
-  const app=firebase.apps.length?firebase.app():firebase.initializeApp(cfg);
-  // Dùng Auth/Firestore trực tiếp từ app compat để tránh auth() trả về null
-  // do namespace mặc định chưa sẵn sàng trên một số trình duyệt.
-  auth=app.auth();
-  db=app.firestore();
+  if(!firebase.apps.length)firebase.initializeApp(cfg);
+  // Firebase v10 compat khởi tạo dịch vụ qua namespace firebase.auth()
+  // và firebase.firestore(); FirebaseApp không phải nơi lấy service compat.
+  auth=firebase.auth();
+  db=firebase.firestore();
   if(!auth||typeof auth.onAuthStateChanged!=='function')throw new Error('Không khởi tạo được Firebase Authentication. Kiểm tra firebase-auth-compat.js.');
   if(!db||typeof db.collection!=='function')throw new Error('Không khởi tạo được Firestore. Kiểm tra firebase-firestore-compat.js.');
   // Firebase Auth trên trình duyệt mặc định lưu phiên bằng LOCAL.
@@ -127,6 +127,7 @@ function init(){
  }catch(e){lock(e.message||String(e));}
 }
 googleBtn.addEventListener('click',async()=>{
+ if(!auth){show('Firebase Authentication chưa khởi tạo. Tải lại trang hoặc kiểm tra kết nối Firebase.');return;}
  try{
   show('Đang mở Google...');
   const provider=new firebase.auth.GoogleAuthProvider();
@@ -136,6 +137,7 @@ googleBtn.addEventListener('click',async()=>{
 });
 form.addEventListener('submit',async e=>{
  e.preventDefault();
+ if(!auth){show('Firebase Authentication chưa khởi tạo. Tải lại trang hoặc kiểm tra kết nối Firebase.');return;}
  const email=emailEl.value.trim().toLowerCase(),password=passEl.value;
  if(!email||!password){show('Nhập email và mật khẩu.');return;}
  saveRememberedEmail(email);
@@ -146,6 +148,7 @@ form.addEventListener('submit',async e=>{
 });
 document.getElementById('accountForgotBtn').addEventListener('click',async()=>{
  const email=emailEl.value.trim();
+ if(!auth){show('Firebase Authentication chưa khởi tạo. Tải lại trang hoặc kiểm tra kết nối Firebase.');return;}
  if(!email){show('Nhập email trước khi yêu cầu đặt lại mật khẩu.');return;}
  try{await auth.sendPasswordResetEmail(email);show('Đã gửi email đặt lại mật khẩu.');}
  catch(e){show(firebaseError(e));}
@@ -153,6 +156,7 @@ document.getElementById('accountForgotBtn').addEventListener('click',async()=>{
 document.getElementById('accountSignOutBtn').addEventListener('click',async()=>{
  clearAuthCache();
  lock('Đang đăng xuất...');
+ if(!auth){show('Firebase Authentication chưa khởi tạo.');return;}
  try{await auth.signOut();}catch(e){show(firebaseError(e));}
 });
 rememberEmailEl.addEventListener('change',()=>saveRememberedEmail(emailEl.value.trim().toLowerCase()));
