@@ -1151,6 +1151,40 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-pickers strong{font-
 body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions .primary-chart-action{min-width:60px!important;padding-left:7px!important;padding-right:7px!important;letter-spacing:.2px!important}
 body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button{min-width:24px!important;padding-left:5px!important;padding-right:5px!important}
 
+
+/* Spider scanner: lớp hiển thị độc lập, không can thiệp chart interaction */
+#spiderScanner{position:absolute;z-index:18;top:58px;right:10px;width:min(238px,calc(100% - 20px));max-height:42%;overflow:auto;padding:9px 10px;border:1px solid rgba(74,222,190,.35);border-radius:12px;background:rgba(5,16,29,.88);backdrop-filter:blur(8px);color:#dce9f7;font:11px/1.35 system-ui,sans-serif;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#spiderScanner .sp-head{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+#spiderScanner .sp-title{font-size:10px;font-weight:850;letter-spacing:.11em;color:#8ee9d1}
+#spiderScanner .sp-state{margin-left:auto;color:#8aa3b9;font-size:9px}
+#spiderScanner .spider{width:27px;height:24px;position:relative;flex:none;filter:drop-shadow(0 0 5px rgba(45,212,191,.55));animation:spiderBob 1.8s ease-in-out infinite}
+#spiderScanner .spider:before{content:"";position:absolute;width:12px;height:10px;left:7px;top:7px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#e5fff8 0 10%,#39d7bd 25%,#087f86 75%);box-shadow:0 0 8px #31d6c0}
+#spiderScanner .spider:after{content:"";position:absolute;width:5px;height:5px;left:18px;top:3px;border-radius:50%;background:#7dfbea;box-shadow:0 0 8px #7dfbea}
+#spiderScanner .sp-legs{position:absolute;inset:2px 0}
+#spiderScanner .sp-legs i{position:absolute;width:11px;height:1.5px;background:#55d9c5;transform-origin:right center;left:0;top:7px;animation:spiderLeg .65s ease-in-out infinite alternate}
+#spiderScanner .sp-legs i:nth-child(2){top:11px;animation-delay:.12s}
+#spiderScanner .sp-legs i:nth-child(3){top:15px;animation-delay:.24s}
+#spiderScanner .sp-legs i:nth-child(4){left:15px;top:7px;transform-origin:left center;animation-delay:.08s}
+#spiderScanner .sp-legs i:nth-child(5){left:15px;top:11px;transform-origin:left center;animation-delay:.2s}
+#spiderScanner .sp-legs i:nth-child(6){left:15px;top:15px;transform-origin:left center;animation-delay:.32s}
+#spiderScanner .sp-scan{height:2px;overflow:hidden;border-radius:3px;background:rgba(70,120,140,.22);margin:5px 0 7px}
+#spiderScanner .sp-scan:after{content:"";display:block;width:28%;height:100%;background:#42dfc5;box-shadow:0 0 8px #42dfc5;animation:spiderSweep 2.4s linear infinite}
+#spiderScanner .sp-main{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+#spiderScanner .sp-dir{font-weight:900;font-size:12px;color:#4adeb5}
+#spiderScanner .sp-dir.sell{color:#fb7185}
+#spiderScanner .sp-type{margin-left:auto;padding:2px 5px;border-radius:5px;background:rgba(90,120,150,.2);color:#a9bfd3;font-size:9px}
+#spiderScanner .sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#spiderScanner .sp-cell{min-width:0;padding:5px 6px;border-radius:6px;background:rgba(125,160,190,.08)}
+#spiderScanner .sp-cell span{display:block;color:#8198ad;font-size:9px;margin-bottom:2px}
+#spiderScanner .sp-cell b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;color:#e4edf7}
+#spiderScanner .sp-score{color:#67e8c4!important}
+#spiderScanner .sp-empty{color:#91a4b8;font-size:10px;padding:4px 0}
+@keyframes spiderBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes spiderLeg{from{transform:rotate(-18deg)}to{transform:rotate(18deg)}}
+@keyframes spiderSweep{from{transform:translateX(-110%)}to{transform:translateX(380%)}}
+@media(max-width:600px){#spiderScanner{top:52px;right:6px;width:min(205px,calc(100% - 12px));padding:7px 8px;max-height:38%}#spiderScanner .sp-cell{padding:4px 5px}}
+@media(prefers-reduced-motion:reduce){#spiderScanner *,#spiderScanner *:before,#spiderScanner *:after{animation:none!important}}
+
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -3122,6 +3156,66 @@ function snapRsiTime(t, value, rsiData) {
   }
   return delta <= 1.5 ? best.time : rsiData[at].time;
 }
+
+function ensureSpiderScanner() {
+  const host = $('priceChart');
+  if (!host || $('spiderScanner')) return $('spiderScanner');
+  const panel = document.createElement('section');
+  panel.id = 'spiderScanner';
+  panel.setAttribute('aria-label', 'Spider scanner - dữ liệu phân kỳ');
+  panel.innerHTML = '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b class="sp-title">SPIDER SCANNER</b><span class="sp-state">ĐANG QUÉT</span></div><div class="sp-scan"></div><div class="sp-empty">Đang chờ dữ liệu phân kỳ…</div>';
+  host.appendChild(panel);
+  return panel;
+}
+function updateSpiderScanner(signals) {
+  const panel = ensureSpiderScanner();
+  if (!panel) return;
+  const list = Array.isArray(signals) ? signals.filter(Boolean) : [];
+  const latest = list.slice().sort((a,b) =>
+    Number(b.signal_time || b.time2 || 0) - Number(a.signal_time || a.time2 || 0)
+  )[0];
+  if (!latest) {
+    panel.querySelector('.sp-state').textContent = 'ĐANG QUÉT';
+    panel.querySelector('.sp-empty')?.remove();
+    if (!panel.querySelector('.sp-empty')) {
+      const empty = document.createElement('div');
+      empty.className = 'sp-empty';
+      empty.textContent = 'Chưa có bản ghi phân kỳ trong dữ liệu nhận được.';
+      panel.appendChild(empty);
+    }
+    return;
+  }
+  const dir = String(latest.direction || '').toUpperCase();
+  const buy = dir === 'BUY';
+  const val = (v, digits=2) => {
+    const n = Number(v);
+    return v !== null && v !== undefined && v !== '' && Number.isFinite(n) ? n.toFixed(digits) : '—';
+  };
+  const price = v => {
+    const n = Number(v);
+    return v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n > 0
+      ? fmtPrice(n, latest.symbol || $('symbol')?.value || '') : '—';
+  };
+  const score = val(latest.score,0);
+  const volumeRatio = val(latest.volume_ratio,2);
+  panel.querySelector('.sp-state').textContent = 'ĐÃ NHẬN DỮ LIỆU';
+  panel.innerHTML = '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b class="sp-title">SPIDER SCANNER</b><span class="sp-state">ĐÃ NHẬN DỮ LIỆU</span></div>'
+    + '<div class="sp-scan"></div>'
+    + '<div class="sp-main"><b class="sp-dir '+(buy?'':'sell')+'">'+(buy?'▲ BUY':dir==='SELL'?'▼ SELL':'—')+'</b>'
+    + '<span>'+esc(String(latest.symbol || '—'))+' · '+esc(String(latest.timeframe || '—'))+'</span>'
+    + '<span class="sp-type">'+esc(String(latest.signal_type || '—'))+'</span></div>'
+    + '<div class="sp-grid">'
+    + '<div class="sp-cell"><span>Divergence</span><b>'+esc(String(latest.divergence || '—'))+'</b></div>'
+    + '<div class="sp-cell"><span>Score</span><b class="sp-score">'+(score==='—'?'—':score+'/100')+'</b></div>'
+    + '<div class="sp-cell"><span>Price pivot 1</span><b>'+esc(price(latest.price1))+'</b></div>'
+    + '<div class="sp-cell"><span>Price pivot 2</span><b>'+esc(price(latest.price2))+'</b></div>'
+    + '<div class="sp-cell"><span>RSI pivot 1</span><b>'+esc(val(latest.rsi1,2))+'</b></div>'
+    + '<div class="sp-cell"><span>RSI pivot 2</span><b>'+esc(val(latest.rsi2,2))+'</b></div>'
+    + '<div class="sp-cell"><span>Volume ratio</span><b>'+(volumeRatio==='—'?'—':volumeRatio+'x')+'</b></div>'
+    + '<div class="sp-cell"><span>Pivot time</span><b>'+esc(latest.time2 ? new Date(Number(latest.time2)*1000).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit'}) : '—')+'</b></div>'
+    + '</div>';
+}
+
 function renderRsiDivergences(signals, bars) {
   clearDivergenceLines();
   if (!bars.length) return;
@@ -5028,6 +5122,7 @@ async function load(forceNetwork = false) {
     rememberBrokerOffset(data.broker_offset_sec);
     renderSignals(data.signals || [], bars);
     renderRsiDivergences(data.signals || [], bars);
+    updateSpiderScanner(data.signals || []);
 
     if (bars.length) {
       const symbolChanged = lastLoadedSymbol !== symbol;
@@ -5332,6 +5427,7 @@ async function refreshChartPositions() {
     rememberBrokerOffset(d.broker_offset_sec);
     syncSymbolOptionsFromScanStatus(d.scan_status);
     if (Array.isArray(d.today_signals)) applyRealtimeList(d.today_signals);
+    if (Array.isArray(d.today_signals) && d.today_signals.length) updateSpiderScanner(d.today_signals);
     const openList = Array.isArray(d.mt5_positions) ? d.mt5_positions : [];
     const pendingList = Array.isArray(d.mt5_pending_orders) ? d.mt5_pending_orders : [];
     const snapshotAge = d.mt5_snapshot_updated_at ? Math.max(0, Math.round((Date.now() - Date.parse(d.mt5_snapshot_updated_at)) / 1000)) : null;
