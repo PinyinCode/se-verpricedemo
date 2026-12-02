@@ -3376,8 +3376,11 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
       ![v1, v2].every(v => Number.isFinite(v) && v >= 0 && v <= 100)) return;
 
   // Hai đầu tơ bám đúng hai pivot RSI, không di chuyển nhện qua biểu đồ.
-  const pivot1Time = snapRsiTime(t1, v1, rsiData);
-  const pivot2Time = snapRsiTime(t2, v2, rsiData);
+  // Giữ riêng hai mốc pivot gốc. Không snap theo RSI value vì hai pivot gần nhau
+  // có thể bị dồn về cùng một nến, khiến tơ bắn P1 -> P1.
+  const pivot1Time = nearestTime(t1, rsiData);
+  const pivot2Time = nearestTime(t2, rsiData);
+  if (!(pivot2Time > pivot1Time)) return;
   const x1 = rsiChart.timeScale().timeToCoordinate(pivot1Time);
   const y1 = rsiSeries.priceToCoordinate(v1);
   const x2 = rsiChart.timeScale().timeToCoordinate(pivot2Time);
@@ -3463,20 +3466,25 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
 }
 function queueSpiderSignalAnimation(signals, bars, rsiData) {
   const candidates = (Array.isArray(signals) ? signals : []).filter(signal =>
-    signal && Number(signal.time2) > 0 &&
-    Number.isFinite(Number(signal.rsi2)) && Number(signal.price2) > 0
+    signal && Number(signal.time1) > 0 && Number(signal.time2) > Number(signal.time1) &&
+    Number.isFinite(Number(signal.rsi1)) && Number.isFinite(Number(signal.rsi2)) &&
+    Number(signal.rsi1) >= 0 && Number(signal.rsi1) <= 100 &&
+    Number(signal.rsi2) >= 0 && Number(signal.rsi2) <= 100 &&
+    Number(signal.price1) > 0 && Number(signal.price2) > 0
   );
+  // Một cặp pivot là một sự kiện duy nhất; thay đổi RT/HIST hay direction
+  // không được phép làm animation bắn lại từ cùng P1.
   const keyOf = signal => [
     signal.symbol || $('symbol').value, signal.timeframe || $('tf').value,
-    signal.signal_type || '', signal.direction || '', signal.divergence || '',
-    signal.time1 || '', signal.time2 || ''
+    Number(signal.time1), Number(signal.time2)
   ].join('|');
+  let fresh;
   if (!spiderFxPrimed) {
-    candidates.forEach(signal => spiderFxSeen.add(keyOf(signal)));
     spiderFxPrimed = true;
-    return;
+    fresh = chartOverlayMode === 'SPIDER' ? candidates.filter(signal => !spiderFxSeen.has(keyOf(signal))) : [];
+  } else {
+    fresh = candidates.filter(signal => !spiderFxSeen.has(keyOf(signal)));
   }
-  const fresh = candidates.filter(signal => !spiderFxSeen.has(keyOf(signal)));
   candidates.forEach(signal => spiderFxSeen.add(keyOf(signal)));
   if (!fresh.length || chartOverlayMode !== 'SPIDER') return;
   fresh.sort((a, b) => {
