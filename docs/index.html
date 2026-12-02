@@ -2194,7 +2194,7 @@ $('priceChart').appendChild(d1Panel);
 const d1PanelContext = d1PanelCanvas.getContext('2d');
 let d1PanelCandles = [];
 let d1PanelCollapsed = false;
-let chartOverlayMode = 'SPIDER';
+let chartOverlayMode = 'D1';
 
 d1ModeSwitch.addEventListener('click', () => {
   chartOverlayMode = 'SPIDER';
@@ -2214,7 +2214,6 @@ d1PanelToggle.addEventListener('click', () => {
 function drawD1Panel() {
   const host = $('priceChart');
   const spider = $('spiderScanner');
-  if (spider) spider.hidden = chartOverlayMode !== 'SPIDER';
   const overlayTop = document.querySelector('.chart-overlay-top');
   if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
     const chartRect = host.getBoundingClientRect();
@@ -2224,15 +2223,13 @@ function drawD1Panel() {
     d1Panel.style.top = '8px';
   }
   const candles = d1PanelCandles.slice(-5);
-  if (!candles.length && chartOverlayMode !== 'D1') {
-    d1Panel.hidden = true;
-    return;
-  }
-  if (chartOverlayMode !== 'D1') {
-    d1Panel.hidden = true;
-    return;
-  }
-  d1Panel.hidden = false;
+  // Giữ nguyên hành vi D1 gốc: tự hiện trên M15/H1 khi có dữ liệu.
+  // Spider chỉ thay thế panel D1 khi người dùng chủ động chuyển sang Spider.
+  const showD1 = chartOverlayMode === 'D1' && $('tf').value !== 'D1' && candles.length > 0;
+  const showSpider = chartOverlayMode === 'SPIDER' || $('tf').value === 'D1' || !d1PanelCandles.length;
+  d1Panel.hidden = !showD1;
+  if (spider) spider.hidden = !showSpider;
+  if (!showD1) return;
   d1ModeSwitch.textContent = 'SP';
   d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
   d1PanelToggle.setAttribute('aria-expanded', String(!d1PanelCollapsed));
@@ -3357,7 +3354,7 @@ function updateSpiderScanner(signals) {
     d1Panel.hidden = false;
     drawD1Panel();
   });
-  panel.hidden = chartOverlayMode !== 'SPIDER';
+  panel.hidden = !(chartOverlayMode === 'SPIDER' || $('tf').value === 'D1' || !d1PanelCandles.length);
   positionSpiderScanner();
 }
 
