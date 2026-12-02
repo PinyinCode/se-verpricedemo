@@ -3239,8 +3239,10 @@ function installSpiderPanelDrag(panel, host) {
     panel.dataset.userPositioned = '1';
     try { panel.setPointerCapture(event.pointerId); } catch (_) {}
   }, true);
-  panel.querySelector('.sp-view-toggle')?.addEventListener('pointerdown', event => {
-    event.stopPropagation();
+  // Chặn pointerdown của nút ở pha bubble: target vẫn nhận pointer/click,
+  // nhưng chart cha không nhận được thao tác chạm nút.
+  panel.addEventListener('pointerdown', event => {
+    if (event.target.closest('.sp-view-toggle')) event.stopPropagation();
   });
   panel.addEventListener('pointermove', event => {
     if (!drag || event.pointerId !== drag.pointerId) return;
