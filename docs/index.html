@@ -2224,12 +2224,6 @@ function drawD1Panel() {
     d1Panel.style.top = '8px';
   }
   const candles = d1PanelCandles.slice(-5);
-  if ($('tf').value === 'D1') {
-    if (chartOverlayMode === 'D1') chartOverlayMode = 'SPIDER';
-    if (spider) spider.hidden = false;
-    d1Panel.hidden = true;
-    return;
-  }
   if (!candles.length && chartOverlayMode !== 'D1') {
     d1Panel.hidden = true;
     return;
@@ -2261,7 +2255,16 @@ function drawD1Panel() {
   const plotTop = padTop, plotBottom = height - padBottom;
   const highs = candles.map(c => Number(c.high));
   const lows = candles.map(c => Number(c.low));
-  if (!highs.length || !lows.length) return;
+  if (!highs.length || !lows.length) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(210,225,240,.82)';
+    ctx.font = '8px system-ui,sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Chưa có D1', width / 2, height / 2);
+    ctx.restore();
+    return;
+  }
   let hi = Math.max(...highs), lo = Math.min(...lows);
   if (!(hi > lo)) { const pad = Math.max(Math.abs(hi) * 0.0005, 0.00001); hi += pad; lo -= pad; }
   const range = hi - lo;
@@ -3202,6 +3205,7 @@ function ensureSpiderScanner() {
     event.stopPropagation();
     chartOverlayMode = 'D1';
     panel.hidden = true;
+    drawD1Panel();
     await refreshD1Panel();
     drawD1Panel();
   });
@@ -3337,6 +3341,7 @@ function updateSpiderScanner(signals) {
     event.stopPropagation();
     chartOverlayMode = 'D1';
     panel.hidden = true;
+    drawD1Panel();
     await refreshD1Panel();
     drawD1Panel();
   });
