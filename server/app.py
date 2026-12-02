@@ -479,7 +479,9 @@ NEWS_FEED_URLS = (
 )
 NEWS_SYNC_INTERVAL_SEC = 3600       # đồng bộ định kỳ 1 giờ
 NEWS_RETRY_SEC = 600                # lỗi thì thử lại sau 10 phút
-NEWS_MIN_GAP_SEC = 120              # chặn gọi dồn (nguồn trả 429 nếu gọi dày)
+NEWS_MIN_GAP_SEC = 300              # chặn gọi dồn (nguồn trả 429 nếu gọi dày)
+NEWS_429_BACKOFF_SEC = 3600         # bị 429 thì nghỉ 1 giờ, không bấm/thử lại dồn
+_news_blocked_until = 0.0
 NEWS_STALE_SEC = 6 * 3600
 _news_feed_lock = threading.Lock()
 _news_feed: dict = {"events": [], "synced_at": 0.0, "status": "Chưa đồng bộ", "ok": False}
@@ -549,29 +551,47 @@ def _news_feed_info() -> dict:
 
 
 def sync_news_feed(force: bool = False) -> dict:
-    global _news_last_attempt
+    global _news_last_attempt, _news_blocked_until
     now = time.time()
     with _news_feed_lock:
+        if now < _news_blocked_until:
+            mins = int((_news_blocked_until - now) / 60) + 1
+            _news_feed["status"] = f"Nguồn đang giới hạn (429), tự thử lại sau ~{mins} phút (giữ dữ liệu cũ)"
+            return {"ok": False, "skipped": True, "rate_limited": True}
         if not force and now - _news_last_attempt < NEWS_MIN_GAP_SEC:
+            return {"ok": _news_feed["ok"], "skipped": True}
+        if force and now - _news_last_attempt < 60:
             return {"ok": _news_feed["ok"], "skipped": True}
         _news_last_attempt = now
     events: list[dict] = []
     errors: list[str] = []
     week_ok = False
+    limited = False
     for index, url in enumerate(NEWS_FEED_URLS):
+        # Tuần sau chỉ cần từ thứ 6 trở đi; bớt 1 request để tránh 429
+        if index == 1 and (limited or datetime.now(_GMT7).weekday() < 4):
+            continue
+        if index == 1:
+            time.sleep(3)
         try:
             events += _parse_news_feed(_fetch_news_url(url))
             week_ok = week_ok or index == 0
         except HTTPError as exc:
             errors.append(f"HTTP {exc.code}")
+            if exc.code == 429:
+                limited = True
         except Exception as exc:
             errors.append(type(exc).__name__)
     if not week_ok:
         # Không có tuần hiện tại thì giữ dữ liệu cũ
         with _news_feed_lock:
             _news_feed["ok"] = False
-            _news_feed["status"] = "Lỗi đồng bộ: " + (errors[0] if errors else "không rõ") + " (giữ dữ liệu cũ)"
-        return {"ok": False, "error": errors[:2]}
+            if limited:
+                _news_blocked_until = time.time() + NEWS_429_BACKOFF_SEC
+                _news_feed["status"] = "Nguồn trả 429 (giới hạn tần suất), nghỉ 1 giờ rồi tự thử lại (giữ dữ liệu cũ)"
+            else:
+                _news_feed["status"] = "Lỗi đồng bộ: " + (errors[0] if errors else "không rõ") + " (giữ dữ liệu cũ)"
+        return {"ok": False, "error": errors[:2], "rate_limited": limited}
     seen, unique = set(), []
     for e in sorted(events, key=lambda x: x["ts"]):
         key = (e["ts"], e["currency"], e["title"])
@@ -616,8 +636,12 @@ def _news_sync_loop() -> None:
             with db() as conn:
                 row = conn.execute("SELECT news_auto_sync_enabled FROM settings WHERE id=1").fetchone()
             if row and row["news_auto_sync_enabled"]:
-                result = sync_news_feed()
-                if not result.get("ok") and not result.get("skipped"):
+                with _news_feed_lock:
+                    fresh = time.time() - _news_feed["synced_at"] < NEWS_SYNC_INTERVAL_SEC
+                result = {"ok": True, "skipped": True} if fresh else sync_news_feed()
+                if result.get("rate_limited"):
+                    wait = NEWS_429_BACKOFF_SEC
+                elif not result.get("ok") and not result.get("skipped"):
                     wait = NEWS_RETRY_SEC
             else:
                 wait = 300     # đang tắt: kiểm tra lại công tắc sau 5 phút
