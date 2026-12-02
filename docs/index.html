@@ -3445,7 +3445,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
     spinner.setAttribute('cx', tipX);
     spinner.setAttribute('cy', tipY);
     spinner.style.opacity = String(1 - progress * .35);
-    spider.style.transform = 'translate(' + (Math.sin(progress * Math.PI * 10) * .8) + 'px,' + (Math.cos(progress * Math.PI * 10) * .6) + 'px)';
+    spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(progress * Math.PI * 10) * .8) + ' ' + (p1.y + Math.cos(progress * Math.PI * 10) * .6) + ')');
     if (progress >= 1) {
       anchor.classList.add('sp-anchor-hit');
       spinner.style.opacity = '0';
