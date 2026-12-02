@@ -1206,8 +1206,9 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
   <p class="account-auth-sub">Đăng nhập tài khoản đã được cấp quyền để tiếp tục</p>
   <button class="account-auth-btn google" id="accountGoogleBtn" type="button">Đăng nhập bằng Google</button>
   <form id="accountEmailForm">
-   <input class="account-auth-input" id="accountEmail" type="email" autocomplete="username" placeholder="Email" required>
+   <input class="account-auth-input" id="accountEmail" type="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Email" required>
    <input class="account-auth-input" id="accountPassword" type="password" autocomplete="current-password" placeholder="Mật khẩu" required>
+   <label class="account-auth-remember" for="accountRemember"><input id="accountRemember" type="checkbox" checked> Ghi nhớ đăng nhập trên thiết bị này</label>
    <button class="account-auth-btn" id="accountLoginBtn" type="submit">Đăng nhập</button>
   </form>
   <button class="account-auth-btn" id="accountForgotBtn" type="button">Quên mật khẩu</button>
