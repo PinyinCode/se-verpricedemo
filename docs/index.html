@@ -1153,8 +1153,9 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 
 
 /* Spider scanner: lớp hiển thị độc lập, không can thiệp chart interaction */
-#spiderScanner{position:absolute;z-index:18;top:58px;right:10px;width:min(238px,calc(100% - 20px));max-height:42%;overflow:auto;padding:9px 10px;border:1px solid rgba(74,222,190,.35);border-radius:12px;background:rgba(5,16,29,.88);backdrop-filter:blur(8px);color:#dce9f7;font:11px/1.35 system-ui,sans-serif;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#spiderScanner{position:absolute;z-index:18;top:58px;right:calc(var(--ps-w,60px) + 8px);width:min(238px,calc(100% - var(--ps-w,60px) - 20px));max-height:42%;overflow:auto;padding:9px 10px;border:1px solid rgba(74,222,190,.35);border-radius:12px;background:rgba(5,16,29,.88);backdrop-filter:blur(8px);color:#dce9f7;font:11px/1.35 system-ui,sans-serif;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.28)}
 #spiderScanner .sp-head{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+ #spiderScanner .sp-view-toggle{flex:none;height:22px;min-width:28px;padding:0 6px;border:1px solid rgba(74,222,190,.35);border-radius:6px;background:rgba(39,201,149,.1);color:#8ee9d1;font:800 9px system-ui;cursor:pointer}
 #spiderScanner .sp-title{font-size:10px;font-weight:850;letter-spacing:.11em;color:#8ee9d1}
 #spiderScanner .sp-state{margin-left:auto;color:#8aa3b9;font-size:9px}
 #spiderScanner .spider{width:27px;height:24px;position:relative;flex:none;filter:drop-shadow(0 0 5px rgba(45,212,191,.55));animation:spiderBob 1.8s ease-in-out infinite}
@@ -1182,7 +1183,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 @keyframes spiderBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
 @keyframes spiderLeg{from{transform:rotate(-18deg)}to{transform:rotate(18deg)}}
 @keyframes spiderSweep{from{transform:translateX(-110%)}to{transform:translateX(380%)}}
-@media(max-width:600px){#spiderScanner{top:52px;right:6px;width:min(205px,calc(100% - 12px));padding:7px 8px;max-height:38%}#spiderScanner .sp-cell{padding:4px 5px}}
+@media(max-width:600px){#spiderScanner{top:52px;right:calc(var(--ps-w,60px) + 6px);width:min(205px,calc(100% - var(--ps-w,60px) - 14px));padding:7px 8px;max-height:38%}#spiderScanner .sp-cell{padding:4px 5px}}
 @media(prefers-reduced-motion:reduce){#spiderScanner *,#spiderScanner *:before,#spiderScanner *:after{animation:none!important}}
 
 </style>
@@ -2174,15 +2175,30 @@ d1PanelToggle.id = 'd1PanelToggle';
 d1PanelToggle.type = 'button';
 d1PanelToggle.setAttribute('aria-expanded', 'true');
 d1PanelToggle.innerHTML = '<span class="d1-panel-label">D1</span><span class="d1-panel-chevron">⌄</span>';
+const d1ModeSwitch = document.createElement('button');
+d1ModeSwitch.id = 'd1ModeSwitch';
+d1ModeSwitch.type = 'button';
+d1ModeSwitch.textContent = 'SP';
+d1ModeSwitch.setAttribute('aria-label', 'Chuyển sang Spider Scanner');
+d1ModeSwitch.style.cssText = 'height:22px;min-width:25px;padding:0 5px;border:0;border-left:1px solid rgba(148,163,184,.22);background:rgba(100,116,139,.12);color:#8ee9d1;font:800 9px system-ui;cursor:pointer';
 const d1PanelCanvas = document.createElement('canvas');
 d1PanelCanvas.id = 'd1PanelCanvas';
 d1Panel.appendChild(d1PanelToggle);
+d1Panel.appendChild(d1ModeSwitch);
 d1Panel.appendChild(d1PanelCanvas);
 $('priceChart').appendChild(d1Panel);
 const d1PanelContext = d1PanelCanvas.getContext('2d');
 let d1PanelCandles = [];
 let d1PanelCollapsed = false;
+let chartOverlayMode = 'SPIDER';
 
+d1ModeSwitch.addEventListener('click', () => {
+  chartOverlayMode = 'SPIDER';
+  d1Panel.hidden = true;
+  const spider = $('spiderScanner');
+  if (spider) spider.hidden = false;
+  positionSpiderScanner();
+});
 d1PanelToggle.addEventListener('click', () => {
   d1PanelCollapsed = !d1PanelCollapsed;
   d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
@@ -2193,6 +2209,8 @@ d1PanelToggle.addEventListener('click', () => {
 
 function drawD1Panel() {
   const host = $('priceChart');
+  const spider = $('spiderScanner');
+  if (spider) spider.hidden = chartOverlayMode !== 'SPIDER';
   const overlayTop = document.querySelector('.chart-overlay-top');
   if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
     const chartRect = host.getBoundingClientRect();
@@ -2202,11 +2220,12 @@ function drawD1Panel() {
     d1Panel.style.top = '8px';
   }
   const candles = d1PanelCandles.slice(-5);
-  if ($('tf').value === 'D1' || !candles.length) {
+  if ($('tf').value === 'D1' || !candles.length || chartOverlayMode !== 'D1') {
     d1Panel.hidden = true;
     return;
   }
   d1Panel.hidden = false;
+  d1ModeSwitch.textContent = 'SP';
   d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
   d1PanelToggle.setAttribute('aria-expanded', String(!d1PanelCollapsed));
   d1PanelToggle.querySelector('.d1-panel-chevron').textContent = d1PanelCollapsed ? '+' : '−';
@@ -3163,9 +3182,28 @@ function ensureSpiderScanner() {
   const panel = document.createElement('section');
   panel.id = 'spiderScanner';
   panel.setAttribute('aria-label', 'Spider scanner - dữ liệu phân kỳ');
-  panel.innerHTML = '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b class="sp-title">SPIDER SCANNER</b><span class="sp-state">ĐANG QUÉT</span></div><div class="sp-scan"></div><div class="sp-empty">Đang chờ dữ liệu phân kỳ…</div>';
+  panel.innerHTML = '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b class="sp-title">SPIDER SCANNER</b><span class="sp-state">ĐANG QUÉT</span><button type="button" class="sp-view-toggle" aria-label="Chuyển sang nến D1">D1</button></div><div class="sp-scan"></div><div class="sp-empty">Đang chờ dữ liệu phân kỳ…</div>';
   host.appendChild(panel);
+  panel.querySelector('.sp-view-toggle').addEventListener('click', () => {
+    chartOverlayMode = 'D1';
+    panel.hidden = true;
+    drawD1Panel();
+  });
+  positionSpiderScanner();
   return panel;
+}
+function positionSpiderScanner() {
+  const panel = $('spiderScanner');
+  const host = $('priceChart');
+  if (!panel || !host) return;
+  const overlayTop = document.querySelector('.chart-overlay-top');
+  if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
+    const chartRect = host.getBoundingClientRect();
+    const overlayRect = overlayTop.getBoundingClientRect();
+    panel.style.top = Math.max(8, Math.ceil(overlayRect.bottom - chartRect.top + 8)) + 'px';
+  } else {
+    panel.style.top = '8px';
+  }
 }
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
@@ -3199,7 +3237,7 @@ function updateSpiderScanner(signals) {
   const score = val(latest.score,0);
   const volumeRatio = val(latest.volume_ratio,2);
   panel.querySelector('.sp-state').textContent = 'ĐÃ NHẬN DỮ LIỆU';
-  panel.innerHTML = '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b class="sp-title">SPIDER SCANNER</b><span class="sp-state">ĐÃ NHẬN DỮ LIỆU</span></div>'
+  panel.innerHTML = '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b class="sp-title">SPIDER SCANNER</b><span class="sp-state">ĐÃ NHẬN DỮ LIỆU</span><button type="button" class="sp-view-toggle" aria-label="Chuyển sang nến D1">D1</button></div>'
     + '<div class="sp-scan"></div>'
     + '<div class="sp-main"><b class="sp-dir '+(buy?'':'sell')+'">'+(buy?'▲ BUY':dir==='SELL'?'▼ SELL':'—')+'</b>'
     + '<span>'+esc(String(latest.symbol || '—'))+' · '+esc(String(latest.timeframe || '—'))+'</span>'
@@ -3214,6 +3252,13 @@ function updateSpiderScanner(signals) {
     + '<div class="sp-cell"><span>Volume ratio</span><b>'+(volumeRatio==='—'?'—':volumeRatio+'x')+'</b></div>'
     + '<div class="sp-cell"><span>Pivot time</span><b>'+esc(latest.time2 ? new Date(Number(latest.time2)*1000).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit'}) : '—')+'</b></div>'
     + '</div>';
+  panel.querySelector('.sp-view-toggle')?.addEventListener('click', () => {
+    chartOverlayMode = 'D1';
+    panel.hidden = true;
+    drawD1Panel();
+  });
+  panel.hidden = chartOverlayMode !== 'SPIDER';
+  positionSpiderScanner();
 }
 
 function renderRsiDivergences(signals, bars) {
