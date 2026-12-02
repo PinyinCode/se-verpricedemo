@@ -1184,6 +1184,9 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderWebFx{position:absolute;inset:0;width:100%;height:100%;z-index:42;overflow:visible;pointer-events:none}
 #spiderWebFx .sp-silk-shot{fill:none;stroke:#8affeb;stroke-width:1.45;stroke-linecap:round;stroke-dasharray:1 0;filter:drop-shadow(0 0 4px rgba(45,212,191,.95))}
 #spiderWebFx.sp-sell .sp-silk-shot{stroke:#ff647c;filter:drop-shadow(0 0 4px rgba(255,72,100,.9))}
+#spiderWebFx.sp-realtime .sp-silk-shot{stroke:#f7e58a;stroke-width:2.35;stroke-dasharray:7 3;filter:drop-shadow(0 0 5px rgba(255,226,120,.98)) drop-shadow(0 0 10px rgba(255,190,70,.8))}
+#spiderWebFx.sp-realtime .sp-pivot-anchor{stroke:#ffe28a;stroke-width:2.2;filter:drop-shadow(0 0 6px #ffd66b)}
+#spiderWebFx.sp-realtime .sp-silk-flash{fill:#fff8cf;filter:drop-shadow(0 0 7px #ffd45e)}
 #spiderWebFx.sp-sell .sp-pivot-anchor{fill:#ffd0d8;stroke:#fb526d;filter:drop-shadow(0 0 3px #fb526d)}
 #spiderWebFx.sp-sell .sp-silk-flash{fill:#fff0f2;filter:drop-shadow(0 0 5px #fb526d)}
 #spiderWebFx.sp-sell .sp-shot-legs{stroke:#ff8b9d}
@@ -3378,17 +3381,14 @@ let spiderFxLastSignal = null;
 let spiderFxLastBars = null;
 let spiderFxLastRsi = null;
 function clearSpiderWebFx() {
-  if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
-  spiderFxFrame = 0;
-  $('spiderWebFx')?.remove();
+  // Hiệu ứng tơ là lớp phủ bền: đổi panel/D1 không được xoá hay huỷ animation.
+  // Chỉ cập nhật cặp pivot mới khi có tín hiệu hợp lệ.
 }
 function restartSpiderSignalAnimation() {
-  if (chartOverlayMode !== 'SPIDER' || !spiderFxLastSignal || !spiderFxLastBars) return;
-  clearSpiderWebFx();
+  if (!spiderFxLastSignal || !spiderFxLastBars) return;
   requestAnimationFrame(() => animateSpiderSignalCarry(spiderFxLastSignal, spiderFxLastBars, spiderFxLastRsi || []));
 }
-function animateSpiderSignalCarry(signal, bars, rsiData) {
-  if (chartOverlayMode !== 'SPIDER' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repeat = true) {
   spiderFxLastSignal = signal;
   spiderFxLastBars = bars;
   spiderFxLastRsi = rsiData;
@@ -3397,8 +3397,11 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   const t1 = Number(signal?.time1), t2 = Number(signal?.time2);
   const p1Value = Number(signal?.price1), p2Value = Number(signal?.price2);
   const isBull = String(signal?.direction || '').toUpperCase() === 'BUY';
-  if (!panel || panel.hidden || !stage || !(t1 > 0) || !(t2 > t1) ||
-      ![p1Value, p2Value].every(v => Number.isFinite(v) && v > 0)) return;
+  if (!stage || !(t1 > 0) || !(t2 > t1) ||
+      ![p1Value, p2Value].every(v => Number.isFinite(v) && v > 0)) {
+    if (typeof onComplete === 'function') onComplete();
+    return;
+  }
 
   // Dùng đúng hai pivot giá mà đường phân kỳ trên chart nến đang sử dụng.
   const snapped1 = snapPriceTime(t1, p1Value, isBull, bars);
@@ -3436,6 +3439,8 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
   svg.classList.remove('sp-fx-fade');
   svg.classList.toggle('sp-sell', !isBull);
+  const isRealtime = String(signal.signal_type || '').toUpperCase() === 'RT';
+  svg.classList.toggle('sp-realtime', isRealtime);
 
   const silk = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   silk.setAttribute('class', 'sp-silk-shot');
@@ -3460,7 +3465,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   const cycle = duration + pause;
   const started = performance.now();
   const tick = now => {
-    if (!svg.isConnected || chartOverlayMode !== 'SPIDER' || panel.hidden) {
+    if (!svg.isConnected) {
       spiderFxFrame = 0;
       return;
     }
@@ -3489,9 +3494,38 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
         spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(now / 95) * .45) + ' ' + (p1.y + Math.cos(now / 110) * .3) + ') scale(.76)');
       }
     }
+    if (!repeat && now - started >= cycle) {
+      spiderFxFrame = 0;
+      if (typeof onComplete === 'function') onComplete();
+      return;
+    }
     spiderFxFrame = requestAnimationFrame(tick);
   };
   spiderFxFrame = requestAnimationFrame(tick);
+}
+let spiderFxQueue = [];
+let spiderFxQueueRunning = false;
+function runSpiderSignalQueue() {
+  if (spiderFxQueueRunning || !spiderFxQueue.length) return;
+  spiderFxQueueRunning = true;
+  const next = () => {
+    const item = spiderFxQueue.shift();
+    if (!item) {
+      spiderFxQueueRunning = false;
+      return;
+    }
+    const isLast = spiderFxQueue.length === 0;
+    animateSpiderSignalCarry(item.signal, item.bars, item.rsiData, () => {
+      if (isLast) {
+        spiderFxQueueRunning = false;
+        // Giữ cặp mới nhất bắn lặp liên tục sau khi toàn bộ cặp đã chạy qua.
+        animateSpiderSignalCarry(item.signal, item.bars, item.rsiData, null, true);
+      } else {
+        next();
+      }
+    }, false);
+  };
+  next();
 }
 function queueSpiderSignalAnimation(signals, bars, rsiData) {
   const candidates = (Array.isArray(signals) ? signals : []).filter(signal =>
@@ -3515,13 +3549,16 @@ function queueSpiderSignalAnimation(signals, bars, rsiData) {
     fresh = candidates.filter(signal => !spiderFxSeen.has(keyOf(signal)));
   }
   candidates.forEach(signal => spiderFxSeen.add(keyOf(signal)));
-  if (!fresh.length || chartOverlayMode !== 'SPIDER') return;
+  if (!fresh.length) return;
   fresh.sort((a, b) => {
-    const rt = signal => String(signal.signal_type || '').toUpperCase() === 'RT' ? 1 : 0;
     const time = signal => Number(signal.signal_time || signal.time2 || 0);
-    return (rt(b) - rt(a)) || (time(b) - time(a));
+    const rt = signal => String(signal.signal_type || '').toUpperCase() === 'RT' ? 1 : 0;
+    return (time(a) - time(b)) || (rt(a) - rt(b));
   });
-  animateSpiderSignalCarry(fresh[0], bars, rsiData);
+  // Mỗi cặp pivot đều được phát một lượt; RT nằm cuối để được ưu tiên,
+  // sau đó cặp mới nhất tiếp tục bắn lặp liên tục.
+  fresh.forEach(signal => spiderFxQueue.push({signal, bars, rsiData}));
+  runSpiderSignalQueue();
   if (spiderFxSeen.size > 500) spiderFxSeen = new Set([...spiderFxSeen].slice(-250));
 }
 
