@@ -3376,24 +3376,31 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   if (!panel || panel.hidden || !stage || !(t1 > 0) || !(t2 > t1) ||
       ![p1Value, p2Value].every(v => Number.isFinite(v) && v > 0)) return;
 
-  // Nhện và tơ nằm trên chart nến, bám đúng hai pivot giá của đường phân kỳ.
+  // Dùng đúng hai pivot giá mà đường phân kỳ trên chart nến đang sử dụng.
   const snapped1 = snapPriceTime(t1, p1Value, isBull, bars);
   const snapped2 = snapPriceTime(t2, p2Value, isBull, bars);
   const pivot1Time = snapped2 > snapped1 ? snapped1 : nearestTime(t1, bars);
   const pivot2Time = snapped2 > snapped1 ? snapped2 : nearestTime(t2, bars);
   if (!(pivot2Time > pivot1Time)) return;
 
-  const x1 = priceChart.timeScale().timeToCoordinate(pivot1Time);
-  const y1 = candleSeries.priceToCoordinate(p1Value);
-  const x2 = priceChart.timeScale().timeToCoordinate(pivot2Time);
-  const y2 = candleSeries.priceToCoordinate(p2Value);
-  if (![x1, y1, x2, y2].every(Number.isFinite)) return;
-
-  const stageRect = stage.getBoundingClientRect();
-  const priceRect = $('priceChart').getBoundingClientRect();
-  const p1 = { x: priceRect.left - stageRect.left + x1, y: priceRect.top - stageRect.top + y1 };
-  const p2 = { x: priceRect.left - stageRect.left + x2, y: priceRect.top - stageRect.top + y2 };
-  const width = Math.max(1, stage.clientWidth), height = Math.max(1, stage.clientHeight);
+  const getPivotPoints = () => {
+    // Tính lại tọa độ mỗi frame để nhện neo theo nến khi pan/zoom/kéo thang giá.
+    const x1 = priceChart.timeScale().timeToCoordinate(pivot1Time);
+    const y1 = candleSeries.priceToCoordinate(p1Value);
+    const x2 = priceChart.timeScale().timeToCoordinate(pivot2Time);
+    const y2 = candleSeries.priceToCoordinate(p2Value);
+    if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
+    const stageRect = stage.getBoundingClientRect();
+    const priceRect = $('priceChart').getBoundingClientRect();
+    return {
+      p1: { x: priceRect.left - stageRect.left + x1, y: priceRect.top - stageRect.top + y1 },
+      p2: { x: priceRect.left - stageRect.left + x2, y: priceRect.top - stageRect.top + y2 },
+      width: Math.max(1, stage.clientWidth),
+      height: Math.max(1, stage.clientHeight)
+    };
+  };
+  const initial = getPivotPoints();
+  if (!initial) return;
 
   let svg = $('spiderWebFx');
   if (!svg) {
@@ -3404,25 +3411,14 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   }
   if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
   svg.classList.remove('sp-fx-fade');
-  svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
-  svg.setAttribute('width', width);
-  svg.setAttribute('height', height);
 
-  // Nhện cố định tại pivot giá 1; tơ liên tục phóng dọc đường phân kỳ giá P1 -> P2.
-  const dx = p2.x - p1.x, dy = p2.y - p1.y;
-  const length = Math.hypot(dx, dy);
-  if (length < 4) return;
-  const ux = dx / length, uy = dy / length;
   const silk = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   silk.setAttribute('class', 'sp-silk-shot');
   const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   anchor.setAttribute('class', 'sp-pivot-anchor');
-  anchor.setAttribute('cx', p2.x);
-  anchor.setAttribute('cy', p2.y);
   anchor.setAttribute('r', '4');
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
-  spider.setAttribute('transform', 'translate(' + p1.x + ' ' + p1.y + ')');
   spider.innerHTML = '<path class="sp-shot-legs" d="M-3 -2 L-8 -7 L-12 -7 M-4 1 L-10 4 L-13 8 M3 -2 L8 -7 L12 -7 M4 1 L10 4 L13 8"/>'
     + '<ellipse class="sp-shot-body" cx="0" cy="0" rx="5" ry="4"/>'
     + '<circle cx="3.7" cy="-1" r="1" fill="#eafffb"/>';
@@ -3431,7 +3427,9 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   spinner.setAttribute('r', '2');
   svg.replaceChildren(silk, anchor, spider, spinner);
 
-  const duration = Math.min(1500, Math.max(650, length * 3.2));
+  const initialLength = Math.hypot(initial.p2.x - initial.p1.x, initial.p2.y - initial.p1.y);
+  if (initialLength < 4) return;
+  const duration = Math.min(1500, Math.max(650, initialLength * 3.2));
   const pause = 260;
   const cycle = duration + pause;
   const started = performance.now();
@@ -3440,16 +3438,31 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
       spiderFxFrame = 0;
       return;
     }
-    const phase = (now - started) % cycle;
-    const progress = Math.min(1, phase / duration);
-    const tipX = p1.x + ux * (5 + (length - 5) * progress);
-    const tipY = p1.y + uy * (5 + (length - 5) * progress);
-    silk.setAttribute('d', 'M ' + (p1.x + ux * 5) + ' ' + (p1.y + uy * 5) + ' L ' + tipX + ' ' + tipY);
-    spinner.setAttribute('cx', tipX);
-    spinner.setAttribute('cy', tipY);
-    spinner.style.opacity = phase < duration ? String(1 - progress * .25) : '0';
-    anchor.style.opacity = phase >= duration ? '1' : '.45';
-    spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(now / 95) * .65) + ' ' + (p1.y + Math.cos(now / 110) * .45) + ')');
+    const points = getPivotPoints();
+    if (points) {
+      const { p1, p2, width, height } = points;
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const length = Math.hypot(dx, dy);
+      if (length >= 4) {
+        svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+        svg.setAttribute('width', width);
+        svg.setAttribute('height', height);
+        const ux = dx / length, uy = dy / length;
+        const phase = (now - started) % cycle;
+        const progress = Math.min(1, phase / duration);
+        const startX = p1.x + ux * 5, startY = p1.y + uy * 5;
+        const tipX = p1.x + ux * (5 + (length - 5) * progress);
+        const tipY = p1.y + uy * (5 + (length - 5) * progress);
+        silk.setAttribute('d', 'M ' + startX + ' ' + startY + ' L ' + tipX + ' ' + tipY);
+        anchor.setAttribute('cx', p2.x);
+        anchor.setAttribute('cy', p2.y);
+        spinner.setAttribute('cx', tipX);
+        spinner.setAttribute('cy', tipY);
+        spinner.style.opacity = phase < duration ? String(1 - progress * .25) : '0';
+        anchor.style.opacity = phase >= duration ? '1' : '.45';
+        spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(now / 95) * .65) + ' ' + (p1.y + Math.cos(now / 110) * .45) + ')');
+      }
+    }
     spiderFxFrame = requestAnimationFrame(tick);
   };
   spiderFxFrame = requestAnimationFrame(tick);
