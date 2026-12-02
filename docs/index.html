@@ -2224,9 +2224,13 @@ function drawD1Panel() {
     d1Panel.style.top = '8px';
   }
   const candles = d1PanelCandles.slice(-5);
-  if ($('tf').value === 'D1' || !candles.length) {
+  if ($('tf').value === 'D1') {
     if (chartOverlayMode === 'D1') chartOverlayMode = 'SPIDER';
     if (spider) spider.hidden = false;
+    d1Panel.hidden = true;
+    return;
+  }
+  if (!candles.length && chartOverlayMode !== 'D1') {
     d1Panel.hidden = true;
     return;
   }
@@ -3192,11 +3196,13 @@ function ensureSpiderScanner() {
   const panel = document.createElement('section');
   panel.id = 'spiderScanner';
   panel.setAttribute('aria-label', 'Spider scanner - dữ liệu phân kỳ');
-  panel.innerHTML = '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b class="sp-title">SPIDER SCANNER</b><span class="sp-state">ĐANG QUÉT</span><button type="button" class="sp-view-toggle" aria-label="Chuyển sang nến D1">D1</button></div><div class="sp-scan"></div><div class="sp-empty">Đang chờ dữ liệu phân kỳ…</div>';
+  panel.innerHTML = '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><b class="sp-title">SPIDER SCANNER</b><span class="sp-state">ĐANG QUÉT</span><button type="button" class="sp-view-toggle" aria-label="Chuyển sang nến D1">D1</button></div><div class="sp-scan"></div>';
   host.appendChild(panel);
-  panel.querySelector('.sp-view-toggle').addEventListener('click', () => {
+  panel.querySelector('.sp-view-toggle').addEventListener('click', async event => {
+    event.stopPropagation();
     chartOverlayMode = 'D1';
     panel.hidden = true;
+    await refreshD1Panel();
     drawD1Panel();
   });
   installSpiderPanelDrag(panel, host);
@@ -3212,7 +3218,11 @@ function installSpiderPanelDrag(panel, host) {
     if (event.cancelable) event.preventDefault();
   };
   panel.addEventListener('pointerdown', event => {
-    if (event.target.closest('.sp-view-toggle') || event.button > 0) return;
+    if (event.target.closest('.sp-view-toggle')) {
+      event.stopPropagation();
+      return;
+    }
+    if (event.button > 0) return;
     stopChartEvent(event);
     const panelRect = panel.getBoundingClientRect();
     const hostRect = host.getBoundingClientRect();
@@ -3289,12 +3299,6 @@ function updateSpiderScanner(signals) {
   if (!latest) {
     panel.querySelector('.sp-state').textContent = 'ĐANG QUÉT';
     panel.querySelector('.sp-empty')?.remove();
-    if (!panel.querySelector('.sp-empty')) {
-      const empty = document.createElement('div');
-      empty.className = 'sp-empty';
-      empty.textContent = 'Chưa có bản ghi phân kỳ trong dữ liệu nhận được.';
-      panel.appendChild(empty);
-    }
     return;
   }
   const dir = String(latest.direction || '').toUpperCase();
@@ -3326,9 +3330,11 @@ function updateSpiderScanner(signals) {
     + '<div class="sp-cell"><span>Volume ratio</span><b>'+(volumeRatio==='—'?'—':volumeRatio+'x')+'</b></div>'
     + '<div class="sp-cell"><span>Pivot time</span><b>'+esc(latest.time2 ? new Date(Number(latest.time2)*1000).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit'}) : '—')+'</b></div>'
     + '</div>';
-  panel.querySelector('.sp-view-toggle')?.addEventListener('click', () => {
+  panel.querySelector('.sp-view-toggle')?.addEventListener('click', async event => {
+    event.stopPropagation();
     chartOverlayMode = 'D1';
     panel.hidden = true;
+    await refreshD1Panel();
     drawD1Panel();
   });
   panel.hidden = chartOverlayMode !== 'SPIDER';
