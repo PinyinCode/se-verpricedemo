@@ -1153,7 +1153,8 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 
 
 /* Spider scanner: lớp hiển thị độc lập, không can thiệp chart interaction */
-#spiderScanner{position:absolute;z-index:18;top:58px;right:calc(var(--ps-w,60px) + 8px);width:min(238px,calc(100% - var(--ps-w,60px) - 20px));max-height:42%;overflow:auto;padding:9px 10px;border:1px solid rgba(74,222,190,.35);border-radius:12px;background:rgba(5,16,29,.16);backdrop-filter:none;color:#dce9f7;font:11px/1.35 system-ui,sans-serif;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#spiderScanner{position:absolute;z-index:18;top:58px;right:calc(var(--ps-w,60px) + 8px);width:min(238px,calc(100% - var(--ps-w,60px) - 20px));max-height:42%;overflow:auto;padding:9px 10px;border:1px solid rgba(74,222,190,.35);border-radius:12px;background:rgba(5,16,29,.16);backdrop-filter:none;color:#dce9f7;font:11px/1.35 system-ui,sans-serif;pointer-events:auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#spiderScanner.sp-dragging{cursor:grabbing;transition:none!important;will-change:left,top}
 #spiderScanner .sp-head{display:flex;align-items:center;gap:7px;margin-bottom:7px}
  #spiderScanner .sp-view-toggle{flex:none;height:22px;min-width:28px;padding:0 6px;border:1px solid rgba(74,222,190,.35);border-radius:6px;background:rgba(39,201,149,.1);color:#8ee9d1;font:800 9px system-ui;cursor:pointer}
 #spiderScanner .sp-title{font-size:10px;font-weight:850;letter-spacing:.11em;color:#8ee9d1}
@@ -3198,13 +3199,67 @@ function ensureSpiderScanner() {
     panel.hidden = true;
     drawD1Panel();
   });
+  installSpiderPanelDrag(panel, host);
   positionSpiderScanner();
   return panel;
 }
+function installSpiderPanelDrag(panel, host) {
+  if (!panel || panel.dataset.dragReady === '1') return;
+  panel.dataset.dragReady = '1';
+  let drag = null;
+  const stopChartEvent = event => {
+    event.stopPropagation();
+    if (event.cancelable) event.preventDefault();
+  };
+  panel.addEventListener('pointerdown', event => {
+    if (event.target.closest('.sp-view-toggle') || event.button > 0) return;
+    stopChartEvent(event);
+    const panelRect = panel.getBoundingClientRect();
+    const hostRect = host.getBoundingClientRect();
+    drag = {
+      pointerId: event.pointerId,
+      offsetX: event.clientX - panelRect.left,
+      offsetY: event.clientY - panelRect.top,
+      hostRect,
+      width: panelRect.width,
+      height: panelRect.height
+    };
+    panel.classList.add('sp-dragging');
+    panel.style.left = (panelRect.left - hostRect.left) + 'px';
+    panel.style.top = (panelRect.top - hostRect.top) + 'px';
+    panel.style.right = 'auto';
+    panel.dataset.userPositioned = '1';
+    try { panel.setPointerCapture(event.pointerId); } catch (_) {}
+  }, true);
+  panel.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    stopChartEvent(event);
+    const maxLeft = Math.max(0, drag.hostRect.width - drag.width);
+    const maxTop = Math.max(0, drag.hostRect.height - drag.height);
+    const left = Math.min(maxLeft, Math.max(0, event.clientX - drag.hostRect.left - drag.offsetX));
+    const top = Math.min(maxTop, Math.max(0, event.clientY - drag.hostRect.top - drag.offsetY));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  }, true);
+  const finishDrag = event => {
+    if (!drag || (event.pointerId != null && event.pointerId !== drag.pointerId)) return;
+    stopChartEvent(event);
+    const pointerId = drag.pointerId;
+    drag = null;
+    panel.classList.remove('sp-dragging');
+    try { if (panel.hasPointerCapture(pointerId)) panel.releasePointerCapture(pointerId); } catch (_) {}
+  };
+  panel.addEventListener('pointerup', finishDrag, true);
+  panel.addEventListener('pointercancel', finishDrag, true);
+  panel.addEventListener('lostpointercapture', finishDrag, true);
+  ['click','dblclick','wheel'].forEach(type => panel.addEventListener(type, event => event.stopPropagation(), true));
+}
+
 function positionSpiderScanner() {
   const panel = $('spiderScanner');
   const host = $('priceChart');
   if (!panel || !host) return;
+  if (panel.dataset.userPositioned === '1') return;
   const overlayTop = document.querySelector('.chart-overlay-top');
   if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
     const chartRect = host.getBoundingClientRect();
