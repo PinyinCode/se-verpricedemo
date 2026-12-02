@@ -3375,12 +3375,13 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   if (!panel || panel.hidden || !stage || !(t1 > 0) || !(t2 > t1) ||
       ![v1, v2].every(v => Number.isFinite(v) && v >= 0 && v <= 100)) return;
 
-  // Hai đầu tơ bám đúng hai pivot RSI, không di chuyển nhện qua biểu đồ.
-  // Giữ riêng hai mốc pivot gốc. Không snap theo RSI value vì hai pivot gần nhau
-  // có thể bị dồn về cùng một nến, khiến tơ bắn P1 -> P1.
-  const pivot1Time = nearestTime(t1, rsiData);
-  const pivot2Time = nearestTime(t2, rsiData);
+  // Dùng đúng hai mốc thời gian mà renderRsiDivergences dùng để vẽ đường phân kỳ.
+  const snapped1 = snapRsiTime(t1, v1, rsiData);
+  const snapped2 = snapRsiTime(t2, v2, rsiData);
+  const pivot1Time = snapped2 > snapped1 ? snapped1 : nearestTime(t1, bars);
+  const pivot2Time = snapped2 > snapped1 ? snapped2 : nearestTime(t2, bars);
   if (!(pivot2Time > pivot1Time)) return;
+
   const x1 = rsiChart.timeScale().timeToCoordinate(pivot1Time);
   const y1 = rsiSeries.priceToCoordinate(v1);
   const x2 = rsiChart.timeScale().timeToCoordinate(pivot2Time);
@@ -3406,16 +3407,13 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   svg.setAttribute('width', width);
   svg.setAttribute('height', height);
 
-  // Nhện đứng tại pivot 1, phóng sợi tơ thẳng tới pivot 2.
+  // Nhện cố định tại P1; sợi tơ liên tục phóng dọc đúng đường P1 -> P2.
   const dx = p2.x - p1.x, dy = p2.y - p1.y;
   const length = Math.hypot(dx, dy);
   if (length < 4) return;
   const ux = dx / length, uy = dy / length;
-  const nx = -uy, ny = ux;
   const silk = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   silk.setAttribute('class', 'sp-silk-shot');
-  silk.setAttribute('d', 'M ' + (p1.x + ux * 5) + ' ' + (p1.y + uy * 5) + ' L ' + p2.x + ' ' + p2.y);
-  svg.innerHTML = '';
   const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   anchor.setAttribute('class', 'sp-pivot-anchor');
   anchor.setAttribute('cx', p2.x);
@@ -3429,37 +3427,28 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
     + '<circle cx="3.7" cy="-1" r="1" fill="#eafffb"/>';
   const spinner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   spinner.setAttribute('class', 'sp-silk-flash');
-  spinner.setAttribute('cx', p1.x + ux * 5);
-  spinner.setAttribute('cy', p1.y + uy * 5);
   spinner.setAttribute('r', '2');
-  svg.appendChild(silk);
-  svg.appendChild(anchor);
-  svg.appendChild(spider);
-  svg.appendChild(spinner);
+  svg.replaceChildren(silk, anchor, spider, spinner);
 
-  const total = length;
-  const duration = Math.min(1500, Math.max(650, total * 3.2));
+  const duration = Math.min(1500, Math.max(650, length * 3.2));
+  const pause = 260;
+  const cycle = duration + pause;
   const started = performance.now();
   const tick = now => {
-    const progress = Math.min(1, (now - started) / duration);
-    const tipX = p1.x + ux * (5 + (total - 5) * progress);
-    const tipY = p1.y + uy * (5 + (total - 5) * progress);
-    silk.setAttribute('d', 'M ' + (p1.x + ux * 5) + ' ' + (p1.y + uy * 5) + ' L ' + tipX + ' ' + tipY);
-    spinner.setAttribute('cx', tipX);
-    spinner.setAttribute('cy', tipY);
-    spinner.style.opacity = String(1 - progress * .35);
-    spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(progress * Math.PI * 10) * .8) + ' ' + (p1.y + Math.cos(progress * Math.PI * 10) * .6) + ')');
-    if (progress >= 1) {
-      anchor.classList.add('sp-anchor-hit');
-      spinner.style.opacity = '0';
-      window.setTimeout(() => {
-        if (!svg.isConnected) return;
-        svg.classList.add('sp-fx-fade');
-        window.setTimeout(() => { if (svg.isConnected) svg.remove(); }, 450);
-      }, 1250);
+    if (!svg.isConnected || chartOverlayMode !== 'SPIDER' || panel.hidden) {
       spiderFxFrame = 0;
       return;
     }
+    const phase = (now - started) % cycle;
+    const progress = Math.min(1, phase / duration);
+    const tipX = p1.x + ux * (5 + (length - 5) * progress);
+    const tipY = p1.y + uy * (5 + (length - 5) * progress);
+    silk.setAttribute('d', 'M ' + (p1.x + ux * 5) + ' ' + (p1.y + uy * 5) + ' L ' + tipX + ' ' + tipY);
+    spinner.setAttribute('cx', tipX);
+    spinner.setAttribute('cy', tipY);
+    spinner.style.opacity = phase < duration ? String(1 - progress * .25) : '0';
+    anchor.style.opacity = phase >= duration ? '1' : '.45';
+    spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(now / 95) * .65) + ' ' + (p1.y + Math.cos(now / 110) * .45) + ')');
     spiderFxFrame = requestAnimationFrame(tick);
   };
   spiderFxFrame = requestAnimationFrame(tick);
