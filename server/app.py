@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -13,6 +14,7 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
@@ -402,7 +404,7 @@ def _parse_news_timestamp(raw_time: object) -> float | None:
     return dt.timestamp()
 
 
-def evaluate_news_filter(settings_dict: dict, now_ts: float | None = None) -> dict:
+def evaluate_news_filter(settings_dict: dict, now_ts: float | None = None, symbol: str | None = None) -> dict:
     enabled = bool(settings_dict.get("news_filter_enabled", True))
     before_min = max(0, int(settings_dict.get("news_block_before_min", 3)))
     after_min = max(0, int(settings_dict.get("news_block_after_min", 3)))
@@ -416,6 +418,9 @@ def evaluate_news_filter(settings_dict: dict, now_ts: float | None = None) -> di
             events = []
     except Exception:
         events = []
+
+    # Tin tự động đồng bộ: chỉ áp cho cặp có tiền tệ liên quan (symbol=None thì áp tất cả)
+    events = list(events) + _auto_news_events(settings_dict, symbol)
 
     if not enabled:
         return {
@@ -464,6 +469,171 @@ def evaluate_news_filter(settings_dict: dict, now_ts: float | None = None) -> di
         "after_min": after_min,
         "active_event": None,
     }
+
+
+# ===== Tự động đồng bộ lịch tin (Forex Factory) =====
+# Nguồn không chính thức, có thể đổi/ngừng bất cứ lúc nào; lỗi thì giữ dữ liệu cũ.
+NEWS_FEED_URLS = (
+    "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+    "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
+)
+NEWS_SYNC_INTERVAL_SEC = 3600       # đồng bộ định kỳ 1 giờ
+NEWS_RETRY_SEC = 600                # lỗi thì thử lại sau 10 phút
+NEWS_MIN_GAP_SEC = 120              # chặn gọi dồn (nguồn trả 429 nếu gọi dày)
+NEWS_STALE_SEC = 6 * 3600
+_news_feed_lock = threading.Lock()
+_news_feed: dict = {"events": [], "synced_at": 0.0, "status": "Chưa đồng bộ", "ok": False}
+_news_last_attempt = 0.0
+_news_stop = threading.Event()
+
+
+def _symbol_currencies(symbol: str | None) -> set[str] | None:
+    """EURUSD -> {EUR, USD}; XAUUSD -> {XAU, USD}. Không đoán được (US30, NAS100...) thì None = áp mọi tin."""
+    if not symbol:
+        return None
+    letters = re.sub(r"[^A-Za-z0-9]", "", symbol).upper()
+    if len(letters) >= 6 and letters[:6].isalpha():
+        return {letters[:3], letters[3:6]}
+    return None
+
+
+def _auto_news_events(settings_dict: dict, symbol: str | None) -> list[dict]:
+    if not settings_dict.get("news_auto_sync_enabled"):
+        return []
+    allowed = {"High", "Medium"} if settings_dict.get("news_impact_filter") == "High+Medium" else {"High"}
+    currencies = _symbol_currencies(symbol)
+    with _news_feed_lock:
+        feed = list(_news_feed["events"])
+    return [
+        {"time": e["ts"], "title": e["title"], "currency": e["currency"]}
+        for e in feed
+        if e["impact"] in allowed and (currencies is None or e["currency"] in currencies)
+    ]
+
+
+def _parse_news_feed(raw: object) -> list[dict]:
+    out: list[dict] = []
+    if not isinstance(raw, list):
+        return out
+    for ev in raw:
+        if not isinstance(ev, dict):
+            continue
+        impact = str(ev.get("impact") or "").strip().title()
+        currency = str(ev.get("country") or ev.get("currency") or "").strip().upper()
+        ts = _parse_news_timestamp(ev.get("date"))
+        if impact not in ("High", "Medium") or ts is None:
+            continue
+        if len(currency) != 3 or currency == "ALL":
+            continue
+        out.append({
+            "ts": ts, "currency": currency, "impact": impact,
+            "title": str(ev.get("title") or "News").strip()[:80],
+        })
+    return out
+
+
+def _fetch_news_url(url: str):
+    request = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; ForexAI/1.0)", "Accept": "application/json"})
+    with urlopen(request, timeout=10) as response:
+        return json.loads(response.read(2_000_000).decode("utf-8"))
+
+
+def _news_feed_info() -> dict:
+    with _news_feed_lock:
+        info = dict(_news_feed)
+        info["count"] = len(info.pop("events"))
+    age = time.time() - info["synced_at"] if info["synced_at"] else None
+    info["synced_at_iso"] = datetime.fromtimestamp(info["synced_at"], timezone.utc).isoformat() if info["synced_at"] else None
+    info["stale"] = age is None or age > NEWS_STALE_SEC
+    return info
+
+
+def sync_news_feed(force: bool = False) -> dict:
+    global _news_last_attempt
+    now = time.time()
+    with _news_feed_lock:
+        if not force and now - _news_last_attempt < NEWS_MIN_GAP_SEC:
+            return {"ok": _news_feed["ok"], "skipped": True}
+        _news_last_attempt = now
+    events: list[dict] = []
+    errors: list[str] = []
+    week_ok = False
+    for index, url in enumerate(NEWS_FEED_URLS):
+        try:
+            events += _parse_news_feed(_fetch_news_url(url))
+            week_ok = week_ok or index == 0
+        except HTTPError as exc:
+            errors.append(f"HTTP {exc.code}")
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+    if not week_ok:
+        # Không có tuần hiện tại thì giữ dữ liệu cũ
+        with _news_feed_lock:
+            _news_feed["ok"] = False
+            _news_feed["status"] = "Lỗi đồng bộ: " + (errors[0] if errors else "không rõ") + " (giữ dữ liệu cũ)"
+        return {"ok": False, "error": errors[:2]}
+    seen, unique = set(), []
+    for e in sorted(events, key=lambda x: x["ts"]):
+        key = (e["ts"], e["currency"], e["title"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(e)
+    unique = [e for e in unique if e["ts"] >= now - 2 * 86400]
+    with _news_feed_lock:
+        _news_feed.update(events=unique, synced_at=now, ok=True,
+                          status=f"Đã đồng bộ {len(unique)} tin" + (" (tuần sau chưa có)" if errors else ""))
+    try:
+        with db() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO news_feed(id, events_json, synced_at) VALUES(1, ?, ?)",
+                (json.dumps(unique, ensure_ascii=False), now),
+            )
+            conn.execute("INSERT INTO events(event_type,message,created_at) VALUES(?,?,?)",
+                         ("news_synced", f"{len(unique)} tin High/Medium", utc_now()))
+    except Exception as exc:
+        print(f"[NEWS] save failed: {type(exc).__name__}")
+    return {"ok": True, "count": len(unique)}
+
+
+def _load_news_feed_from_db() -> None:
+    try:
+        with db() as conn:
+            row = conn.execute("SELECT events_json, synced_at FROM news_feed WHERE id=1").fetchone()
+        if row:
+            events = json.loads(row["events_json"])
+            if isinstance(events, list):
+                with _news_feed_lock:
+                    _news_feed.update(events=events, synced_at=float(row["synced_at"]), ok=True, status="Dữ liệu đã lưu")
+    except Exception as exc:
+        print(f"[NEWS] load failed: {type(exc).__name__}")
+
+
+def _news_sync_loop() -> None:
+    _news_stop.wait(5)
+    while not _news_stop.is_set():
+        wait = NEWS_SYNC_INTERVAL_SEC
+        try:
+            with db() as conn:
+                row = conn.execute("SELECT news_auto_sync_enabled FROM settings WHERE id=1").fetchone()
+            if row and row["news_auto_sync_enabled"]:
+                result = sync_news_feed()
+                if not result.get("ok") and not result.get("skipped"):
+                    wait = NEWS_RETRY_SEC
+            else:
+                wait = 300     # đang tắt: kiểm tra lại công tắc sau 5 phút
+        except Exception as exc:
+            print(f"[NEWS] sync loop error: {type(exc).__name__}")
+            wait = NEWS_RETRY_SEC
+        _news_stop.wait(wait)
+
+
+def _ensure_settings_news_columns(conn: sqlite3.Connection) -> None:
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(settings)").fetchall()}
+    if "news_auto_sync_enabled" not in cols:
+        conn.execute("ALTER TABLE settings ADD COLUMN news_auto_sync_enabled INTEGER NOT NULL DEFAULT 0")
+    if "news_impact_filter" not in cols:
+        conn.execute("ALTER TABLE settings ADD COLUMN news_impact_filter TEXT NOT NULL DEFAULT 'High'")
+    conn.execute("CREATE TABLE IF NOT EXISTS news_feed (id INTEGER PRIMARY KEY CHECK (id = 1), events_json TEXT NOT NULL, synced_at REAL NOT NULL)")
 
 
 # Digits của từng mã (MT5 gửi kèm nến)
@@ -558,15 +728,20 @@ def _get_all_cached_ticks() -> dict[str, dict]:
 async def lifespan(_app: FastAPI):
     init_db()
     with db() as conn:
+        _ensure_settings_news_columns(conn)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_signals_queue ON signals(status, source, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_signals_source ON signals(source)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_today_signals_time ON today_signals(signal_time)")
         for r in conn.execute("SELECT symbol, MAX(digits) AS digits FROM candles GROUP BY symbol"):
             if r["digits"] is not None:
                 _symbol_digits[r["symbol"]] = int(r["digits"])
+    _load_news_feed_from_db()
+    _news_stop.clear()
+    threading.Thread(target=_news_sync_loop, name="news-sync", daemon=True).start()
     try:
         yield
     finally:
+        _news_stop.set()
         global _conn
         with _db_lock:
             if _conn is not None:
@@ -964,6 +1139,8 @@ class SettingsIn(BaseModel):
     news_block_before_min: int | None = Field(default=None, ge=0, le=120)
     news_block_after_min: int | None = Field(default=None, ge=0, le=120)
     news_events_json: str | None = Field(default=None, max_length=20000)
+    news_auto_sync_enabled: bool | None = None
+    news_impact_filter: Literal["High", "High+Medium"] | None = None
     time_filter_enabled: bool | None = None
     emergency_stop: bool | None = None
     emergency_close_all: bool | None = None
@@ -1057,7 +1234,7 @@ def _settings_row_to_dict(row: sqlite3.Row) -> dict:
     d = dict(row)
     for k in (
         "auto_trade_enabled", "trailing_enabled", "breakeven_enabled",
-        "news_filter_enabled", "time_filter_enabled",
+        "news_filter_enabled", "time_filter_enabled", "news_auto_sync_enabled",
         "telegram_notifications_enabled", "emergency_stop", "emergency_close_all",
     ):
         if k in d:
@@ -1066,6 +1243,7 @@ def _settings_row_to_dict(row: sqlite3.Row) -> dict:
     d["news_block_after_min"] = int(d.get("news_block_after_min") if d.get("news_block_after_min") is not None else 3)
     if not d.get("news_events_json"):
         d["news_events_json"] = "[]"
+    d["news_impact_filter"] = d.get("news_impact_filter") or "High"
     return d
 
 
@@ -1135,7 +1313,25 @@ def get_news_status():
         row = conn.execute("SELECT * FROM settings WHERE id=1").fetchone()
         s = _settings_row_to_dict(row) if row else {}
     status = evaluate_news_filter(s)
-    return {"ok": True, **status, "server_time": utc_now()}
+    return {"ok": True, **status, "feed": _news_feed_info(), "server_time": utc_now()}
+
+
+@app.get("/api/news/feed", dependencies=[Depends(require_key)])
+def get_news_feed():
+    with _news_feed_lock:
+        events = list(_news_feed["events"])
+    now = time.time()
+    upcoming = [
+        {"time": datetime.fromtimestamp(e["ts"], _GMT7).isoformat(timespec="minutes"), **{k: e[k] for k in ("currency", "impact", "title")}}
+        for e in events if e["ts"] >= now - 3600
+    ][:80]
+    return {"ok": True, "feed": _news_feed_info(), "events": upcoming}
+
+
+@app.post("/api/news/sync", dependencies=[Depends(require_key)])
+def post_news_sync():
+    result = sync_news_feed(force=False)
+    return {"ok": bool(result.get("ok")), "result": result, "feed": _news_feed_info()}
 
 
 @app.get("/api/settings/commission", dependencies=[Depends(require_key)])
@@ -1351,7 +1547,7 @@ def create_realtime_signal(payload: SignalIn):
                     "status": existing["status"],
                 }
 
-        news_status = evaluate_news_filter(s, now_ts=now_ts)
+        news_status = evaluate_news_filter(s, now_ts=now_ts, symbol=payload.symbol)
         notes: list[str] = []
         if not s.get("auto_trade_enabled", True):
             notes.append("auto_trade_disabled")
@@ -1391,13 +1587,14 @@ def create_realtime_signal(payload: SignalIn):
         }
 
 
-def _trade_block_reason(s: dict, now_dt: datetime) -> str | None:
+def _trade_block_reason(s: dict, now_dt: datetime, symbol: str | None = None, check_news: bool = True) -> str | None:
     """Lý do đang chặn lệnh (emergency / tin / giờ giao dịch), None nếu được phép."""
     if s.get("emergency_stop"):
         return "emergency_stop"
-    news_status = evaluate_news_filter(s, now_ts=now_dt.timestamp())
-    if news_status["blocked"]:
-        return news_status.get("reason") or "news_blocked"
+    if check_news:
+        news_status = evaluate_news_filter(s, now_ts=now_dt.timestamp(), symbol=symbol)
+        if news_status["blocked"]:
+            return news_status.get("reason") or "news_blocked"
     if s.get("time_filter_enabled", True):
         start_h = int(s.get("trading_start_hour", 7))
         end_h = int(s.get("trading_end_hour", 23))
@@ -1425,7 +1622,7 @@ def chart_order(payload: SignalIn):
                         "created_at": existing["created_at"]}
         settings_row = conn.execute("SELECT * FROM settings WHERE id=1").fetchone()
         s = _settings_row_to_dict(settings_row) if settings_row else {}
-        reason = _trade_block_reason(s, datetime.now(timezone.utc).astimezone(_GMT7))
+        reason = _trade_block_reason(s, datetime.now(timezone.utc).astimezone(_GMT7), symbol=payload.symbol)
         if reason:
             raise HTTPException(status_code=409, detail=f"Đang chặn giao dịch: {reason}")
         _validate_limit_against_market(conn, payload)
@@ -1441,7 +1638,18 @@ def next_signal(consumer: str = Query(default="mt5", min_length=2, max_length=40
         settings_row = conn.execute("SELECT * FROM settings WHERE id=1").fetchone()
         s = _settings_row_to_dict(settings_row) if settings_row else {}
 
-        reason = _trade_block_reason(s, now_dt)
+        # Tin chỉ chặn lệnh của cặp liên quan; emergency / giờ giao dịch chặn tất cả
+        for pending in conn.execute(
+            "SELECT id, symbol FROM signals WHERE status='pending' AND source='web-chart'"
+        ).fetchall():
+            news = evaluate_news_filter(s, now_ts=now_dt.timestamp(), symbol=pending["symbol"])
+            if news["blocked"]:
+                conn.execute(
+                    "UPDATE signals SET status='expired', ack_status='REJECTED', ack_message=? WHERE id=?",
+                    (f"Bị chặn: {news.get('reason') or 'news_blocked'}", pending["id"]),
+                )
+
+        reason = _trade_block_reason(s, now_dt, check_news=False)
         if reason:
             # Hủy lệnh đang chờ để không bị gửi trễ khi hết chặn
             conn.execute(
