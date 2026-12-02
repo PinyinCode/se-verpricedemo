@@ -3371,27 +3371,28 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   const panel = $('spiderScanner');
   const stage = document.querySelector('.chart-stage');
   const t1 = Number(signal?.time1), t2 = Number(signal?.time2);
-  const v1 = Number(signal?.rsi1), v2 = Number(signal?.rsi2);
+  const p1Value = Number(signal?.price1), p2Value = Number(signal?.price2);
+  const isBull = String(signal?.direction || '').toUpperCase() === 'BUY';
   if (!panel || panel.hidden || !stage || !(t1 > 0) || !(t2 > t1) ||
-      ![v1, v2].every(v => Number.isFinite(v) && v >= 0 && v <= 100)) return;
+      ![p1Value, p2Value].every(v => Number.isFinite(v) && v > 0)) return;
 
-  // Dùng đúng hai mốc thời gian mà renderRsiDivergences dùng để vẽ đường phân kỳ.
-  const snapped1 = snapRsiTime(t1, v1, rsiData);
-  const snapped2 = snapRsiTime(t2, v2, rsiData);
+  // Nhện và tơ nằm trên chart nến, bám đúng hai pivot giá của đường phân kỳ.
+  const snapped1 = snapPriceTime(t1, p1Value, isBull, bars);
+  const snapped2 = snapPriceTime(t2, p2Value, isBull, bars);
   const pivot1Time = snapped2 > snapped1 ? snapped1 : nearestTime(t1, bars);
   const pivot2Time = snapped2 > snapped1 ? snapped2 : nearestTime(t2, bars);
   if (!(pivot2Time > pivot1Time)) return;
 
-  const x1 = rsiChart.timeScale().timeToCoordinate(pivot1Time);
-  const y1 = rsiSeries.priceToCoordinate(v1);
-  const x2 = rsiChart.timeScale().timeToCoordinate(pivot2Time);
-  const y2 = rsiSeries.priceToCoordinate(v2);
+  const x1 = priceChart.timeScale().timeToCoordinate(pivot1Time);
+  const y1 = candleSeries.priceToCoordinate(p1Value);
+  const x2 = priceChart.timeScale().timeToCoordinate(pivot2Time);
+  const y2 = candleSeries.priceToCoordinate(p2Value);
   if (![x1, y1, x2, y2].every(Number.isFinite)) return;
 
   const stageRect = stage.getBoundingClientRect();
-  const rsiRect = $('rsiChart').getBoundingClientRect();
-  const p1 = { x: rsiRect.left - stageRect.left + x1, y: rsiRect.top - stageRect.top + y1 };
-  const p2 = { x: rsiRect.left - stageRect.left + x2, y: rsiRect.top - stageRect.top + y2 };
+  const priceRect = $('priceChart').getBoundingClientRect();
+  const p1 = { x: priceRect.left - stageRect.left + x1, y: priceRect.top - stageRect.top + y1 };
+  const p2 = { x: priceRect.left - stageRect.left + x2, y: priceRect.top - stageRect.top + y2 };
   const width = Math.max(1, stage.clientWidth), height = Math.max(1, stage.clientHeight);
 
   let svg = $('spiderWebFx');
@@ -3407,7 +3408,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData) {
   svg.setAttribute('width', width);
   svg.setAttribute('height', height);
 
-  // Nhện cố định tại P1; sợi tơ liên tục phóng dọc đúng đường P1 -> P2.
+  // Nhện cố định tại pivot giá 1; tơ liên tục phóng dọc đường phân kỳ giá P1 -> P2.
   const dx = p2.x - p1.x, dy = p2.y - p1.y;
   const length = Math.hypot(dx, dy);
   if (length < 4) return;
