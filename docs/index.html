@@ -3381,6 +3381,19 @@ let spiderFxFrame = 0;
 let spiderFxLastSignal = null;
 let spiderFxLastBars = null;
 let spiderFxLastRsi = null;
+function resetSpiderForSymbolChange() {
+  // Bỏ toàn bộ animation/hàng đợi của symbol cũ để không bắn nhầm pivot cũ.
+  if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
+  spiderFxFrame = 0;
+  spiderFxQueue = [];
+  spiderFxQueueRunning = false;
+  spiderFxSeen = new Set();
+  spiderFxPrimed = false;
+  spiderFxLastSignal = null;
+  spiderFxLastBars = null;
+  spiderFxLastRsi = null;
+  $('spiderWebFx')?.remove();
+}
 function clearSpiderWebFx() {
   // Hiệu ứng tơ là lớp phủ bền: đổi panel/D1 không được xoá hay huỷ animation.
   // Chỉ cập nhật cặp pivot mới khi có tín hiệu hợp lệ.
@@ -3529,8 +3542,10 @@ function runSpiderSignalQueue() {
   next();
 }
 function queueSpiderSignalAnimation(signals, bars, rsiData) {
+  const activeSymbol = String($('symbol').value || '').toUpperCase();
   const candidates = (Array.isArray(signals) ? signals : []).filter(signal =>
-    signal && Number(signal.time1) > 0 && Number(signal.time2) > Number(signal.time1) &&
+    signal && String(signal.symbol || activeSymbol).toUpperCase() === activeSymbol &&
+    Number(signal.time1) > 0 && Number(signal.time2) > Number(signal.time1) &&
     Number.isFinite(Number(signal.rsi1)) && Number.isFinite(Number(signal.rsi2)) &&
     Number(signal.rsi1) >= 0 && Number(signal.rsi1) <= 100 &&
     Number(signal.rsi2) >= 0 && Number(signal.rsi2) <= 100 &&
@@ -6963,7 +6978,7 @@ async function sendOrderNow(direction) {
 
 $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
-$('symbol').addEventListener('change', () => { serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
+$('symbol').addEventListener('change', () => { resetSpiderForSymbolChange(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
 $('tf').addEventListener('change', () => { liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
 $('refresh').addEventListener('click', async () => {
   const button = $('refresh');
