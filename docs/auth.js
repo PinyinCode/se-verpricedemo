@@ -4,6 +4,8 @@ const overlay=document.getElementById('accountAuthOverlay');
 const form=document.getElementById('accountEmailForm');
 const emailEl=document.getElementById('accountEmail');
 const passEl=document.getElementById('accountPassword');
+const rememberEmailEl=document.getElementById('accountRememberEmail');
+const REMEMBER_EMAIL_KEY='forex_remember_login_email_v1';
 const msg=document.getElementById('accountAuthMsg');
 const googleBtn=document.getElementById('accountGoogleBtn');
 const loginBtn=document.getElementById('accountLoginBtn');
@@ -24,6 +26,18 @@ function writeAuthCache(user){
 }
 function clearAuthCache(){
  try{localStorage.removeItem(AUTH_CACHE_KEY);}catch(_){}
+}
+function loadRememberedEmail(){
+ try{
+  const saved=localStorage.getItem(REMEMBER_EMAIL_KEY)||'';
+  if(saved){emailEl.value=saved;rememberEmailEl.checked=true;}
+ }catch(_){}
+}
+function saveRememberedEmail(email){
+ try{
+  if(rememberEmailEl.checked&&email)localStorage.setItem(REMEMBER_EMAIL_KEY,email);
+  else localStorage.removeItem(REMEMBER_EMAIL_KEY);
+ }catch(_){}
 }
 function show(message){msg.textContent=message||'';}
 function lock(message){
@@ -100,21 +114,32 @@ function init(){
   if(!cfg||!cfg.apiKey||!cfg.projectId)throw new Error('Thiếu cấu hình Firebase trong config.js.');
   if(!firebase.apps.length)firebase.initializeApp(cfg);
   auth=firebase.auth();db=firebase.firestore();
+  // Giữ phiên Firebase trên thiết bị để lần mở sau không phải đăng nhập lại
+  // khi phiên còn hiệu lực; quyền allowed_users vẫn được kiểm tra lại định kỳ.
+  auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(e=>show(firebaseError(e)));
   auth.onAuthStateChanged(onUser,e=>lock(firebaseError(e)));
   setInterval(()=>{if(window.accountAuthGranted&&auth.currentUser)recheck(auth.currentUser);},RECHECK_MS);
  }catch(e){lock(e.message||String(e));}
 }
 googleBtn.addEventListener('click',async()=>{
- try{show('Đang mở Google...');const provider=new firebase.auth.GoogleAuthProvider();await auth.signInWithPopup(provider);}
- catch(e){show(firebaseError(e));}
+ try{
+  show('Đang mở Google...');
+  await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+  const provider=new firebase.auth.GoogleAuthProvider();
+  const result=await auth.signInWithPopup(provider);
+  if(result.user&&result.user.email)saveRememberedEmail(result.user.email.toLowerCase());
+ }catch(e){show(firebaseError(e));}
 });
 form.addEventListener('submit',async e=>{
  e.preventDefault();
  const email=emailEl.value.trim().toLowerCase(),password=passEl.value;
  if(!email||!password){show('Nhập email và mật khẩu.');return;}
+ saveRememberedEmail(email);
  loginBtn.disabled=true;show('Đang đăng nhập...');
- try{await auth.signInWithEmailAndPassword(email,password);}
- catch(err){show(firebaseError(err));loginBtn.disabled=false;}
+ try{
+  await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+  await auth.signInWithEmailAndPassword(email,password);
+ }catch(err){show(firebaseError(err));loginBtn.disabled=false;}
 });
 document.getElementById('accountForgotBtn').addEventListener('click',async()=>{
  const email=emailEl.value.trim();
@@ -127,6 +152,8 @@ document.getElementById('accountSignOutBtn').addEventListener('click',async()=>{
  lock('Đang đăng xuất...');
  try{await auth.signOut();}catch(e){show(firebaseError(e));}
 });
+rememberEmailEl.addEventListener('change',()=>saveRememberedEmail(emailEl.value.trim().toLowerCase()));
+loadRememberedEmail();
 lock('Đang khởi tạo đăng nhập...');
 init();
 })();
