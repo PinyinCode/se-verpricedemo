@@ -3218,10 +3218,8 @@ function installSpiderPanelDrag(panel, host) {
     if (event.cancelable) event.preventDefault();
   };
   panel.addEventListener('pointerdown', event => {
-    if (event.target.closest('.sp-view-toggle')) {
-      event.stopPropagation();
-      return;
-    }
+    // Nút D1 tự chặn pointerdown ở chính nó để vẫn nhận được click.
+    if (event.target.closest('.sp-view-toggle')) return;
     if (event.button > 0) return;
     stopChartEvent(event);
     const panelRect = panel.getBoundingClientRect();
@@ -3241,6 +3239,9 @@ function installSpiderPanelDrag(panel, host) {
     panel.dataset.userPositioned = '1';
     try { panel.setPointerCapture(event.pointerId); } catch (_) {}
   }, true);
+  panel.querySelector('.sp-view-toggle')?.addEventListener('pointerdown', event => {
+    event.stopPropagation();
+  });
   panel.addEventListener('pointermove', event => {
     if (!drag || event.pointerId !== drag.pointerId) return;
     stopChartEvent(event);
