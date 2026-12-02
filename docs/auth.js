@@ -12,6 +12,23 @@ const emailLabel=document.getElementById('accountUserEmail');
 let auth=null,db=null,checking=false;
 const RECHECK_MS=15*60*1000;
 const AUTH_CACHE_KEY='forex_account_auth_cache_v1';
+const REMEMBER_KEY='forex_account_remember_v1';
+const rememberEl=document.getElementById('accountRemember');
+// Chỉ lưu email. Mật khẩu để trình duyệt (iCloud Keychain, Chrome...) tự lưu qua autocomplete, không lưu thô trong localStorage.
+function loadRemembered(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(REMEMBER_KEY)||'null');
+  if(saved&&saved.email){emailEl.value=saved.email;rememberEl.checked=true;}
+  else if(saved&&saved.off){rememberEl.checked=false;}
+ }catch(_){}
+}
+function saveRemembered(email){
+ try{
+  if(rememberEl.checked)localStorage.setItem(REMEMBER_KEY,JSON.stringify({email}));
+  else localStorage.setItem(REMEMBER_KEY,JSON.stringify({off:true}));
+ }catch(_){}
+}
+loadRemembered();
 window.accountAuthGranted=false;
 function readAuthCache(user){
  try{
@@ -113,7 +130,7 @@ form.addEventListener('submit',async e=>{
  const email=emailEl.value.trim().toLowerCase(),password=passEl.value;
  if(!email||!password){show('Nhập email và mật khẩu.');return;}
  loginBtn.disabled=true;show('Đang đăng nhập...');
- try{await auth.signInWithEmailAndPassword(email,password);}
+ try{await auth.signInWithEmailAndPassword(email,password);saveRemembered(email);}
  catch(err){show(firebaseError(err));loginBtn.disabled=false;}
 });
 document.getElementById('accountForgotBtn').addEventListener('click',async()=>{
