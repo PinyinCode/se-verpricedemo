@@ -112,19 +112,23 @@ function init(){
  try{
   const cfg=window.FOREX_FIREBASE_CONFIG;
   if(!cfg||!cfg.apiKey||!cfg.projectId)throw new Error('Thiếu cấu hình Firebase trong config.js.');
-  if(!firebase.apps.length)firebase.initializeApp(cfg);
-  auth=firebase.auth();db=firebase.firestore();
-  // Giữ phiên Firebase trên thiết bị để lần mở sau không phải đăng nhập lại
-  // khi phiên còn hiệu lực; quyền allowed_users vẫn được kiểm tra lại định kỳ.
-  auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(e=>show(firebaseError(e)));
+  if(typeof firebase==='undefined'||!firebase.apps)throw new Error('Firebase SDK chưa tải được. Kiểm tra kết nối mạng hoặc CDN.');
+  const app=firebase.apps.length?firebase.app():firebase.initializeApp(cfg);
+  // Dùng Auth/Firestore trực tiếp từ app compat để tránh auth() trả về null
+  // do namespace mặc định chưa sẵn sàng trên một số trình duyệt.
+  auth=app.auth();
+  db=app.firestore();
+  if(!auth||typeof auth.onAuthStateChanged!=='function')throw new Error('Không khởi tạo được Firebase Authentication. Kiểm tra firebase-auth-compat.js.');
+  if(!db||typeof db.collection!=='function')throw new Error('Không khởi tạo được Firestore. Kiểm tra firebase-firestore-compat.js.');
+  // Firebase Auth trên trình duyệt mặc định lưu phiên bằng LOCAL.
+  // Không gọi setPersistence ở đây vì compat Auth trên Safari có thể chưa sẵn sàng.
   auth.onAuthStateChanged(onUser,e=>lock(firebaseError(e)));
-  setInterval(()=>{if(window.accountAuthGranted&&auth.currentUser)recheck(auth.currentUser);},RECHECK_MS);
+  setInterval(()=>{if(window.accountAuthGranted&&auth&&auth.currentUser)recheck(auth.currentUser);},RECHECK_MS);
  }catch(e){lock(e.message||String(e));}
 }
 googleBtn.addEventListener('click',async()=>{
  try{
   show('Đang mở Google...');
-  await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
   const provider=new firebase.auth.GoogleAuthProvider();
   const result=await auth.signInWithPopup(provider);
   if(result.user&&result.user.email)saveRememberedEmail(result.user.email.toLowerCase());
@@ -137,7 +141,6 @@ form.addEventListener('submit',async e=>{
  saveRememberedEmail(email);
  loginBtn.disabled=true;show('Đang đăng nhập...');
  try{
-  await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
   await auth.signInWithEmailAndPassword(email,password);
  }catch(err){show(firebaseError(err));loginBtn.disabled=false;}
 });
