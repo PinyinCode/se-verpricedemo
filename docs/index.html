@@ -1181,6 +1181,16 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-cell b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums;color:#e4edf7}
 #spiderScanner .sp-score{color:#67e8c4!important}
 #spiderScanner .sp-empty{color:#91a4b8;font-size:10px;padding:4px 0}
+#spiderWebFx{position:absolute;inset:0;width:100%;height:100%;z-index:42;overflow:visible;pointer-events:none}
+#spiderWebFx .sp-web{fill:none;stroke:#55e6d0;stroke-width:1.25;stroke-linecap:round;stroke-dasharray:3 5;filter:drop-shadow(0 0 4px rgba(45,212,191,.8));opacity:.82}
+#spiderWebFx .sp-cargo{fill:#b7fff1;stroke:#35d9c0;stroke-width:1.2;filter:drop-shadow(0 0 7px #38e6cb)}
+#spiderWebFx .sp-bot{filter:drop-shadow(0 0 5px rgba(45,212,191,.9))}
+#spiderWebFx .sp-bot-body{fill:#19bca9;stroke:#c4fff4;stroke-width:1.2}
+#spiderWebFx .sp-bot-leg{fill:none;stroke:#69ead7;stroke-width:1.8;stroke-linecap:round}
+#spiderWebFx .sp-arrival{fill:none;stroke:#a7fff0;stroke-width:1.5;opacity:0;filter:drop-shadow(0 0 5px #42dfc5)}
+#spiderWebFx .sp-web-label{fill:#a7fff0;font:700 9px system-ui,sans-serif;letter-spacing:1px;opacity:0}
+#spiderWebFx.sp-fx-fade{opacity:0;transition:opacity .45s ease}
+@media(prefers-reduced-motion:reduce){#spiderWebFx{display:none}}
 @keyframes spiderBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
 @keyframes spiderLeg{from{transform:rotate(-18deg)}to{transform:rotate(18deg)}}
 @keyframes spiderSweep{from{transform:translateX(-110%)}to{transform:translateX(380%)}}
@@ -3345,6 +3355,120 @@ function updateSpiderScanner(signals) {
   positionSpiderScanner();
 }
 
+let spiderFxSeen = new Set();
+let spiderFxPrimed = false;
+let spiderFxFrame = 0;
+function animateSpiderSignalCarry(signal, bars, rsiData) {
+  if (chartOverlayMode !== 'SPIDER' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const panel = $('spiderScanner');
+  const stage = document.querySelector('.chart-stage');
+  const rsiPivotTime = Number(signal?.time2);
+  const rsiPivotValue = Number(signal?.rsi2);
+  const pricePivot = Number(signal?.price2);
+  if (!panel || panel.hidden || !stage || !(rsiPivotTime > 0) ||
+      !Number.isFinite(rsiPivotValue) || rsiPivotValue < 0 || rsiPivotValue > 100 ||
+      !(pricePivot > 0)) return;
+  const rsiTime = snapRsiTime(rsiPivotTime, rsiPivotValue, rsiData);
+  const priceTime = snapPriceTime(rsiPivotTime, pricePivot,
+    String(signal.direction || '').toUpperCase() === 'BUY', bars);
+  const rsiX = rsiChart.timeScale().timeToCoordinate(rsiTime);
+  const rsiY = rsiSeries.priceToCoordinate(rsiPivotValue);
+  const priceX = priceChart.timeScale().timeToCoordinate(priceTime);
+  const priceY = candleSeries.priceToCoordinate(pricePivot);
+  if (![rsiX, rsiY, priceX, priceY].every(Number.isFinite)) return;
+  const stageRect = stage.getBoundingClientRect();
+  const priceRect = $('priceChart').getBoundingClientRect();
+  const rsiRect = $('rsiChart').getBoundingClientRect();
+  const panelRect = panel.getBoundingClientRect();
+  const start = { x: rsiRect.left - stageRect.left + rsiX, y: rsiRect.top - stageRect.top + rsiY };
+  const pivot = { x: priceRect.left - stageRect.left + priceX, y: priceRect.top - stageRect.top + priceY };
+  const target = {
+    x: panelRect.left - stageRect.left + Math.min(panelRect.width - 16, 32),
+    y: panelRect.top - stageRect.top + 16
+  };
+  const width = Math.max(1, stage.clientWidth), height = Math.max(1, stage.clientHeight);
+  let svg = $('spiderWebFx');
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'spiderWebFx';
+    svg.setAttribute('aria-hidden', 'true');
+    stage.appendChild(svg);
+  }
+  if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
+  svg.classList.remove('sp-fx-fade');
+  svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+  svg.setAttribute('width', width);
+  svg.setAttribute('height', height);
+  const midY = (start.y + pivot.y) / 2;
+  const d = 'M ' + start.x + ' ' + start.y
+    + ' C ' + (start.x + 22) + ' ' + midY + ', ' + (pivot.x - 24) + ' ' + midY + ', ' + pivot.x + ' ' + pivot.y
+    + ' S ' + (target.x - 22) + ' ' + (target.y + 30) + ', ' + target.x + ' ' + target.y;
+  svg.innerHTML = '<path class="sp-web" d="' + d + '"/>'
+    + '<circle class="sp-cargo" cx="' + start.x + '" cy="' + start.y + '" r="3.2"/>'
+    + '<circle class="sp-arrival" cx="' + target.x + '" cy="' + target.y + '" r="10"/>'
+    + '<text class="sp-web-label" x="' + (target.x + 12) + '" y="' + (target.y + 3) + '">SIGNAL</text>'
+    + '<g class="sp-bot" transform="translate(' + start.x + ' ' + start.y + ')">'
+    + '<path class="sp-bot-leg" d="M-3 -2 L-9 -8 L-13 -7 M-4 1 L-11 3 L-14 7 M3 -2 L9 -8 L13 -7 M4 1 L11 3 L14 7"/>'
+    + '<ellipse class="sp-bot-body" cx="0" cy="0" rx="5.5" ry="4.2"/>'
+    + '<circle cx="4.5" cy="-1" r="1.1" fill="#eafffb"/>'
+    + '</g>';
+  const path = svg.querySelector('.sp-web');
+  const bot = svg.querySelector('.sp-bot');
+  const cargo = svg.querySelector('.sp-cargo');
+  const arrival = svg.querySelector('.sp-arrival');
+  const label = svg.querySelector('.sp-web-label');
+  const total = path.getTotalLength();
+  const startAt = performance.now();
+  const duration = 2700;
+  const tick = now => {
+    const progress = Math.min(1, (now - startAt) / duration);
+    const point = path.getPointAtLength(total * progress);
+    bot.setAttribute('transform', 'translate(' + point.x + ' ' + point.y + ') rotate(' + (Math.sin(progress * Math.PI * 12) * 5) + ')');
+    cargo.setAttribute('cx', point.x - 7);
+    cargo.setAttribute('cy', point.y + 5);
+    if (progress > .88) {
+      const fade = Math.min(1, (progress - .88) / .12);
+      arrival.style.opacity = String(fade);
+      label.style.opacity = String(fade);
+    }
+    if (progress < 1) spiderFxFrame = requestAnimationFrame(tick);
+    else {
+      bot.style.opacity = '0';
+      cargo.style.opacity = '0';
+      svg.classList.add('sp-fx-fade');
+      window.setTimeout(() => { if (svg.isConnected) svg.remove(); }, 500);
+      spiderFxFrame = 0;
+    }
+  };
+  spiderFxFrame = requestAnimationFrame(tick);
+}
+function queueSpiderSignalAnimation(signals, bars, rsiData) {
+  const candidates = (Array.isArray(signals) ? signals : []).filter(signal =>
+    signal && Number(signal.time2) > 0 &&
+    Number.isFinite(Number(signal.rsi2)) && Number(signal.price2) > 0
+  );
+  const keyOf = signal => [
+    signal.symbol || $('symbol').value, signal.timeframe || $('tf').value,
+    signal.signal_type || '', signal.direction || '', signal.divergence || '',
+    signal.time1 || '', signal.time2 || ''
+  ].join('|');
+  if (!spiderFxPrimed) {
+    candidates.forEach(signal => spiderFxSeen.add(keyOf(signal)));
+    spiderFxPrimed = true;
+    return;
+  }
+  const fresh = candidates.filter(signal => !spiderFxSeen.has(keyOf(signal)));
+  candidates.forEach(signal => spiderFxSeen.add(keyOf(signal)));
+  if (!fresh.length || chartOverlayMode !== 'SPIDER') return;
+  fresh.sort((a, b) => {
+    const rt = signal => String(signal.signal_type || '').toUpperCase() === 'RT' ? 1 : 0;
+    const time = signal => Number(signal.signal_time || signal.time2 || 0);
+    return (rt(b) - rt(a)) || (time(b) - time(a));
+  });
+  animateSpiderSignalCarry(fresh[0], bars, rsiData);
+  if (spiderFxSeen.size > 500) spiderFxSeen = new Set([...spiderFxSeen].slice(-250));
+}
+
 function renderRsiDivergences(signals, bars) {
   clearDivergenceLines();
   if (!bars.length) return;
@@ -3435,6 +3559,7 @@ function renderRsiDivergences(signals, bars) {
       }
     }
   });
+  queueSpiderSignalAnimation(list, bars, rsiData);
 }
 
 let lastBarsSignature = '';
