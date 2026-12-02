@@ -2175,6 +2175,9 @@ d1PanelToggle.id = 'd1PanelToggle';
 d1PanelToggle.type = 'button';
 d1PanelToggle.setAttribute('aria-expanded', 'true');
 d1PanelToggle.innerHTML = '<span class="d1-panel-label">D1</span><span class="d1-panel-chevron">⌄</span>';
+d1PanelToggle.style.width = 'calc(100% - 25px)';
+d1PanelToggle.style.display = 'inline-flex';
+d1PanelToggle.style.verticalAlign = 'top';
 const d1ModeSwitch = document.createElement('button');
 d1ModeSwitch.id = 'd1ModeSwitch';
 d1ModeSwitch.type = 'button';
@@ -2220,7 +2223,13 @@ function drawD1Panel() {
     d1Panel.style.top = '8px';
   }
   const candles = d1PanelCandles.slice(-5);
-  if ($('tf').value === 'D1' || !candles.length || chartOverlayMode !== 'D1') {
+  if ($('tf').value === 'D1' || !candles.length) {
+    if (chartOverlayMode === 'D1') chartOverlayMode = 'SPIDER';
+    if (spider) spider.hidden = false;
+    d1Panel.hidden = true;
+    return;
+  }
+  if (chartOverlayMode !== 'D1') {
     d1Panel.hidden = true;
     return;
   }
