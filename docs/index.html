@@ -1272,7 +1272,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderTradeFx{position:absolute;inset:0;width:100%;height:100%;z-index:16;overflow:visible;pointer-events:none}#spiderTradeFx .st-hit{fill:none;stroke:transparent;stroke-width:18;pointer-events:stroke;cursor:pointer;touch-action:none}#spiderTradeFx .st-hit.st-selected{stroke:rgba(96,165,250,.18)}#spiderTradeFx .st-spider{pointer-events:all;cursor:grab;touch-action:none}#spiderTradeFx .st-spider:active{cursor:grabbing}#spiderTradeFx .st-spider .st-body{fill:#60a5fa;stroke:#dbeafe;stroke-width:1.4;filter:drop-shadow(0 0 4px rgba(96,165,250,.9))}
 #spiderTradeFx .st-line{fill:none;stroke:rgba(148,163,184,.26);stroke-width:1;stroke-linecap:round;stroke-dasharray:3 6}
 #spiderTradeFx .st-near{animation:stNear 1.1s ease-in-out infinite alternate;stroke-width:1.4}
-#spiderTradeFx text{font:700 9px system-ui,sans-serif;fill:rgba(148,163,184,.55);paint-order:stroke;stroke:rgba(8,15,27,.7);stroke-width:3px}
+#spiderTradeFx text{font:700 9px system-ui,sans-serif;fill:rgba(148,163,184,.8);paint-order:stroke;stroke:rgba(8,15,27,.88);stroke-width:3px}#spiderTradeFx .st-end-label.st-sl{fill:#ff8292}#spiderTradeFx .st-end-label.st-tp{fill:#48e0ae}
 #spiderTradeFx .st-body{fill:rgba(100,116,139,.55);stroke:rgba(148,163,184,.5);stroke-width:1}
 #spiderTradeFx .st-leg{fill:none;stroke:rgba(148,163,184,.45);stroke-width:1.2;stroke-linecap:round}
 @keyframes stNear{from{opacity:.35}to{opacity:.9}}
@@ -3699,9 +3699,18 @@ function spDrawTradeSilk() {
       const hit = event.target.closest && event.target.closest('.st-hit');
       if (hit) {
         event.preventDefault(); event.stopPropagation();
-        svg.querySelectorAll('.st-hit').forEach(node => node.classList.toggle('st-selected', node === hit));
-        svg.dataset.selectedTicket = hit.dataset.ticket || '';
-        svg.dataset.selectedKey = hit.dataset.key || '';
+        const hitTicket = hit.dataset.ticket || '';
+        const hitKey = hit.dataset.key || '';
+        const sameSelection = svg.dataset.selectedTicket === hitTicket && svg.dataset.selectedKey === hitKey;
+        svg.querySelectorAll('.st-hit').forEach(node => node.classList.remove('st-selected'));
+        if (sameSelection) {
+          svg.dataset.selectedTicket = '';
+          svg.dataset.selectedKey = '';
+        } else {
+          hit.classList.add('st-selected');
+          svg.dataset.selectedTicket = hitTicket;
+          svg.dataset.selectedKey = hitKey;
+        }
         return;
       }
       const spider = event.target.closest && event.target.closest('.st-spider');
@@ -3751,9 +3760,11 @@ function spDrawTradeSilk() {
       const dist = Math.abs(entry - lvl);
       const near = px != null && dist > 0 && Math.abs(px - lvl) / dist < 0.2;
       const d = 'M' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + xr.toFixed(1) + ' ' + y1.toFixed(1);
+      const money = levelMoney({ kind: 'position', data: p }, lvl);
+      const moneyText = money === null ? name : name + ' ' + (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
       html += '<path class="st-line' + (near ? ' st-near' : '') + '" d="' + d + '"/>'
         + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
-        + '<text x="' + (xr - 4).toFixed(1) + '" y="' + (y1 + (name === 'SL' ? 11 : -4)).toFixed(1) + '" text-anchor="end">' + name + '</text>';
+        + '<text class="st-end-label st-' + key + '" x="' + (xr - 5).toFixed(1) + '" y="' + (y1 + (name === 'SL' ? 11 : -4)).toFixed(1) + '" text-anchor="end">' + moneyText + '</text>';
     });
     html += '<g class="st-spider" data-ticket="' + ticket + '" transform="translate(' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ')"><path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/></g>';
   });
@@ -4639,12 +4650,7 @@ function renderRealLines() {
     if (realEntryVisible && entry > 0) {
       makeLine({ price: entry, type: 'pos-entry', key: 'entry', side: dir, payload: { kind: 'position', data: p } });
     }
-    if (realSlVisible && sl > 0) {
-      makeLine({ price: sl, type: 'pos-sl', key: 'sl', side: dir, payload: { kind: 'position', data: p } });
-    }
-    if (realTpVisible && tp > 0) {
-      makeLine({ price: tp, type: 'pos-tp', key: 'tp', side: dir, payload: { kind: 'position', data: p } });
-    }
+    // SL/TP của lệnh đang mở được hiển thị tại đầu tơ nhện, không vẽ line/box cũ.
   });
 
   pendings.forEach(o => {
