@@ -4853,7 +4853,7 @@ function drawSpiderTradePreview(item) {
   const ticket = String(item.ticketId || '');
   const source = [...svg.querySelectorAll('.st-spider')].find(node => node.dataset.ticket === ticket);
   if (!source) return;
-  const match = (source.getAttribute('transform') || '').match(/translate\\(([-+0-9.]+)\\s+([-+0-9.]+)\\)/);
+  const match = (source.getAttribute('transform') || '').match(/translate\(([-+0-9.]+)\s+([-+0-9.]+)\)/);
   if (!match) return;
   const x0 = Number(match[1]), y0 = Number(match[2]);
   const stageRect = stage.getBoundingClientRect(), hostRect = host.getBoundingClientRect();
