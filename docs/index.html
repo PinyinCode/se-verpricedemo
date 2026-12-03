@@ -1247,7 +1247,9 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-pane[data-pane="radar"]{display:none;min-width:0}#spiderScanner .sp-pane[data-pane="radar"].on{display:flex;flex-direction:column;min-height:0}#spiderScanner .sp-radar{display:block;flex:none;width:100%;height:156px!important;min-height:156px;max-height:156px}#spiderScanner .sp-gauge{flex:none}#spiderScanner .sp-symbol-wrap{position:relative!important;z-index:6;flex:none;width:100%;box-sizing:border-box;margin:3px 0 0!important;height:20px!important;min-height:20px!important;overflow:visible!important}#spiderScanner .sp-symbol-picker{height:18px!important;min-height:18px}#spiderScanner .sp-symbol-chevron{z-index:2}
 #spiderScanner .sp-gauge{margin-top:4px}
 #spiderScanner .sp-symbol-wrap{position:relative;bottom:auto;z-index:2;display:flex;align-items:center;gap:4px;height:19px;min-height:19px;margin-top:3px;padding:0 5px;border:1px solid rgba(74,222,190,.42);border-radius:5px;background:rgba(5,16,29,.92);box-shadow:0 1px 4px rgba(5,16,29,.3);color:#8ee9d1;font:800 7px/1 system-ui;letter-spacing:.06em;cursor:pointer}
-#spiderScanner .sp-symbol-picker{appearance:none;-webkit-appearance:none;flex:1;min-width:0;width:100%;height:17px;padding:0 13px 0 2px;border:0;outline:0;background:transparent;color:#c9f8ec;font:800 8px system-ui;letter-spacing:.015em;cursor:pointer}
+#spiderScanner .sp-symbol-label{flex:none;font-size:7px}
+#spiderScanner .sp-symbol-picker{appearance:none;-webkit-appearance:none;flex:1 1 72px;min-width:0;width:72px;max-width:90px;height:17px;padding:0 12px 0 2px;border:0;outline:0;background:transparent;color:#c9f8ec;font:800 8px system-ui;letter-spacing:.015em;cursor:pointer}
+#spiderScanner .sp-symbol-step{flex:0 0 18px;width:18px;min-width:18px;height:16px;min-height:16px;padding:0;border:1px solid rgba(74,222,190,.28);border-radius:4px;background:rgba(39,201,149,.10);color:#8ee9d1;font:700 13px/14px system-ui;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;cursor:pointer}
 #spiderScanner .sp-symbol-picker option{background:#102334;color:#e2f5ef}
 #spiderScanner .sp-symbol-chevron{position:absolute;right:5px;pointer-events:none;color:#68d9bd;font-size:10px}
 #spiderScanner.sp-collapsed .sp-symbol-wrap{position:relative!important;bottom:auto;margin:2px 0 1px!important;height:18px!important;min-height:18px!important}
@@ -1360,69 +1362,6 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
   z-index:2147483002;
 }
 
-/* Luôn hiển thị hai nút chuyển cặp tiền trong thanh chọn symbol, kể cả iPhone màn hình hẹp */
-body.trade-fullscreen .chart-overlay-top .chart-pickers > .symbol-step{
-  display:inline-flex!important;
-  visibility:visible!important;
-  opacity:1!important;
-  position:relative!important;
-  z-index:12!important;
-  flex:0 0 24px!important;
-  width:24px!important;
-  min-width:24px!important;
-  max-width:24px!important;
-  height:26px!important;
-  min-height:26px!important;
-  margin:0!important;
-  padding:0!important;
-  align-items:center!important;
-  justify-content:center!important;
-  border:1px solid #47627d!important;
-  border-radius:5px!important;
-  background:#1b2b40!important;
-  color:#e8f1fb!important;
-  font-size:19px!important;
-  line-height:1!important;
-  pointer-events:auto!important;
-  touch-action:manipulation;
-}
-
-/* Cố định cụm chọn cặp tiền gọn bên trái, không kéo giãn theo chiều ngang panel */
-@media(max-width:600px){
-  body.trade-fullscreen .chart-overlay-top .chart-head{
-    justify-content:flex-start!important;
-  }
-  body.trade-fullscreen .chart-overlay-top .chart-pickers{
-    display:inline-flex!important;
-    flex:0 0 auto!important;
-    width:max-content!important;
-    max-width:max-content!important;
-    min-width:0!important;
-    flex-wrap:nowrap!important;
-    justify-content:flex-start!important;
-    align-self:flex-start!important;
-  }
-  body.trade-fullscreen .chart-overlay-top .chart-pickers #symbol{
-    display:block!important;
-    flex:0 0 68px!important;
-    width:68px!important;
-    min-width:68px!important;
-    max-width:68px!important;
-    box-sizing:border-box!important;
-  }
-  body.trade-fullscreen .chart-overlay-top .chart-pickers #tf{
-    flex:0 0 48px!important;
-    width:48px!important;
-    min-width:48px!important;
-    max-width:48px!important;
-  }
-  body.trade-fullscreen .chart-overlay-top .chart-pickers > .symbol-step{
-    flex:0 0 23px!important;
-    width:23px!important;
-    min-width:23px!important;
-    max-width:23px!important;
-  }
-}
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -1561,8 +1500,6 @@ body.trade-fullscreen .chart-overlay-top .chart-pickers > .symbol-step{
                   <option>NZDUSD</option>
                   <option>USDCHF</option>
                 </select>
-                <button id="symbolPrev" class="symbol-step" type="button" aria-label="Cặp tiền trước" title="Cặp tiền trước">‹</button>
-                <button id="symbolNext" class="symbol-step" type="button" aria-label="Cặp tiền tiếp theo" title="Cặp tiền tiếp theo">›</button>
                 <select id="tf">
                   <option>M15</option>
                   <option>H1</option>
@@ -3452,7 +3389,7 @@ function spiderSkeleton() {
     + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Radar</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay</button><button type="button" class="sp-tab sp-act" data-tab="scan">Quét mã</button></div>'
     + '<div class="sp-pane" data-pane="radar"><canvas class="sp-radar"></canvas>'
     + '<div class="sp-gauge"><div class="sp-gauge-bar"><div class="sp-gauge-fill"></div><div class="sp-gauge-mark"></div></div><div class="sp-gauge-txt"><span class="sp-g-left">—</span><span class="sp-g-right">—</span></div></div>'
-    + '<label class="sp-symbol-wrap"><span>SYMBOL</span><select class="sp-symbol-picker" aria-label="Chọn cặp tiền"></select><span class="sp-symbol-chevron">⌄</span></label></div>'
+    + '<div class="sp-symbol-wrap"><span class="sp-symbol-label">SYMBOL</span><button type="button" class="sp-symbol-step sp-act" data-symbol-step="-1" aria-label="Cặp tiền trước">‹</button><select class="sp-symbol-picker" aria-label="Chọn cặp tiền"></select><button type="button" class="sp-symbol-step sp-act" data-symbol-step="1" aria-label="Cặp tiền tiếp theo">›</button></div></div>'
     + '<div class="sp-pane" data-pane="check"><div class="sp-checks"></div><div class="sp-verdict">—</div></div>'
     + '<div class="sp-pane" data-pane="today"><div class="sp-line"></div><div class="sp-sum sp-sum-sig">—</div><div class="sp-res"></div><div class="sp-sum sp-sum-res">—</div></div>'
     + '<div class="sp-pane" data-pane="scan"><div class="sp-scanlist"></div><div class="sp-sum sp-sum-scan">—</div></div>'
@@ -4378,6 +4315,21 @@ function ensureSpiderScanner() {
   }
   spiderSymbolSelect.addEventListener('pointerdown', event => event.stopPropagation());
   spiderSymbolSelect.addEventListener('click', event => event.stopPropagation());
+  // Điều hướng symbol ngay trong panel nhện; dùng delegation vì phần thân panel được render lại.
+  panel.addEventListener('click', event => {
+    const stepButton = event.target.closest('.sp-symbol-step');
+    if (!stepButton) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    const options = Array.from(spiderSymbolSelect.options).filter(option => !option.disabled && option.value !== '');
+    if (!options.length) return;
+    const current = options.findIndex(option => option.value === spiderSymbolSelect.value);
+    const direction = Number(stepButton.dataset.symbolStep) < 0 ? -1 : 1;
+    const next = (Math.max(0, current) + direction + options.length) % options.length;
+    spiderSymbolSelect.value = options[next].value;
+    spiderSymbolSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  }, true);
   // Bắt click ở cấp panel để nút D1 vẫn hoạt động dù nội dung Spider
   // được thay bằng innerHTML mỗi lần nhận tín hiệu mới.
   panel.addEventListener('click', async event => {
@@ -8470,19 +8422,6 @@ async function sendOrderNow(direction) {
 $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
 $('symbol').addEventListener('change', () => { resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
-function stepChartSymbol(direction) {
-  const select = $('symbol');
-  if (!select || !select.options.length) return;
-  const options = Array.from(select.options).filter(option => !option.disabled && option.value !== '');
-  if (!options.length) return;
-  const current = options.findIndex(option => option.value === select.value);
-  const next = (Math.max(0, current) + direction + options.length) % options.length;
-  select.value = options[next].value;
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-}
-$('symbolPrev')?.addEventListener('click', () => stepChartSymbol(-1));
-$('symbolNext')?.addEventListener('click', () => stepChartSymbol(1));
-
 $('tf').addEventListener('change', () => { liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
 $('refresh').addEventListener('click', async () => {
   const button = $('refresh');
