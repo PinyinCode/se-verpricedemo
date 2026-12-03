@@ -1306,11 +1306,9 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderCrawlFx .cw-shot{fill:none;stroke-width:.75;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1px currentColor);pointer-events:none}
 #spiderCrawlFx .cw-anchor{fill:none;stroke-width:.65;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #spiderCrawlFx .cw-grip{fill:rgba(255,255,255,.08);stroke-width:.8;pointer-events:none}
-#spiderTradeFx .st-axis-label.st-web-hit{filter:drop-shadow(0 0 5px rgba(255,255,255,.95)) drop-shadow(0 0 7px currentColor)}
-#spiderTradeFx .st-axis-hit-motion{transform-box:fill-box;transform-origin:center;will-change:transform}
-#spiderTradeFx .st-axis-label.st-web-hit .st-axis-hit-motion{animation:stWebHit .42s ease-in-out 3}
-#spiderTradeFx .st-axis-label.st-web-hit rect{stroke:#fff;stroke-width:1.5;filter:brightness(1.65)}
-@keyframes stWebHit{0%,100%{transform:translate(0,0) scale(1)}16%{transform:translate(-2.8px,.8px) scale(1.07)}34%{transform:translate(2.5px,-.7px) scale(1.045)}52%{transform:translate(-2px,.5px) scale(1.06)}70%{transform:translate(1.4px,-.3px) scale(1.025)}86%{transform:translate(-.7px,.2px) scale(1.01)}}
+#spiderTradeFx .st-axis-label.st-web-hit{filter:drop-shadow(0 0 6px rgba(255,255,255,.98)) drop-shadow(0 0 9px currentColor)}
+#spiderTradeFx .st-axis-label.st-web-hit rect{stroke:#fff;stroke-width:2;filter:brightness(1.9)}
+#spiderTradeFx .st-axis-label.st-web-hit text{fill:#fff;filter:brightness(1.35)}
 #spiderCrawlFx .cw-leg{fill:none;stroke-width:1.1;stroke-linecap:round}
 #spiderCrawlFx .cw-hint{font:800 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.96);stroke-width:3.5px;fill:#f8fafc;filter:drop-shadow(0 0 3px rgba(96,165,250,.8))}
 #spiderScanner .spider:after{animation:spBlink 4.6s infinite}
@@ -3829,27 +3827,42 @@ async function spPollNews() {
 }
 
 // Ô giá trị SL/TP được neo vào thang giá bên phải, tại đúng tọa độ mức giá.
-function appendSpiderAxisLabel(group, x, y, key, value, scaleWidth) {
+function appendSpiderAxisLabel(group, x, y, key, value, scaleWidth, ticket) {
   const ns = 'http://www.w3.org/2000/svg';
   const width = Math.max(30, Math.min(58, scaleWidth - 2));
   const height = 16;
   const box = document.createElementNS(ns, 'g');
   box.setAttribute('class', 'st-axis-label st-' + key);
+  box.setAttribute('data-ticket', String(ticket));
+  box.setAttribute('data-key', key);
   box.setAttribute('transform', 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ')');
+  const motion = document.createElementNS(ns, 'g');
+  motion.setAttribute('class', 'st-axis-hit-motion');
   const rect = document.createElementNS(ns, 'rect');
   rect.setAttribute('x', (-width / 2).toFixed(1));
   rect.setAttribute('y', (-height / 2).toFixed(1));
   rect.setAttribute('width', width.toFixed(1));
   rect.setAttribute('height', height);
   rect.setAttribute('rx', '3');
-  box.appendChild(rect);
+  motion.appendChild(rect);
   const text = document.createElementNS(ns, 'text');
   text.setAttribute('text-anchor', 'middle');
   text.setAttribute('y', '3');
   text.setAttribute('textLength', Math.max(22, width - 5).toFixed(1));
   text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
   text.textContent = value;
-  box.appendChild(text);
+  motion.appendChild(text);
+  // Dùng SVG SMIL để rung trực tiếp cả ô, ổn định hơn CSS transform trên SVG ở iOS Safari.
+  const shake = document.createElementNS(ns, 'animateTransform');
+  shake.setAttribute('attributeName', 'transform');
+  shake.setAttribute('type', 'translate');
+  shake.setAttribute('values', '0 0; -3 0; 3 0; -2.2 0; 2.2 0; -1 0; 0 0');
+  shake.setAttribute('dur', '0.42s');
+  shake.setAttribute('repeatCount', '2');
+  shake.setAttribute('additive', 'sum');
+  shake.setAttribute('fill', 'remove');
+  motion.appendChild(shake);
+  box.appendChild(motion);
   group.appendChild(box);
 }
 
@@ -3960,7 +3973,11 @@ function spDrawTradeSilk() {
   spCrawl.map.forEach((crawler, ticket) => {
     if (crawler.hitUntil > performance.now()) {
       const label = svg.querySelector('.st-axis-label[data-ticket="' + CSS.escape(String(ticket)) + '"][data-key="' + crawler.hitKey + '"]');
-      if (label) label.classList.add('st-web-hit');
+      if (label) {
+        label.classList.add('st-web-hit');
+        const shake = label.querySelector('animateTransform');
+        if (shake && typeof shake.beginElement === 'function') { try { shake.beginElement(); } catch (_) {} }
+      }
     }
   });
   spGeo = geo;
@@ -4105,7 +4122,11 @@ function spCrawlTick(now) {
       // Tơ móc vào đúng nhãn SL/TP: rung nhẹ một nhịp khi chạm đích.
       if (anchorOn > 0.92 && c.hitKey !== g.key) {
         const label = document.querySelector('#spiderTradeFx .st-axis-label[data-ticket="' + CSS.escape(String(ticket)) + '][data-key="' + g.key + '"]');
-        if (label) { label.classList.remove('st-web-hit'); void label.getBoundingClientRect(); label.classList.add('st-web-hit'); }
+        if (label) {
+          label.classList.add('st-web-hit');
+          const shake = label.querySelector('animateTransform');
+          if (shake && typeof shake.beginElement === 'function') { try { shake.beginElement(); } catch (_) {} }
+        }
         c.hitUntil = now + 1500;
         c.hitKey = g.key;
       }
@@ -5512,7 +5533,7 @@ function drawSpiderTradePreview(item) {
   const money = levelMoney(item.payload, item.currentPrice);
   const moneyText = money === null ? item.key.toUpperCase() : item.key.toUpperCase() + ' ' + (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
   const psCenterX = hostRect.left - stageRect.left + hostRect.width - psw / 2;
-  appendSpiderAxisLabel(group, psCenterX, y1, item.key, moneyText, psw);
+  appendSpiderAxisLabel(group, psCenterX, y1, item.key, moneyText, psw, item.ticket);
   const ghost = document.createElementNS(ns, 'g');
   ghost.setAttribute('class', 'st-spider st-preview-spider');
   ghost.setAttribute('transform', 'translate(' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ')');
