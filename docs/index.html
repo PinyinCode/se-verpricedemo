@@ -4319,22 +4319,51 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const highY = pivotBar ? candleSeries.priceToCoordinate(Number(pivotBar.high)) : null;
   const lowY = pivotBar ? candleSeries.priceToCoordinate(Number(pivotBar.low)) : null;
   const candleHeight = Number.isFinite(highY) && Number.isFinite(lowY) ? Math.max(7, Math.abs(lowY-highY)) : candleStep;
-  // Mỗi chu kỳ chọn lại điểm đi xa và độ cong riêng, không lặp một quỹ đạo cố định.
+  // Mỗi vòng chọn một đỉnh/đáy nến ở xa làm điểm tuần tra, rồi quay về đúng P1.
+  // Ưu tiên các nến cách P1 nhiều bar để chuyển động giống nhện đi tuần quanh vùng giá.
   const makeRoamPath = () => {
-    const angle = Math.random() * Math.PI * 2;
-    const distance = 1.7 + Math.random() * 2.8;
-    const offset = {
-      x: Math.cos(angle) * candleStep * distance,
-      y: Math.sin(angle) * Math.max(candleHeight * (1.1 + Math.random() * 1.8), candleStep * (1.3 + Math.random() * 1.5))
-    };
-    const bend = (Math.random() < 0.5 ? -1 : 1) * (candleStep * (0.8 + Math.random() * 2.8));
+    const stageRect = stage.getBoundingClientRect();
+    const priceRect = $('priceChart').getBoundingClientRect();
+    const ox = priceRect.left - stageRect.left;
+    const oy = priceRect.top - stageRect.top;
+    const candidates = [];
+    const minGap = 5;
+    const maxGap = Math.min(36, Math.max(10, Math.floor(bars.length * 0.22)));
+    for (let i = 0; i < bars.length; i++) {
+      const gap = Math.abs(i - pivotBarIndex);
+      if (gap < minGap || gap > maxGap) continue;
+      const bx = priceChart.timeScale().timeToCoordinate(Number(bars[i].time));
+      if (!Number.isFinite(bx)) continue;
+      for (const edge of ['high', 'low']) {
+        const price = Number(bars[i][edge]);
+        const by = candleSeries.priceToCoordinate(price);
+        if (!Number.isFinite(by)) continue;
+        const x = ox + bx, y = oy + by;
+        if (x < 5 || x > stage.clientWidth - 5 || y < 5 || y > stage.clientHeight - 5) continue;
+        candidates.push({ x: x - initial.p1.x, y: y - initial.p1.y });
+      }
+    }
+    let offset;
+    if (candidates.length) {
+      // Lấy ngẫu nhiên một high/low thật trên chart, không tự tạo tín hiệu phân kỳ.
+      offset = candidates[Math.floor(Math.random() * candidates.length)];
+    } else {
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 5 + Math.random() * 10;
+      offset = {
+        x: Math.cos(angle) * candleStep * distance,
+        y: Math.sin(angle) * Math.max(candleHeight * (2 + Math.random() * 3), candleStep * (3 + Math.random() * 3))
+      };
+    }
+    const bend = (Math.random() < 0.5 ? -1 : 1) * (candleStep * (1.5 + Math.random() * 4));
     return { offset, bend };
   };
   let roamPath = makeRoamPath();
   let roamCycle = 0;
-  const crawl = Math.max(620, Math.min(1050, 560 + candleStep * 16));
-  const retreat = 720;
-  const returnToPivot = 720;
+  // Nhện bò chậm, có cảm giác tuần tra thay vì lướt nhanh giữa hai điểm.
+  const crawl = Math.max(1800, Math.min(3200, 1750 + candleStep * 24));
+  const retreat = 2100;
+  const returnToPivot = 2300;
   const repeatCycle = retreat + returnToPivot + duration;
   const firstCycle = observe + crawl + duration;
   const started = performance.now();
