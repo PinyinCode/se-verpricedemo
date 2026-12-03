@@ -2356,15 +2356,15 @@ function drawD1Panel() {
   const host = $('priceChart');
   const spider = $('spiderScanner');
   const overlayTop = document.querySelector('.chart-overlay-top');
-  const positionControls = document.querySelector('.chart-overlay-top .chart-actions-primary');
-  if (positionControls && document.body.classList.contains('trade-fullscreen')) {
+  const chartHead = document.querySelector('.chart-overlay-top .chart-head');
+  if (chartHead && document.body.classList.contains('trade-fullscreen')) {
     const chartRect = host.getBoundingClientRect();
-    const controlsRect = positionControls.getBoundingClientRect();
-    d1Panel.style.top = Math.ceil(controlsRect.bottom - chartRect.top + 4) + 'px';
+    const headRect = chartHead.getBoundingClientRect();
+    d1Panel.style.top = Math.ceil(headRect.bottom - chartRect.top + 10) + 'px';
   } else if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
     const chartRect = host.getBoundingClientRect();
     const overlayRect = overlayTop.getBoundingClientRect();
-    d1Panel.style.top = Math.ceil(overlayRect.bottom - chartRect.top + 4) + 'px';
+    d1Panel.style.top = Math.ceil(overlayRect.bottom - chartRect.top + 10) + 'px';
   } else {
     d1Panel.style.top = '8px';
   }
