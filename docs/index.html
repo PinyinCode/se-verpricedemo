@@ -1275,6 +1275,15 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderTradeFx text{font:700 9px system-ui,sans-serif;fill:rgba(148,163,184,.8);paint-order:stroke;stroke:rgba(8,15,27,.88);stroke-width:3px}#spiderTradeFx .st-end-label.st-sl{fill:#ff8292}#spiderTradeFx .st-end-label.st-tp{fill:#48e0ae}
 #spiderTradeFx .st-body{fill:rgba(100,116,139,.55);stroke:rgba(148,163,184,.5);stroke-width:1}
 #spiderTradeFx .st-leg{fill:none;stroke:rgba(148,163,184,.45);stroke-width:1.2;stroke-linecap:round}
+#spiderTradeFx .st-spider.st-drag-source{opacity:.16}
+#spiderTradeFx .st-preview-line{fill:none;stroke-width:2.2;stroke-dasharray:5 3;filter:drop-shadow(0 0 3px currentColor)}
+#spiderTradeFx .st-preview-line.st-sl{stroke:#ff7186;color:#ff7186}
+#spiderTradeFx .st-preview-line.st-tp{stroke:#35d6a0;color:#35d6a0}
+#spiderTradeFx .st-preview-label{font:800 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.96);stroke-width:4px}
+#spiderTradeFx .st-preview-label.st-sl{fill:#ff8292}
+#spiderTradeFx .st-preview-label.st-tp{fill:#48e0ae}
+#spiderTradeFx .st-preview-spider{pointer-events:none}
+#spiderTradeFx .st-preview-spider .st-body{fill:#f8fafc;stroke:#60a5fa;stroke-width:2;filter:drop-shadow(0 0 6px #60a5fa)}
 @keyframes stNear{from{opacity:.35}to{opacity:.9}}
 @media(prefers-reduced-motion:reduce){#spiderTradeFx .st-near{animation:none}}
 #spiderScanner:not(.sp-collapsed){max-height:min(82%,340px)}
@@ -4830,6 +4839,55 @@ function updateFormDragAtClientY(clientY) {
   }
 }
 
+function clearSpiderTradePreview() {
+  const svg = $('spiderTradeFx');
+  svg?.querySelector('.st-drag-preview')?.remove();
+  svg?.querySelector('.st-spider.st-drag-source')?.classList.remove('st-drag-source');
+}
+function drawSpiderTradePreview(item) {
+  if (!item || item.payload?.kind !== 'position' || !['sl', 'tp'].includes(item.key)) return;
+  const svg = $('spiderTradeFx');
+  const stage = document.querySelector('.chart-stage');
+  const host = $('priceChart');
+  if (!svg || !stage || !host) return;
+  const ticket = String(item.ticketId || '');
+  const source = [...svg.querySelectorAll('.st-spider')].find(node => node.dataset.ticket === ticket);
+  if (!source) return;
+  const match = (source.getAttribute('transform') || '').match(/translate\\(([-+0-9.]+)\\s+([-+0-9.]+)\\)/);
+  if (!match) return;
+  const x0 = Number(match[1]), y0 = Number(match[2]);
+  const stageRect = stage.getBoundingClientRect(), hostRect = host.getBoundingClientRect();
+  const yCoord = candleSeries.priceToCoordinate(item.currentPrice);
+  if (!Number.isFinite(yCoord)) return;
+  const y1 = hostRect.top - stageRect.top + yCoord;
+  const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
+  const x1 = hostRect.left - stageRect.left + hostRect.width - psw - 10;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + 6;
+  const ns = 'http://www.w3.org/2000/svg';
+  svg.querySelector('.st-drag-preview')?.remove();
+  source.classList.add('st-drag-source');
+  const group = document.createElementNS(ns, 'g');
+  group.setAttribute('class', 'st-drag-preview');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + x1.toFixed(1) + ' ' + y1.toFixed(1));
+  path.setAttribute('class', 'st-preview-line st-' + item.key);
+  group.appendChild(path);
+  const label = document.createElementNS(ns, 'text');
+  label.setAttribute('x', (x1 - 5).toFixed(1));
+  label.setAttribute('y', (y1 + (item.key === 'sl' ? 11 : -4)).toFixed(1));
+  label.setAttribute('text-anchor', 'end');
+  label.setAttribute('class', 'st-preview-label st-' + item.key);
+  const money = levelMoney(item.payload, item.currentPrice);
+  const moneyText = money === null ? item.key.toUpperCase() : item.key.toUpperCase() + ' ' + (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
+  label.textContent = moneyText + ' · ' + formatAxisPrice(item.currentPrice);
+  group.appendChild(label);
+  const ghost = document.createElementNS(ns, 'g');
+  ghost.setAttribute('class', 'st-spider st-preview-spider');
+  ghost.setAttribute('transform', 'translate(' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ')');
+  ghost.innerHTML = '<path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/>';
+  group.appendChild(ghost);
+  svg.appendChild(group);
+}
 function updateRealDragAtClientY(clientY) {
   if (!activeRealDragItem) return;
   const item = activeRealDragItem;
@@ -4843,6 +4901,7 @@ function updateRealDragAtClientY(clientY) {
   item.currentPrice = price;
   item.el.dataset.price = String(price);
   paintRealLabel(item.el, item.key, item.payload, price);
+  drawSpiderTradePreview(item);
 }
 
 window.addEventListener('pointermove', ev => {
@@ -4885,6 +4944,7 @@ function finishAnyLineDrag(ev) {
   if (activeRealDragItem) {
     const item = activeRealDragItem;
     activeRealDragItem = null;
+    clearSpiderTradePreview();
     try { if (ev && ev.pointerId != null) (item.captureEl || item.el).releasePointerCapture(ev.pointerId); } catch (_) {}
 
     if (!item.moved) {
