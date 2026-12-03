@@ -4343,6 +4343,13 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const zigzagPivots = buildSpiderZigZagPivots(bars);
   const memoryGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   memoryGroup.setAttribute('class', 'sp-memory-group');
+  // Tạo sẵn tối đa 4 đường ký ức, tái sử dụng mỗi frame thay vì tạo/xóa DOM liên tục.
+  const memoryPaths = Array.from({length:4}, () => {
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('class','sp-memory-silk');
+    memoryGroup.appendChild(path);
+    return path;
+  });
   const spinner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   spinner.setAttribute('class', 'sp-silk-flash');
   spinner.setAttribute('r', '2');
@@ -4436,11 +4443,18 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const repeatCycle = retreat + returnToPivot + duration;
   const firstCycle = observe + crawl + duration;
   const started = performance.now();
+  let lastPaintAt = 0;
   const tick = now => {
     if (!svg.isConnected) {
       spiderFxFrame = 0;
       return;
     }
+    // Giới hạn animation 30 FPS: giảm tải CPU trên điện thoại, không tạo thêm timer.
+    if (now - lastPaintAt < 33) {
+      spiderFxFrame = requestAnimationFrame(tick);
+      return;
+    }
+    lastPaintAt = now;
     const points = getPivotPoints();
     if (points) {
       const { p1, p2, width, height } = points;
@@ -4492,23 +4506,31 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         const spiderX = p1.x + roamOffset.x * offsetFactor + perpX * bendAmount;
         const spiderY = p1.y + roamOffset.y * offsetFactor + perpY * bendAmount;
         // Các sợi tơ mờ ghi nhớ tối đa 4 cặp pivot đã phát trước đó.
-        memoryGroup.replaceChildren();
         const stageRectNow = stage.getBoundingClientRect();
         const priceRectNow = $('priceChart').getBoundingClientRect();
         const priceOx = priceRectNow.left - stageRectNow.left;
         const priceOy = priceRectNow.top - stageRectNow.top;
-        spiderFxMemories.slice(-4).forEach((mem, index) => {
+        const memories = spiderFxMemories.slice(-4);
+        for (let index = 0; index < memoryPaths.length; index++) {
+          const path = memoryPaths[index];
+          const mem = memories[index];
+          if (!mem) {
+            path.setAttribute('d', '');
+            path.style.opacity = '0';
+            continue;
+          }
           const mx1 = priceChart.timeScale().timeToCoordinate(mem.time1);
           const my1 = candleSeries.priceToCoordinate(mem.price1);
           const mx2 = priceChart.timeScale().timeToCoordinate(mem.time2);
           const my2 = candleSeries.priceToCoordinate(mem.price2);
-          if (![mx1,my1,mx2,my2].every(Number.isFinite)) return;
-          const mr = document.createElementNS('http://www.w3.org/2000/svg','path');
-          mr.setAttribute('class','sp-memory-silk');
-          mr.setAttribute('d','M '+(priceOx+mx1)+' '+(priceOy+my1)+' L '+(priceOx+mx2)+' '+(priceOy+my2));
-          mr.style.opacity = String(0.07 + (index + 1) * 0.025);
-          memoryGroup.appendChild(mr);
-        });
+          if (![mx1,my1,mx2,my2].every(Number.isFinite)) {
+            path.setAttribute('d', '');
+            path.style.opacity = '0';
+            continue;
+          }
+          path.setAttribute('d','M '+(priceOx+mx1)+' '+(priceOy+my1)+' L '+(priceOx+mx2)+' '+(priceOy+my2));
+          path.style.opacity = String(0.07 + (index + 1) * 0.025);
+        }
         const startX = p1.x + ux * 5, startY = p1.y + uy * 5;
         const tipX = p1.x + ux * (5 + (length - 5) * progress);
         const tipY = p1.y + uy * (5 + (length - 5) * progress);
