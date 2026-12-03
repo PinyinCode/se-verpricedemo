@@ -4283,17 +4283,17 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   anchor.setAttribute('r', '4');
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
-  const shotLegs = [];
-  for (let i = 0; i < 8; i++) {
-    const leg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    leg.setAttribute('class', 'sp-shot-legs');
-    spider.appendChild(leg); shotLegs.push(leg);
-  }
-  spider.innerHTML += '<ellipse class="sp-shot-abdomen" cx="-1.9" cy="0" rx="3.3" ry="2.6"/>'
+  spider.innerHTML = '<ellipse class="sp-shot-abdomen" cx="-1.9" cy="0" rx="3.3" ry="2.6"/>'
     + '<circle class="sp-shot-body" cx="2.7" cy="0" r="2.1"/>'
     + '<ellipse cx="3.6" cy="-.95" rx=".8" ry=".8" fill="#fff"/>'
     + '<ellipse cx="3.6" cy=".95" rx=".8" ry=".8" fill="#fff"/>'
     + '<g class="sp-shot-pupils"><circle cx="3.8" cy="-.95" r=".3" fill="#123"/><circle cx="3.8" cy=".95" r=".3" fill="#123"/></g>';
+  const shotLegs = [];
+  for (let i = 0; i < 8; i++) {
+    const leg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    leg.setAttribute('class', 'sp-shot-legs');
+    spider.insertBefore(leg, spider.firstChild); shotLegs.push(leg);
+  }
   const spinner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   spinner.setAttribute('class', 'sp-silk-flash');
   spinner.setAttribute('r', '2');
