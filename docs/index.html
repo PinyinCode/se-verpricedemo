@@ -3190,6 +3190,20 @@ rsiChart.subscribeCrosshairMove(param => {
   if (bar) { crosshairSyncing = true; priceChart.setCrosshairPosition(bar.close, param.time, candleSeries); crosshairSyncing = false; }
 });
 
+// Chạm/click vào vùng trống của chart sẽ bỏ crosshair đang ghim; không can thiệp các overlay.
+const chartStageForCrosshair = document.querySelector('.chart-stage');
+if (chartStageForCrosshair) {
+  chartStageForCrosshair.addEventListener('click', event => {
+    const target = event.target;
+    if (!target || !target.closest || !target.closest('#priceChart, #rsiChart')) return;
+    if (target.closest('#spiderTradeFx, #spiderScanner, #rsiResizeHandle, .real-line, .real-entry-marker')) return;
+    crosshairSyncing = true;
+    priceChart.clearCrosshairPosition();
+    rsiChart.clearCrosshairPosition();
+    crosshairSyncing = false;
+  }, true);
+}
+
 /* Độ rộng thang giá: Siêu gọn / Gọn / Rộng */
 const PRICE_SCALE_STORAGE = 'chartPriceScaleMode';
 const PRICE_SCALE_MODES = {
