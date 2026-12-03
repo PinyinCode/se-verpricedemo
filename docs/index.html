@@ -1401,11 +1401,9 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
                 <label class="tp-level tp"><input id="showTP" type="checkbox"><span>Take Profit</span><b id="tpValTp">Tắt</b></label>
               </div>
               <div class="tp-real">
-                <span class="tp-real-title" title="Vị thế và lệnh chờ của tài khoản MT5 trên biểu đồ">Lệnh MT5</span>
+                <span class="tp-real-title" title="Hiển thị vị thế và lệnh chờ MT5 trên biểu đồ">Lệnh MT5</span>
                 <label><input id="showRealLayer" type="checkbox" checked><span>Hiện</span></label>
                 <label><input id="showRealEntry" type="checkbox" checked><span>Entry</span></label>
-                <label><input id="showRealSl" type="checkbox" checked><span>SL</span></label>
-                <label><input id="showRealTp" type="checkbox" checked><span>TP</span></label>
               </div>
               <details class="tp-meta"><summary>Thông số hợp đồng</summary><div id="contractMeta">Đang chờ thông số hợp đồng từ MT5...</div></details>
               </div>
@@ -4558,20 +4556,13 @@ const REAL_ENTRY_STORAGE = 'chartRealEntryVisible';
 let realEntryVisible = (() => {
   try { return localStorage.getItem(REAL_ENTRY_STORAGE) !== '0'; } catch { return true; }
 })();
-const REAL_SL_STORAGE = 'chartRealSlVisible';
-let realSlVisible = (() => {
-  try { return localStorage.getItem(REAL_SL_STORAGE) !== '0'; } catch { return true; }
-})();
-const REAL_TP_STORAGE = 'chartRealTpVisible';
-let realTpVisible = (() => {
-  try { return localStorage.getItem(REAL_TP_STORAGE) !== '0'; } catch { return true; }
-})();
+// SL/TP của vị thế mở được thao tác bằng tơ nhện; SL/TP lệnh chờ vẫn tự hiển thị.
+const realSlVisible = true;
+const realTpVisible = true;
 
 function syncRealLayerToggles() {
   $('showRealLayer').checked = realLayerVisible;
   $('showRealEntry').checked = realEntryVisible;
-  $('showRealSl').checked = realSlVisible;
-  $('showRealTp').checked = realTpVisible;
 }
 function bindRealLayerToggles() {
   $('showRealLayer').addEventListener('change', () => {
@@ -4583,16 +4574,6 @@ function bindRealLayerToggles() {
   $('showRealEntry').addEventListener('change', () => {
     realEntryVisible = $('showRealEntry').checked;
     try { localStorage.setItem(REAL_ENTRY_STORAGE, realEntryVisible ? '1' : '0'); } catch (_) {}
-    renderRealLines();
-  });
-  $('showRealSl').addEventListener('change', () => {
-    realSlVisible = $('showRealSl').checked;
-    try { localStorage.setItem(REAL_SL_STORAGE, realSlVisible ? '1' : '0'); } catch (_) {}
-    renderRealLines();
-  });
-  $('showRealTp').addEventListener('change', () => {
-    realTpVisible = $('showRealTp').checked;
-    try { localStorage.setItem(REAL_TP_STORAGE, realTpVisible ? '1' : '0'); } catch (_) {}
     renderRealLines();
   });
 }
