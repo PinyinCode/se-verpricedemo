@@ -4201,11 +4201,19 @@ function stopSpiderSignalAnimation() {
   $('spiderWebFx')?.remove();
 }
 function resetSpiderForSymbolChange() {
-  // Bỏ toàn bộ animation/hàng đợi của symbol cũ để không bắn nhầm pivot cũ.
+  // Mỗi lần đổi symbol, xoá toàn bộ trạng thái hiển thị của mã trước
+  // để panel bắt đầu đọc dữ liệu mới từ đầu, không giữ tín hiệu cũ.
   stopSpiderSignalAnimation();
   spiderFxMemories = [];
   spiderFxSeen = new Set();
   spiderFxPrimed = false;
+  spLatest = null;
+  spList = [];
+  const panel = $('spiderScanner');
+  if (panel) {
+    spStopRadarAnimation();
+    spiderPlusRender(panel, null, []);
+  }
 }
 function clearSpiderWebFx() {
   // Hiệu ứng tơ là lớp phủ bền: đổi panel/D1 không được xoá hay huỷ animation.
