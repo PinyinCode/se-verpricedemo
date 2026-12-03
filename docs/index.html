@@ -3845,7 +3845,8 @@ function spiderPlusInit() {
 }
 
 function ensureSpiderScanner() {
-  const host = $('priceChart');
+  // Gắn panel vào chart-stage (bao gồm cả nến và RSI), không giới hạn trong priceChart.
+  const host = document.querySelector('.chart-stage');
   if (!host || $('spiderScanner')) return $('spiderScanner');
   const panel = document.createElement('section');
   panel.id = 'spiderScanner';
@@ -3936,16 +3937,21 @@ function installSpiderPanelDrag(panel, host) {
 
 function positionSpiderScanner() {
   const panel = $('spiderScanner');
-  const host = $('priceChart');
-  if (!panel || !host) return;
+  const stage = document.querySelector('.chart-stage');
+  const chart = $('priceChart');
+  if (!panel || !stage || !chart) return;
   if (panel.dataset.userPositioned === '1') return;
+  const stageRect = stage.getBoundingClientRect();
+  const chartRect = chart.getBoundingClientRect();
+  const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
+  panel.style.left = Math.max(0, chartRect.right - stageRect.left - panel.offsetWidth - psw - 8) + 'px';
+  panel.style.right = 'auto';
   const overlayTop = document.querySelector('.chart-overlay-top');
   if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
-    const chartRect = host.getBoundingClientRect();
     const overlayRect = overlayTop.getBoundingClientRect();
-    panel.style.top = Math.max(8, Math.ceil(overlayRect.bottom - chartRect.top + 8)) + 'px';
+    panel.style.top = Math.max(8, Math.ceil(overlayRect.bottom - stageRect.top + 8)) + 'px';
   } else {
-    panel.style.top = '8px';
+    panel.style.top = Math.max(8, chartRect.top - stageRect.top + 8) + 'px';
   }
 }
 function updateSpiderScanner(signals) {
