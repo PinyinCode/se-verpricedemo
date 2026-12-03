@@ -1306,6 +1306,8 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderCrawlFx .cw-shot{fill:none;stroke-width:.75;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1px currentColor);pointer-events:none}
 #spiderCrawlFx .cw-anchor{fill:none;stroke-width:.65;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #spiderCrawlFx .cw-grip{fill:rgba(255,255,255,.08);stroke-width:.8;pointer-events:none}
+#spiderTradeFx .st-axis-label.st-web-hit{transform-box:fill-box;transform-origin:center;animation:stWebHit .62s ease-in-out 2;filter:drop-shadow(0 0 4px currentColor)}
+@keyframes stWebHit{0%,100%{translate:0 0;scale:1}18%{translate:-1.8px .5px;scale:1.035}38%{translate:1.5px -.4px;scale:1.02}58%{translate:-1px .3px;scale:1.025}78%{translate:.7px -.2px;scale:1.01}}
 #spiderCrawlFx .cw-leg{fill:none;stroke-width:1.1;stroke-linecap:round}
 #spiderCrawlFx .cw-hint{font:800 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.96);stroke-width:3.5px;fill:#f8fafc;filter:drop-shadow(0 0 3px rgba(96,165,250,.8))}
 #spiderScanner .spider:after{animation:spBlink 4.6s infinite}
@@ -3946,7 +3948,7 @@ function spDrawTradeSilk() {
       const axisText = name + (moneyText ? ' ' + moneyText : '');
       html += '<path class="st-line' + (near ? ' st-near' : '') + '" d="' + d + '"/>'
         + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
-        + '<g class="st-axis-label st-' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g>';
+        + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g>';
     });
     html += '<g class="st-spider" data-ticket="' + ticket + '" transform="translate(' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><g transform="scale(1.3)"><path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/></g></g>';
   });
@@ -3990,7 +3992,7 @@ function spCrawlMake(svg, ticket) {
   const hint = mk('text', { class: 'cw-hint', 'text-anchor': 'middle', y: -9 });
   [abd, head, e1, e2].forEach(n => g.appendChild(n));
   svg.appendChild(trail); svg.appendChild(g); svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip); svg.appendChild(hint);
-  return { trail, silk, silkAnchor, silkGrip, g, legs, abd, head, e1, e2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 1.2 + Math.random() * 1.2, silkAge: -1 };
+  return { trail, silk, silkAnchor, silkGrip, g, legs, abd, head, e1, e2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 3.8 + Math.random() * 2.0, silkAge: -1, hitKey: '', hitUntil: 0 };
 }
 function spCrawlTick(now) {
   spCrawl.raf = 0;
@@ -4075,11 +4077,11 @@ function spCrawlTick(now) {
     c.trail.setAttribute('d', dstr); c.trail.setAttribute('stroke', col);
     // Nhện thỉnh thoảng phóng một nhánh tơ ngắn về phía trước rồi thu lại.
     c.silkWait -= dt;
-    if (c.silkAge < 0 && c.silkWait <= 0) { c.silkAge = 0; c.silkWait = 2.8 + Math.random() * 1.8; }
+    if (c.silkAge < 0 && c.silkWait <= 0) { c.silkAge = 0; c.silkWait = 3.8 + Math.random() * 2.0; c.hitKey = ''; }
     if (c.silkAge >= 0) {
       c.silkAge += dt;
       const age = c.silkAge;
-      const reach = age < 0.42 ? age / 0.42 : age < 0.82 ? 1 : Math.max(0, 1 - (age - 0.82) / 0.48);
+      const reach = age < 0.60 ? age / 0.60 : age < 1.02 ? 1 : Math.max(0, 1 - (age - 1.02) / 0.58);
       // Phóng tơ thẳng từ vị trí nhện tới đúng đầu mút SL/TP.
       const sx = pt.x + Math.cos(c.ang) * 3.2, sy = pt.y + Math.sin(c.ang) * 3.2;
       const endX = g.xr, endY = g.y1;
@@ -4090,6 +4092,12 @@ function spCrawlTick(now) {
       c.silk.style.strokeWidth = danger ? '0.85px' : '0.7px';
       // Tơ chạm đích thì xoè các móc neo nhỏ, ôm lấy mép vùng SL/TP như tơ bám.
       const anchorOn = Math.max(0, Math.min(1, (reach - 0.82) / 0.18));
+      // Tơ móc vào đúng nhãn SL/TP: rung nhẹ một nhịp khi chạm đích.
+      if (anchorOn > 0.92 && c.hitKey !== g.key) {
+        const label = document.querySelector('#spiderTradeFx .st-axis-label[data-ticket="' + CSS.escape(String(ticket)) + '][data-key="' + g.key + '"]');
+        if (label) { label.classList.remove('st-web-hit'); void label.getBoundingClientRect(); label.classList.add('st-web-hit'); }
+        c.hitKey = g.key;
+      }
       const ux = (endX - sx) / Math.max(1, Math.hypot(endX - sx, endY - sy));
       const uy = (endY - sy) / Math.max(1, Math.hypot(endX - sx, endY - sy));
       const px = -uy, py = ux, spread = 4.2 * anchorOn, back = 2.4 * anchorOn;
@@ -4107,7 +4115,7 @@ function spCrawlTick(now) {
       c.silkGrip.style.stroke = col;
       c.silkGrip.style.opacity = (anchorOn * .85).toFixed(2);
       c.silkGrip.setAttribute('r', (1.2 + anchorOn * 1.1).toFixed(1));
-      if (age > 1.30) { c.silkAge = -1; c.silk.setAttribute('d', ''); c.silk.style.opacity = '0'; c.silkAnchor.setAttribute('d', ''); c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
+      if (age > 1.60) { c.silkAge = -1; c.silk.setAttribute('d', ''); c.silk.style.opacity = '0'; c.silkAnchor.setAttribute('d', ''); c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
     } else { c.silk.style.opacity = '0'; c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
     c.hint.setAttribute('x', (pt.x + jx).toFixed(1)); c.hint.setAttribute('y', (pt.y + jy - 10).toFixed(1));
     c.hint.style.fill = col;
