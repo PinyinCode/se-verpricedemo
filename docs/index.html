@@ -1234,7 +1234,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner.sp-collapsed .sp-mood,#spiderScanner.sp-collapsed .sp-main,#spiderScanner.sp-collapsed .sp-tabs,#spiderScanner.sp-collapsed .sp-gauge{display:none}
 #spiderScanner.sp-collapsed .sp-pane{display:none!important}
 #spiderScanner.sp-collapsed .sp-pane[data-pane="radar"]{display:block!important;margin:0;padding:0}
-#spiderScanner.sp-collapsed .sp-radar{display:block;width:100%;height:88px;margin:0}
+#spiderScanner.sp-collapsed .sp-radar{display:block;width:100%;height:88px!important;min-height:88px;max-height:88px;margin:0}
 #spiderScanner.sp-rt-pulse .sp-radar{animation:spRadarRtPulse 1.15s ease-out}
 @keyframes spRadarRtPulse{0%{filter:drop-shadow(0 0 0 rgba(74,222,190,0))}28%{filter:drop-shadow(0 0 9px rgba(74,222,190,.72))}100%{filter:drop-shadow(0 0 0 rgba(74,222,190,0))}}
 #spiderScanner .sp-mood{min-height:25px;height:25px;margin:0 0 5px;color:#9fb6ca;font-size:10px;line-height:12.5px;font-style:italic;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;text-overflow:clip}
@@ -1243,13 +1243,13 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-tab.on{border-color:rgba(74,222,190,.55);background:rgba(39,201,149,.16);color:#8ee9d1}
 #spiderScanner .sp-pane{display:none}
 #spiderScanner .sp-pane.on{display:block}
-#spiderScanner .sp-radar{display:block;width:100%;height:158px}
+#spiderScanner .sp-pane[data-pane="radar"]{display:none;min-width:0}#spiderScanner .sp-pane[data-pane="radar"].on{display:flex;flex-direction:column;min-height:0}#spiderScanner .sp-radar{display:block;flex:none;width:100%;height:126px!important;min-height:126px;max-height:126px}#spiderScanner .sp-gauge{flex:none}#spiderScanner .sp-symbol-wrap{position:relative!important;z-index:6;flex:none;width:100%;box-sizing:border-box;margin:3px 0 0!important;height:20px!important;min-height:20px!important;overflow:visible!important}#spiderScanner .sp-symbol-picker{height:18px!important;min-height:18px}#spiderScanner .sp-symbol-chevron{z-index:2}
 #spiderScanner .sp-gauge{margin-top:4px}
 #spiderScanner .sp-symbol-wrap{position:relative;bottom:auto;z-index:2;display:flex;align-items:center;gap:4px;height:19px;min-height:19px;margin-top:3px;padding:0 5px;border:1px solid rgba(74,222,190,.42);border-radius:5px;background:rgba(5,16,29,.92);box-shadow:0 1px 4px rgba(5,16,29,.3);color:#8ee9d1;font:800 7px/1 system-ui;letter-spacing:.06em;cursor:pointer}
 #spiderScanner .sp-symbol-picker{appearance:none;-webkit-appearance:none;flex:1;min-width:0;width:100%;height:17px;padding:0 13px 0 2px;border:0;outline:0;background:transparent;color:#c9f8ec;font:800 8px system-ui;letter-spacing:.015em;cursor:pointer}
 #spiderScanner .sp-symbol-picker option{background:#102334;color:#e2f5ef}
 #spiderScanner .sp-symbol-chevron{position:absolute;right:5px;pointer-events:none;color:#68d9bd;font-size:10px}
-#spiderScanner.sp-collapsed .sp-symbol-wrap{position:relative;bottom:auto;margin:2px 2px 1px;height:17px;min-height:17px}
+#spiderScanner.sp-collapsed .sp-symbol-wrap{position:relative!important;bottom:auto;margin:2px 0 1px!important;height:18px!important;min-height:18px!important}
 #spiderScanner.sp-collapsed .sp-symbol-picker{height:15px}
 #spiderScanner .sp-gauge-bar{position:relative;height:8px;border-radius:5px;background:rgba(125,160,190,.18);overflow:visible}
 #spiderScanner .sp-gauge-fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:#e0a33a}
