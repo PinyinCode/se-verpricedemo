@@ -4302,9 +4302,21 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const score = Number(signal?.score);
   const strength = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) / 100 : 0.5;
   const duration = Math.min(1650, Math.max(720, initialLength * (3.45 - strength * 0.9)));
-  const observe = 1150;
+  const observe = 850;
+  // Chọn điểm xuất phát theo kích thước nến tại P1 để nhện không che thân nến.
+  const pivotBarIndex = bars.reduce((best, b, i) => Math.abs(Number(b.time) - pivot1Time) < Math.abs(Number(bars[best]?.time) - pivot1Time) ? i : best, 0);
+  const pivotBar = bars[pivotBarIndex];
+  const p1x = priceChart.timeScale().timeToCoordinate(pivot1Time);
+  const p2x = priceChart.timeScale().timeToCoordinate(pivot2Time);
+  const candleStep = Math.max(7, Number.isFinite(p1x) && Number.isFinite(p2x) ? Math.abs(p2x-p1x) / Math.max(1, Math.abs(bars.findIndex(b => Number(b.time) === pivot2Time)-pivotBarIndex)) : 8);
+  const highY = pivotBar ? candleSeries.priceToCoordinate(Number(pivotBar.high)) : null;
+  const lowY = pivotBar ? candleSeries.priceToCoordinate(Number(pivotBar.low)) : null;
+  const candleHeight = Number.isFinite(highY) && Number.isFinite(lowY) ? Math.max(7, Math.abs(lowY-highY)) : candleStep;
+  const roamAngle = Math.random() * Math.PI * 2;
+  const roamOffset = { x: Math.cos(roamAngle) * candleStep * (2.3 + Math.random()), y: Math.sin(roamAngle) * Math.max(candleHeight * (1.4 + Math.random()), candleStep * 1.5) };
+  const crawl = Math.max(620, Math.min(1050, 560 + candleStep * 16));
   const pause = 650;
-  const cycle = observe + duration + pause;
+  const cycle = observe + crawl + duration + pause;
   const started = performance.now();
   const tick = now => {
     if (!svg.isConnected) {
@@ -4323,8 +4335,13 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         const ux = dx / length, uy = dy / length;
         const phase = (now - started) % cycle;
         const observing = phase < observe;
-        const progress = observing ? 0 : Math.min(1, (phase - observe) / duration);
-        const firing = !observing && phase < observe + duration;
+        const crawling = !observing && phase < observe + crawl;
+        const fireStart = observe + crawl;
+        const progress = phase < fireStart ? 0 : Math.min(1, (phase - fireStart) / duration);
+        const firing = phase >= fireStart && phase < fireStart + duration;
+        const crawlProgress = crawling ? Math.max(0, Math.min(1, (phase - observe) / crawl)) : (observing ? 0 : 1);
+        const spiderX = p1.x + roamOffset.x * (1 - crawlProgress);
+        const spiderY = p1.y + roamOffset.y * (1 - crawlProgress);
         // Các sợi tơ mờ ghi nhớ tối đa 4 cặp pivot đã phát trước đó.
         memoryGroup.replaceChildren();
         const stageRectNow = stage.getBoundingClientRect();
@@ -4346,7 +4363,8 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         const startX = p1.x + ux * 5, startY = p1.y + uy * 5;
         const tipX = p1.x + ux * (5 + (length - 5) * progress);
         const tipY = p1.y + uy * (5 + (length - 5) * progress);
-        silk.setAttribute('d', observing ? '' : 'M ' + startX + ' ' + startY + ' L ' + tipX + ' ' + tipY);
+        // Chỉ bắn tơ sau khi nhện đã bò từ điểm ngẫu nhiên quay về P1.
+        silk.setAttribute('d', firing || phase >= fireStart + duration ? 'M ' + startX + ' ' + startY + ' L ' + tipX + ' ' + tipY : '');
         silk.style.strokeWidth = isRealtime ? '3.1' : '2.5';
         silk.style.strokeDasharray = firing ? (isRealtime ? '9 3' : '5 2') : 'none';
         silk.style.opacity = observing ? '0' : '1';
@@ -4354,9 +4372,9 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         anchor.setAttribute('cy', p2.y);
         spinner.setAttribute('cx', tipX);
         spinner.setAttribute('cy', tipY);
-        spinner.style.opacity = !observing && phase < observe + duration ? String(1 - progress * .25) : '0';
-        anchor.style.opacity = phase >= observe + duration ? '1' : '.28';
-        const pulseAge = phase - observe - duration;
+        spinner.style.opacity = firing ? String(1 - progress * .25) : '0';
+        anchor.style.opacity = phase >= fireStart + duration ? '1' : '.28';
+        const pulseAge = phase - fireStart - duration;
         pulse.setAttribute('cx', p2.x); pulse.setAttribute('cy', p2.y);
         pulse.setAttribute('r', String(6 + Math.max(0, pulseAge) / 17));
         pulse.style.strokeWidth = isRealtime ? '2.4' : '1.8';
@@ -4365,11 +4383,13 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         const legPhase = now / (observing ? 105 : 75);
         const baseAngle = Math.atan2(dy, dx);
         // Quan sát: xoay rõ về phía pivot 2 và nhích quanh P1; bắn tơ: thân hướng theo sợi tơ.
-        const turn = observing ? Math.sin(now / 190) * 0.9 : Math.sin(now / 310) * 0.22;
-        const scout = observing ? 1 : 0;
-        const scoutX = Math.cos(now / 330) * 2.2 * scout;
-        const scoutY = Math.sin(now / 330) * 1.6 * scout;
-        spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(now / 95) * .55 + scoutX) + ' ' + (p1.y + Math.cos(now / 110) * .4 + scoutY) + ') rotate(' + ((baseAngle + turn) * 180 / Math.PI) + ') scale(' + (observing ? '1.12' : '.94') + ')');
+        const turn = observing ? Math.sin(now / 190) * 0.9 : (crawling ? Math.atan2(p1.y - spiderY, p1.x - spiderX) - baseAngle : Math.sin(now / 310) * 0.22);
+        const scoutX = observing ? Math.cos(now / 330) * 1.2 : 0;
+        const scoutY = observing ? Math.sin(now / 330) * 1.2 : 0;
+        const bob = crawling ? Math.sin(crawlProgress * Math.PI * 10) * 1.1 : 0;
+        const displayX = observing ? p1.x + roamOffset.x + scoutX : spiderX;
+        const displayY = observing ? p1.y + roamOffset.y + scoutY : spiderY + bob;
+        spider.setAttribute('transform', 'translate(' + (displayX + Math.sin(now / 95) * .35) + ' ' + (displayY + Math.cos(now / 110) * .3) + ') rotate(' + ((baseAngle + turn) * 180 / Math.PI) + ') scale(' + (observing ? '1.12' : (crawling ? '1.02' : '.94')) + ')');
         shotLegs.forEach((leg, i) => {
           const side = i < 4 ? 1 : -1, k = i % 4;
           const sw = Math.sin(legPhase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * (observing ? 0.72 : 0.5);
