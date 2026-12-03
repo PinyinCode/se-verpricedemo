@@ -3964,7 +3964,7 @@ function spDrawTradeSilk() {
       const axisText = name + (moneyText ? ' ' + moneyText : '');
       html += '<path class="st-line' + (near ? ' st-near' : '') + '" d="' + d + '"/>'
         + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
-        + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text><animateTransform class="st-axis-shake" attributeName="transform" type="translate" values="0 0;-4 0;4 0;-3 0;3 0;-1.5 0;0 0" dur=".48s" repeatCount="2" additive="sum" fill="remove"/></g></g>';
+        + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text><animateTransform class="st-axis-shake" begin="indefinite" attributeName="transform" type="translate" values="0 0;-4 0;4 0;-3 0;3 0;-1.5 0;0 0" dur=".48s" repeatCount="1" additive="sum" fill="remove"/></g></g>';
     });
     html += '<g class="st-spider" data-ticket="' + ticket + '" transform="translate(' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><g transform="scale(1.3)"><path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/></g></g>';
   });
@@ -3975,8 +3975,7 @@ function spDrawTradeSilk() {
       const label = svg.querySelector('.st-axis-label[data-ticket="' + CSS.escape(String(ticket)) + '"][data-key="' + crawler.hitKey + '"]');
       if (label) {
         label.classList.add('st-web-hit');
-        const shake = label.querySelector('.st-axis-shake');
-        if (shake && typeof shake.beginElement === 'function') { try { shake.beginElement(); } catch (_) {} }
+        // Không reiniciar a animação durante o redraw: o impacto inicia-a uma única vez.
       }
     }
   });
@@ -4126,17 +4125,9 @@ function spCrawlTick(now) {
           label.classList.remove('st-web-hit');
           label.classList.add('st-web-hit');
           const shake = label.querySelector('.st-axis-shake');
-          if (shake && typeof shake.beginElement === 'function') { try { shake.beginElement(); } catch (_) {} }
-          // Fallback trực tiếp bằng Web Animations API trên chính nhãn SVG.
-          if (typeof label.animate === 'function') {
-            try { label.animate([
-              { transform: label.getAttribute('transform') + ' translate(0px,0px)' },
-              { transform: label.getAttribute('transform') + ' translate(-4px,0px)' },
-              { transform: label.getAttribute('transform') + ' translate(4px,0px)' },
-              { transform: label.getAttribute('transform') + ' translate(-3px,0px)' },
-              { transform: label.getAttribute('transform') + ' translate(3px,0px)' },
-              { transform: label.getAttribute('transform') + ' translate(0px,0px)' }
-            ], { duration: 520, iterations: 2, easing: 'ease-in-out' }); } catch (_) {}
+          // Chỉ kích hoạt đúng lúc đầu tơ chạm ô SL/TP.
+          if (shake && typeof shake.beginElement === 'function') {
+            try { shake.beginElement(); } catch (_) {}
           }
         }
         c.hitUntil = now + 1500;
