@@ -3755,7 +3755,8 @@ function spDrawTradeSilk() {
       try { spider.setPointerCapture(event.pointerId); } catch (_) {}
     });
   }
-  if (activeRealDragItem && activeRealDragItem.captureEl && activeRealDragItem.captureEl.isConnected) return;\n  const stageRect = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
+  if (activeRealDragItem && activeRealDragItem.captureEl && activeRealDragItem.captureEl.isConnected) return;
+  const stageRect = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
   const ox = host.left - stageRect.left, oy = host.top - stageRect.top;
   const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
   const xr = ox + host.width - psw - 10;
