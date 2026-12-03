@@ -4028,9 +4028,24 @@ function spCrawlTick(now) {
   for (const [ticket, list] of byTicket) {
     let c = spCrawl.map.get(ticket);
     if (!c) { c = spCrawlMake(svg, ticket); spCrawl.map.set(ticket, c); }
-    // chọn sợi tơ theo hướng giá đang đi: lời -> TP, lỗ -> SL
+    // Bình thường chọn tơ theo hướng giá: lời -> TP, lỗ -> SL.
+    // Nếu trailing SL đã vượt Entry khiến SL và TP cùng phía, chọn đường gần Entry (mức 0) nhất.
     let best = list[0], bestRaw = -Infinity;
-    list.forEach(g => { const raw = px == null ? (g.key === 'tp' ? 0 : -1) : (px - g.entry) / (g.lvl - g.entry); if (raw > bestRaw) { bestRaw = raw; best = g; } });
+    const sameSide = list.length > 1 && list.every(g =>
+      Math.sign(g.lvl - g.entry) === Math.sign(list[0].lvl - list[0].entry)
+    );
+    if (sameSide) {
+      best = list.slice().sort((a, b) =>
+        Math.abs(a.lvl - a.entry) - Math.abs(b.lvl - b.entry)
+        || (a.key === c.key ? -1 : b.key === c.key ? 1 : 0)
+      )[0];
+      bestRaw = px == null ? 0 : (px - best.entry) / (best.lvl - best.entry);
+    } else {
+      list.forEach(g => {
+        const raw = px == null ? (g.key === 'tp' ? 0 : -1) : (px - g.entry) / (g.lvl - g.entry);
+        if (raw > bestRaw) { bestRaw = raw; best = g; }
+      });
+    }
     const prog = spClamp(bestRaw, 0, 1);
     let g = list.find(x => x.key === c.key) || best;
     let target = 0.05 + 0.85 * prog + 0.012 * Math.sin(now / 900 + c.seed);
