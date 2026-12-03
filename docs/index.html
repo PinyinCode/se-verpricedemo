@@ -2342,13 +2342,13 @@ function drawD1Panel() {
   // Luôn giữ nút chuyển chế độ trên chart để có thể tắt Spider bất cứ lúc nào.
   // Khi Spider hoạt động, chỉ giữ nút D1 nhỏ để chuyển chế độ; ẩn hoàn toàn mô phỏng nến D1.
   d1Panel.hidden = false;
-  d1Panel.style.width = showSpider ? '25px' : '';
-  d1Panel.style.height = showSpider ? '22px' : '';
+  d1Panel.style.width = showD1 ? '' : '25px';
+  d1Panel.style.height = showD1 ? '' : '22px';
   d1Panel.style.padding = '0';
-  d1Panel.style.border = showSpider ? '0' : '';
-  d1Panel.style.background = showSpider ? 'transparent' : '';
-  d1PanelToggle.hidden = showSpider;
-  d1PanelCanvas.hidden = showSpider;
+  d1Panel.style.border = showD1 ? '' : '0';
+  d1Panel.style.background = showD1 ? '' : 'transparent';
+  d1PanelToggle.hidden = !showD1;
+  d1PanelCanvas.hidden = !showD1;
   if (spider) spider.hidden = !showSpider;
   d1ModeSwitch.textContent = showSpider ? 'D1' : 'SP';
   d1ModeSwitch.setAttribute('aria-label', showSpider ? 'Tắt Spider, chuyển về D1' : 'Bật Spider Scanner');
@@ -4350,11 +4350,11 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
           ? (loopPhase < retreat + returnToPivot ? 1 : Math.min(1, (loopPhase - retreat - returnToPivot) / duration))
           : (phase < fireStart ? 0 : Math.min(1, (phase - fireStart) / duration));
         const crawlProgress = crawling ? Math.max(0, Math.min(1, (phase - observe) / crawl)) : (observing ? 0 : 1);
-        let roamProgress = observing ? 0 : crawlProgress;
-        if (retreating) roamProgress = Math.max(0, Math.min(1, loopPhase / retreat));
-        if (returning) roamProgress = 1 - Math.max(0, Math.min(1, (loopPhase - retreat) / returnToPivot));
-        const spiderX = p1.x + roamOffset.x * (retreating || returning || observing || crawling ? (1 - roamProgress) : 0);
-        const spiderY = p1.y + roamOffset.y * (retreating || returning || observing || crawling ? (1 - roamProgress) : 0);
+        let offsetFactor = observing ? 1 : (crawling ? 1 - crawlProgress : 0);
+        if (retreating) offsetFactor = Math.max(0, Math.min(1, loopPhase / retreat));
+        if (returning) offsetFactor = 1 - Math.max(0, Math.min(1, (loopPhase - retreat) / returnToPivot));
+        const spiderX = p1.x + roamOffset.x * offsetFactor;
+        const spiderY = p1.y + roamOffset.y * offsetFactor;
         // Các sợi tơ mờ ghi nhớ tối đa 4 cặp pivot đã phát trước đó.
         memoryGroup.replaceChildren();
         const stageRectNow = stage.getBoundingClientRect();
