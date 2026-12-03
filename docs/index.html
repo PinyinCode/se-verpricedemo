@@ -3381,18 +3381,22 @@ let spiderFxFrame = 0;
 let spiderFxLastSignal = null;
 let spiderFxLastBars = null;
 let spiderFxLastRsi = null;
-function resetSpiderForSymbolChange() {
-  // Bỏ toàn bộ animation/hàng đợi của symbol cũ để không bắn nhầm pivot cũ.
+function stopSpiderSignalAnimation() {
+  // Dừng animation cũ ngay khi RSI không còn cặp phân kỳ được renderer xác nhận.
   if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
   spiderFxFrame = 0;
   spiderFxQueue = [];
   spiderFxQueueRunning = false;
-  spiderFxSeen = new Set();
-  spiderFxPrimed = false;
   spiderFxLastSignal = null;
   spiderFxLastBars = null;
   spiderFxLastRsi = null;
   $('spiderWebFx')?.remove();
+}
+function resetSpiderForSymbolChange() {
+  // Bỏ toàn bộ animation/hàng đợi của symbol cũ để không bắn nhầm pivot cũ.
+  stopSpiderSignalAnimation();
+  spiderFxSeen = new Set();
+  spiderFxPrimed = false;
 }
 function clearSpiderWebFx() {
   // Hiệu ứng tơ là lớp phủ bền: đổi panel/D1 không được xoá hay huỷ animation.
@@ -3580,7 +3584,10 @@ function queueSpiderSignalAnimation(signals, bars, rsiData) {
 
 function renderRsiDivergences(signals, bars) {
   clearDivergenceLines();
-  if (!bars.length) return;
+  if (!bars.length) {
+    stopSpiderSignalAnimation();
+    return;
+  }
   const list = Array.isArray(signals) ? signals : [];
   const rsiData = typeof rsiSeries.data === 'function' ? (rsiSeries.data() || []) : [];
 
@@ -3639,7 +3646,6 @@ function renderRsiDivergences(signals, bars) {
         ? [{ time: r1, value: v1 }, { time: r2, value: v2 }]
         : [{ time: nearestTime(t1, bars), value: v1 }, { time: nearestTime(t2, bars), value: v2 }]);
       divergenceSeries.push(series);
-      spiderRsiSignals.push(s);
     }
 
     const hasFullPricePivot = t1 > 0 && t2 > t1 && Number.isFinite(p1) && Number.isFinite(p2) && p1 > 0 && p2 > 0;
@@ -3653,6 +3659,7 @@ function renderRsiDivergences(signals, bars) {
         ? [{ time: c1, value: p1 }, { time: c2, value: p2 }]
         : [{ time: nearestTime(t1, bars), value: p1 }, { time: nearestTime(t2, bars), value: p2 }]);
       priceDivergenceSeries.push(priceLine);
+      if (hasFullPivot) spiderRsiSignals.push(s);
     } else if (isRealtime) {
       // Line phân kỳ realtime dự phòng khi chỉ có mốc signal_time / price2
       const sigTs = Number(s.signal_time || t2 || 0);
@@ -3689,7 +3696,11 @@ function renderRsiDivergences(signals, bars) {
       }
     }
   });
-  queueSpiderSignalAnimation(spiderRsiSignals, bars, rsiData);
+  if (spiderRsiSignals.length) {
+    queueSpiderSignalAnimation(spiderRsiSignals, bars, rsiData);
+  } else {
+    stopSpiderSignalAnimation();
+  }
 }
 
 let lastBarsSignature = '';
