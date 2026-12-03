@@ -893,7 +893,6 @@ body.trade-fullscreen .chart-overlay-top .status-strip{display:inline-flex;width
 /* Thanh công cụ: màn rộng hiện đủ nút; điện thoại gom nút ít dùng vào menu ⋯ */
 #moreMenu{display:contents}
 #moreButton,#moreMenu .more-system-link{display:none}
-.chart-actions-tools #lockButton{order:1}
 #settingsButton{order:2}#positionsButton{order:3}#statsButton{order:4}#tradeHistoryButton{order:5}#fitChart{order:6}#psWidthButton{order:8}
 @media (pointer:coarse) and (min-width:601px){
   body.trade-fullscreen .chart-overlay-top .chart-actions-tools{gap:6px}
@@ -1451,7 +1450,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
                 </div>
                 <div class="chart-actions-tools">
                   <span class="small" id="feedState">Đang kết nối dữ liệu...</span>
-                  <button id="lockButton" type="button" aria-label="Khóa/mở kéo các mức SL/TP" title="Khóa/mở kéo các mức SL/TP">🔓</button>
+                  
                   <button id="positionsButton" type="button" aria-label="Vị thế đang mở và lệnh chờ" title="Xem vị thế đang mở và vị thế chờ">▣<span id="positionCount">0</span></button>
                   <button id="tradeHistoryButton" type="button" aria-pressed="false" aria-label="Hiện/ẩn lịch sử giao dịch trên biểu đồ" title="Hiện/ẩn lịch sử giao dịch trên biểu đồ">⇄</button>
                   <button id="moreButton" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu" aria-label="Thêm công cụ" title="Thêm công cụ">⋯</button>
