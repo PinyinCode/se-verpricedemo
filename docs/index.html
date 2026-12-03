@@ -3710,9 +3710,9 @@ function spiderPlusRender(panel, latest, list) {
       const sell = spSideOf(s) === 'SELL', rt = String(s.signal_type || '').toUpperCase() === 'RT';
       const t = new Date((Number(s.signal_time || s.time2) - brokerOffsetSec) * 1000).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
       if (rt) return '<span class="sp-dot sell-' + (sell ? '1' : '0') + ' ' + (sell ? 'sell ' : '') + 'rt" aria-label="' + esc((sell ? 'SELL ' : 'BUY ') + s.symbol + ' ' + t) + '"><em></em><small>' + t + '</small></span>';
-      return '<button type="button" class="sp-dot sp-act ' + (sell ? 'sell ' : '') + 'hist" data-k="' + esc(signalKey(s)) + '" aria-label="' + esc((sell ? 'SELL ' : 'BUY ') + s.symbol + ' ' + t) + '"><em></em><small>' + t + '</small></button>';
+      return '<span class="sp-dot ' + (sell ? 'sell ' : '') + 'hist" aria-label="' + esc((sell ? 'SELL ' : 'BUY ') + s.symbol + ' ' + t) + '"><em></em><small>' + t + '</small></span>';
     }).join('') : '<span class="sp-sum">Chưa có tín hiệu hôm nay cho mã này</span>';
-    panel.querySelector('.sp-sum-sig').textContent = dots.length ? dots.length + ' tín hiệu hôm nay' + (dots.some(s => String(s.signal_type || '').toUpperCase() !== 'RT') ? ' · chạm chấm mờ để phát lại' : '') : '';
+    panel.querySelector('.sp-sum-sig').textContent = dots.length ? dots.length + ' tín hiệu hôm nay' : '';
     const wins = results.filter(r => r.profit > 0).length, losses = results.filter(r => r.profit < 0).length;
     const net = results.reduce((a, r) => a + r.profit, 0);
     panel.querySelector('.sp-res').innerHTML = results.slice(0, 16).reverse().map(r => '<i class="' + (r.profit < 0 ? 'l' : '') + '" title="' + esc(r.symbol || '') + '"></i>').join('');
@@ -4027,18 +4027,6 @@ function spCrawlTick(now) {
   }
 }
 
-function spReplay(key) {
-  const s = spPool.get(key);
-  if (!s) return;
-  const sameView = String(s.symbol || '').toUpperCase() === String($('symbol').value || '').toUpperCase()
-    && String(s.timeframe || '').toUpperCase() === String($('tf').value || '').toUpperCase();
-  if (sameView && spiderFxLastBars) {
-    animateSpiderSignalCarry(s, spiderFxLastBars, spiderFxLastRsi, null, false);
-  } else if (typeof openSignalChart === 'function') {
-    void openSignalChart(s);
-  }
-}
-
 function spiderPlusClick(event, panel) {
   const btn = event.target.closest('.sp-act');
   if (!btn || !panel.contains(btn)) return false;
@@ -4047,8 +4035,6 @@ function spiderPlusClick(event, panel) {
     spCollapsed = !spCollapsed; spStore.set(SP_LS.collapsed, spCollapsed ? '1' : '0');
   } else if (btn.classList.contains('sp-tab')) {
     spTab = btn.dataset.tab; spStore.set(SP_LS.tab, spTab);
-  } else if (btn.classList.contains('sp-dot')) {
-    spReplay(btn.dataset.k); return true;
   } else if (btn.classList.contains('sp-row') || btn.classList.contains('sp-link') || btn.classList.contains('sp-badge')) {
     const s = spPool.get(btn.dataset.k);
     if (s && typeof openSignalChart === 'function') void openSignalChart(s);
