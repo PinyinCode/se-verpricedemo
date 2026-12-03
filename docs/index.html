@@ -902,7 +902,8 @@ body.trade-fullscreen .chart-overlay-top .status-strip{display:inline-flex;width
   body.trade-fullscreen .chart-overlay-top .chart-head{position:relative;z-index:3;flex-wrap:nowrap;gap:5px;padding:3px 5px}
   body.trade-fullscreen .chart-overlay-top .chart-pickers{flex:0 0 auto;gap:4px!important}
   body.trade-fullscreen .chart-overlay-top .chart-pickers select{width:auto;height:36px;font-size:12px;padding:0 2px 0 5px}
-  body.trade-fullscreen .chart-overlay-top #symbol{width:84px}
+  body.trade-fullscreen .chart-overlay-top #symbol{width:68px;min-width:68px}
+  body.trade-fullscreen .chart-overlay-top .symbol-step{width:23px;min-width:23px;height:30px;padding:0!important;border:1px solid rgba(125,160,190,.28);border-radius:5px;background:rgba(125,160,190,.12);color:#dce9f7;font-size:19px;line-height:1;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation}
   body.trade-fullscreen .chart-overlay-top #tf{width:54px}
   body.trade-fullscreen .chart-overlay-top .chart-actions{flex:1 1 0;width:auto;flex-basis:0;flex-wrap:nowrap;justify-content:flex-end;gap:0}
   body.trade-fullscreen .chart-overlay-top .chart-actions-primary{display:none}
@@ -1496,6 +1497,8 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
                   <option>NZDUSD</option>
                   <option>USDCHF</option>
                 </select>
+                <button id="symbolPrev" class="symbol-step" type="button" aria-label="Cặp tiền trước" title="Cặp tiền trước">‹</button>
+                <button id="symbolNext" class="symbol-step" type="button" aria-label="Cặp tiền tiếp theo" title="Cặp tiền tiếp theo">›</button>
                 <select id="tf">
                   <option>M15</option>
                   <option>H1</option>
@@ -8403,6 +8406,19 @@ async function sendOrderNow(direction) {
 $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
 $('symbol').addEventListener('change', () => { resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
+function stepChartSymbol(direction) {
+  const select = $('symbol');
+  if (!select || !select.options.length) return;
+  const options = Array.from(select.options).filter(option => !option.disabled && option.value !== '');
+  if (!options.length) return;
+  const current = options.findIndex(option => option.value === select.value);
+  const next = (Math.max(0, current) + direction + options.length) % options.length;
+  select.value = options[next].value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+$('symbolPrev')?.addEventListener('click', () => stepChartSymbol(-1));
+$('symbolNext')?.addEventListener('click', () => stepChartSymbol(1));
+
 $('tf').addEventListener('change', () => { liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
 $('refresh').addEventListener('click', async () => {
   const button = $('refresh');
