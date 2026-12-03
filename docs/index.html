@@ -3656,23 +3656,47 @@ function spTodayResults() {
   return rows.map(p => ({ profit: Number(p.profit) || 0, symbol: p.symbol }));
 }
 
-function spMood(latest, checks, results, other) {
+function spMood(latest, checks, results, other, openPositions) {
   const now = Date.now() / 1000;
+  const positions = Array.isArray(openPositions) ? openPositions : [];
+  if (positions.length) {
+    const net = positions.reduce((sum, p) => sum + (Number.isFinite(Number(p.profit)) ? Number(p.profit) : 0), 0);
+    const p = positions[0];
+    const side = String(p.type || p.direction || p.side || '').toUpperCase();
+    const isBuy = side === 'BUY' || side === '0' || Number(p.type) === 0;
+    const entry = Number(p.entry), sl = Number(p.sl), tp = Number(p.tp);
+    const price = Number(latestMarketPrice);
+    const protectedSL = entry > 0 && sl > 0 && (isBuy ? sl >= entry : sl <= entry);
+    let tpProgress = null;
+    if (entry > 0 && tp > 0 && price > 0 && tp !== entry) {
+      tpProgress = isBuy ? (price - entry) / (tp - entry) : (entry - price) / (entry - tp);
+    }
+    const countText = positions.length > 1 ? positions.length + ' lệnh đang chạy' : 'Lệnh đang chạy';
+    if (tpProgress != null && tpProgress >= 0.85)
+      return { k: 'happy', state: 'SẮP CHẠM TP', text: 'Nhện áp sát mục tiêu, đang canh chốt lời' };
+    if (protectedSL)
+      return { k: 'happy', state: 'ĐANG BẢO VỆ', text: countText + ' · Nhện đã kéo tơ bảo vệ vốn' };
+    if (net > 0)
+      return { k: 'happy', state: 'ĐANG CÓ LỜI', text: countText + ' · Nhện đang cố gắng giữ đà lợi nhuận +' + net.toFixed(2) + ' USD' };
+    if (net < 0)
+      return { k: 'sad', state: 'ĐANG ÂM', text: countText + ' · Nhện đang căng tơ phòng thủ ' + net.toFixed(2) + ' USD' };
+    return { k: 'prey', state: 'ĐANG THEO DÕI', text: countText + ' · Nhện bám sát biến động, chờ cơ hội' };
+  }
   if (spNews && spNews.blocked) return { k: 'alert', state: 'CẢNH BÁO', text: 'Tin tức đang chặn, nhện giữ tơ lại' };
-  if (checks.outOfHours) return { k: 'sleep', state: 'NGỦ', text: 'Ngoài giờ giao dịch, nhện ngủ rồi… z z' };
+  if (checks.outOfHours) return { k: 'sleep', state: 'NGỦ', text: 'Ngoài giờ giao dịch, nhện nghỉ một nhịp…' };
   if (latest && String(latest.signal_type || '').toUpperCase() === 'RT') {
     const age = now - (Number(latest.signal_time) - brokerOffsetSec);
-    if (age >= -60 && age < 300) return { k: 'prey', state: 'BẮT MỒI', text: 'Có tín hiệu realtime mới, nhện đang giăng tơ!' };
+    if (age >= -60 && age < 300) return { k: 'prey', state: 'BẮT MỒI', text: 'Tín hiệu realtime vừa xuất hiện, nhện đang giăng tơ!' };
   }
   if (other) {
     const sd = spSideOf(other), sc = spNum(other.score);
     return { k: 'prey', state: 'MÃ KHÁC', link: other, text: String(other.symbol || '') + ' vừa có tín hiệu ' + (sd === 'BUY' ? '▲' : '▼') + (sc == null ? '' : ' ' + sc.toFixed(0)) + ', chạm để xem' };
   }
   if (results.length) {
-    if (results[0].profit > 0) return { k: 'happy', state: 'VUI', text: 'Lệnh gần nhất lời, nhện vui lắm' };
-    if (results[0].profit < 0) return { k: 'sad', state: 'BUỒN', text: 'Lệnh gần nhất lỗ, nhện cẩn thận hơn' };
+    if (results[0].profit > 0) return { k: 'happy', state: 'VỪA THẮNG', text: 'Nhiệm vụ trước đã xong, nhện đang tuần tra tiếp' };
+    if (results[0].profit < 0) return { k: 'sad', state: 'VỪA THUA', text: 'Nhện vừa khép lại một lệnh, đang tìm nhịp mới' };
   }
-  return latest ? { k: '', state: 'ĐÃ NHẬN DỮ LIỆU', text: 'Nhện đã dò xong, đợi nến xác nhận' } : { k: '', state: 'ĐANG QUÉT', text: 'Nhện đang quét mạng tìm tín hiệu…' };
+  return latest ? { k: '', state: 'CHỜ XÁC NHẬN', text: 'Nhện đã thấy tín hiệu, đang chờ nến xác nhận' } : { k: '', state: 'ĐANG TUẦN TRA', text: 'Chưa có lệnh, nhện đang tuần tra tìm tín hiệu…' };
 }
 
 function spCollectToday(signals) {
@@ -3698,7 +3722,9 @@ function spiderPlusRender(panel, latest, list) {
     const age = nowSec - (Number(s.signal_time) - brokerOffsetSec);
     if (age >= -60 && age < 300 && (!other || tsOf(s) > tsOf(other))) other = s;
   });
-  const mood = spMood(latest, checks, results, other);
+  const openForMood = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
+    .filter(p => String(p.symbol || '').toUpperCase() === curSym);
+  const mood = spMood(latest, checks, results, other, openForMood);
 
   panel.className = panel.className.replace(/\bsp-m-\S+/g, '').trim();
   if (mood.k) panel.classList.add('sp-m-' + mood.k);
