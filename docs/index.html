@@ -4327,6 +4327,10 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         const progress = observing ? 0 : Math.min(1, (phase - observe) / duration);
         // Các sợi tơ mờ ghi nhớ tối đa 4 cặp pivot đã phát trước đó.
         memoryGroup.replaceChildren();
+        const stageRectNow = stage.getBoundingClientRect();
+        const priceRectNow = $('priceChart').getBoundingClientRect();
+        const priceOx = priceRectNow.left - stageRectNow.left;
+        const priceOy = priceRectNow.top - stageRectNow.top;
         spiderFxMemories.slice(-4).forEach((mem, index) => {
           const mx1 = priceChart.timeScale().timeToCoordinate(mem.time1);
           const my1 = candleSeries.priceToCoordinate(mem.price1);
@@ -4335,7 +4339,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
           if (![mx1,my1,mx2,my2].every(Number.isFinite)) return;
           const mr = document.createElementNS('http://www.w3.org/2000/svg','path');
           mr.setAttribute('class','sp-memory-silk');
-          mr.setAttribute('d','M '+(priceRect.left-stage.getBoundingClientRect().left+mx1)+' '+(priceRect.top-stage.getBoundingClientRect().top+my1)+' L '+(priceRect.left-stage.getBoundingClientRect().left+mx2)+' '+(priceRect.top-stage.getBoundingClientRect().top+my2));
+          mr.setAttribute('d','M '+(priceOx+mx1)+' '+(priceOy+my1)+' L '+(priceOx+mx2)+' '+(priceOy+my2));
           mr.style.opacity = String(0.07 + (index + 1) * 0.025);
           memoryGroup.appendChild(mr);
         });
