@@ -3608,7 +3608,7 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ffe39a';
-      ctx.fillText(spiderSharedLink.prey, sx + 8, sy - 7);
+      ctx.fillText(radarLink.prey, sx + 8, sy - 7);
       ctx.restore();
     }
   }
@@ -3934,13 +3934,13 @@ function spDrawTradeSilk() {
       const y1 = oy + yl, mx = (xE + xr) / 2, my = (y0 + y1) / 2 + 6;
       const dist = Math.abs(entry - lvl);
       const near = px != null && dist > 0 && Math.abs(px - lvl) / dist < 0.2;
-      geo.push({ ticket, key, xE, y0, mx, my, xr, y1, entry, lvl });
+      geo.push({ ticket, key, xE, y0, mx, my, xr, y1, entry, lvl, moneyText });
       const d = 'M' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + xr.toFixed(1) + ' ' + y1.toFixed(1);
       const money = levelMoney({ kind: 'position', data: p }, lvl);
-      const moneyText = money === null ? name : name + ' ' + (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
+      const moneyText = money === null ? '' : (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
       html += '<path class="st-line' + (near ? ' st-near' : '') + '" d="' + d + '"/>'
         + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
-        + '<g class="st-axis-label st-' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3" textLength="' + Math.max(22, Math.max(30, Math.min(58, psw - 2)) - 5).toFixed(1) + '" lengthAdjust="spacingAndGlyphs">' + moneyText + '</text></g>';
+        + '<g class="st-axis-label st-' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + name + '</text></g>';
     });
     html += '<g class="st-spider" data-ticket="' + ticket + '" transform="translate(' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><g transform="scale(1.3)"><path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/></g></g>';
   });
@@ -4024,7 +4024,7 @@ function spCrawlTick(now) {
         symbol:String($('symbol').value || '').toUpperCase(),
         phase:best.key === 'sl' && prog > 0.7 ? 'danger' : (moving ? 'carry' : 'idle'),
         progress:spClamp(c.t, 0, 1),
-        prey:best.key === 'sl' ? '+SL' : '+TP'
+        prey:best.key === 'sl' ? '-SL' : '+TP'
       };
     }
     if (moving) { c.dir = diff > 0 ? 1 : -1; c.t += Math.sign(diff) * Math.min(Math.abs(diff), (0.05 + Math.abs(diff) * 1.4) * dt); }
@@ -4066,7 +4066,7 @@ function spCrawlTick(now) {
     c.trail.setAttribute('d', dstr); c.trail.setAttribute('stroke', col);
     c.hint.setAttribute('x', (pt.x + jx).toFixed(1)); c.hint.setAttribute('y', (pt.y + jy - 10).toFixed(1));
     c.hint.setAttribute('fill', col);
-    c.hint.textContent = danger ? '!' : joy ? '♥' : '';
+    c.hint.textContent = g.moneyText || (danger ? '-SL' : joy ? '+TP' : '');
   }
   // dọn nhện của lệnh đã đóng
   for (const [ticket, c] of spCrawl.map) {
