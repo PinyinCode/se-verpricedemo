@@ -1171,10 +1171,13 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-scan{position:relative;height:11px;overflow:hidden;border-radius:5px;margin:5px 0 7px;border:1px solid rgba(74,222,190,.2);background-color:rgba(9,35,47,.38);background-image:repeating-conic-gradient(from 0deg at 50% 50%,transparent 0deg 14deg,rgba(91,230,207,.36) 14.5deg 15.5deg,transparent 16deg 30deg),radial-gradient(ellipse at 50% 50%,transparent 0 28%,rgba(91,230,207,.34) 29% 31%,transparent 32% 58%,rgba(91,230,207,.25) 59% 61%,transparent 62%)}
  #spiderScanner .sp-scan:before{content:"";position:absolute;left:-35%;top:50%;width:35%;height:1px;background:linear-gradient(90deg,transparent,#b8fff1,transparent);box-shadow:0 0 5px #42dfc5;animation:spiderSweep 3.1s ease-in-out infinite}
  #spiderScanner .sp-scan:after{content:"";position:absolute;top:1px;left:-8px;width:7px;height:7px;border-radius:50%;background:#a7fff0;box-shadow:0 0 5px 2px rgba(66,223,197,.8);animation:spiderSweep 3.1s ease-in-out infinite}
-#spiderScanner .sp-main{display:flex;align-items:center;gap:6px;margin-bottom:6px}
-#spiderScanner .sp-dir{font-weight:900;font-size:12px;color:#4adeb5}
+#spiderScanner .sp-main{display:flex;align-items:center;gap:6px;margin-bottom:6px;min-width:0}
+#spiderScanner .sp-dir{font-weight:900;font-size:12px;color:#4adeb5;flex:none}
 #spiderScanner .sp-dir.sell{color:#fb7185}
-#spiderScanner .sp-type{margin-left:auto;padding:2px 5px;border-radius:5px;background:rgba(90,120,150,.2);color:#a9bfd3;font-size:9px}
+#spiderScanner .sp-sym{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;font-weight:800;font-variant-numeric:tabular-nums}
+#spiderScanner .sp-sym.profit{color:#4adeb5}
+#spiderScanner .sp-sym.loss{color:#fb7185}
+#spiderScanner .sp-type{margin-left:auto;flex:none;padding:2px 5px;border-radius:5px;background:rgba(90,120,150,.2);color:#a9bfd3;font-size:9px}
 #spiderScanner .sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 #spiderScanner .sp-cell{min-width:0;padding:5px 6px;border-radius:6px;background:rgba(125,160,190,.08)}
 #spiderScanner .sp-cell span{display:block;color:#8198ad;font-size:9px;margin-bottom:2px}
@@ -1232,12 +1235,6 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner.sp-collapsed .sp-pane{display:none!important}
 #spiderScanner.sp-collapsed .sp-pane[data-pane="radar"]{display:block!important;margin:0;padding:0}
 #spiderScanner.sp-collapsed .sp-radar{display:block;width:100%;height:104px;margin:0}
-#spiderScanner .sp-trade-status{display:flex;align-items:center;gap:6px;min-height:18px;margin:2px 0 5px;padding:3px 6px;border:1px solid rgba(125,160,190,.13);border-radius:6px;background:rgba(8,18,31,.38);color:#9fb6ca;font:700 9px system-ui;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-#spiderScanner .sp-trade-status i{flex:none;width:6px;height:6px;border-radius:50%;background:#64748b;box-shadow:0 0 0 2px rgba(100,116,139,.12)}
-#spiderScanner .sp-trade-status.ok i{background:#27c995;box-shadow:0 0 7px rgba(39,201,149,.65)}
-#spiderScanner .sp-trade-status.warn i{background:#e0a33a;box-shadow:0 0 7px rgba(224,163,58,.55)}
-#spiderScanner .sp-trade-status.danger i{background:#fb7185;box-shadow:0 0 7px rgba(251,113,133,.65)}
-#spiderScanner.sp-collapsed .sp-trade-status{display:none}
 #spiderScanner.sp-rt-pulse .sp-radar{animation:spRadarRtPulse 1.15s ease-out}
 @keyframes spRadarRtPulse{0%{filter:drop-shadow(0 0 0 rgba(74,222,190,0))}28%{filter:drop-shadow(0 0 9px rgba(74,222,190,.72))}100%{filter:drop-shadow(0 0 0 rgba(74,222,190,0))}}
 #spiderScanner .sp-mood{min-height:14px;margin:0 0 5px;color:#9fb6ca;font-size:10px;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1250,6 +1247,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-gauge{margin-top:4px}
 #spiderScanner .sp-gauge-bar{position:relative;height:8px;border-radius:5px;background:rgba(125,160,190,.18);overflow:visible}
 #spiderScanner .sp-gauge-fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:#e0a33a}
+#spiderScanner .sp-gauge-fill:after{content:"";position:absolute;right:-3px;top:50%;width:6px;height:6px;border-radius:50%;background:#dbeafe;box-shadow:0 0 4px rgba(219,234,254,.75);transform:translateY(-50%)}
 #spiderScanner .sp-gauge-fill.strong{background:#27c995}
 #spiderScanner .sp-gauge-mark{position:absolute;top:-3px;bottom:-3px;width:2px;background:#fff;opacity:.85}
 #spiderScanner .sp-gauge-txt{display:flex;justify-content:space-between;margin-top:3px;font-size:9px;color:#8aa3b9;font-variant-numeric:tabular-nums}
@@ -3373,7 +3371,6 @@ function spiderSkeleton() {
     + '<div class="sp-body">'
     + '<div class="sp-mood"></div>'
     + '<div class="sp-main"><b class="sp-dir">—</b><span class="sp-sym">—</span><span class="sp-type">—</span></div>'
-    + '<div class="sp-trade-status" aria-live="polite"><i></i><span>Chưa có vị thế đang mở</span></div>'
     + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Radar</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay</button><button type="button" class="sp-tab sp-act" data-tab="scan">Quét mã</button></div>'
     + '<div class="sp-pane" data-pane="radar"><canvas class="sp-radar"></canvas>'
     + '<div class="sp-gauge"><div class="sp-gauge-bar"><div class="sp-gauge-fill"></div><div class="sp-gauge-mark"></div></div><div class="sp-gauge-txt"><span class="sp-g-left">—</span><span class="sp-g-right">—</span></div></div></div>'
@@ -3722,9 +3719,17 @@ function spiderPlusRender(panel, latest, list) {
   dirEl.textContent = side === 'BUY' ? '▲ BUY' : side === 'SELL' ? '▼ SELL' : '—';
   dirEl.classList.toggle('sell', side === 'SELL');
   const currentSymbol = String($('symbol').value || '').toUpperCase();
-  panel.querySelector('.sp-sym').textContent = latest
-    ? String(latest.symbol || currentSymbol) + ' · ' + String(latest.timeframe || '—')
-    : (currentSymbol || '—');
+  const displaySymbol = latest ? String(latest.symbol || currentSymbol) : currentSymbol;
+  const displayTf = latest ? String(latest.timeframe || '—') : '';
+  const openForSymbol = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
+    .filter(p => String(p.symbol || '').toUpperCase() === currentSymbol && Number.isFinite(Number(p.profit)));
+  const totalSymbolProfit = openForSymbol.reduce((sum, p) => sum + Number(p.profit), 0);
+  const hasOpenProfit = openForSymbol.length > 0;
+  const profitSuffix = hasOpenProfit ? ' ' + (totalSymbolProfit > 0 ? '+' : '') + totalSymbolProfit.toFixed(2) + ' USD' : '';
+  const symEl = panel.querySelector('.sp-sym');
+  symEl.textContent = displaySymbol + (displayTf ? ' · ' + displayTf : '') + profitSuffix;
+  symEl.classList.toggle('profit', hasOpenProfit && totalSymbolProfit >= 0);
+  symEl.classList.toggle('loss', hasOpenProfit && totalSymbolProfit < 0);
   panel.querySelector('.sp-type').textContent = latest ? String(latest.signal_type || '—') : '—';
   const score = spNum(latest && latest.score);
   const badge = panel.querySelector('.sp-badge');
@@ -3752,7 +3757,7 @@ function spiderPlusRender(panel, latest, list) {
   fill.classList.toggle('strong', score != null && thr != null && thr > 0 && score >= thr);
   mark.style.display = thr > 0 ? 'block' : 'none';
   if (thr > 0) mark.style.left = spClamp(thr / 100) * 100 + '%';
-  panel.querySelector('.sp-g-left').textContent = score == null ? 'Chưa có điểm' : score.toFixed(0) + '/100 · ' + String(latest.strength || '').toUpperCase();
+  panel.querySelector('.sp-g-left').textContent = score == null ? '0/100' : score.toFixed(0) + '/100 · ' + String(latest.strength || '').toUpperCase();
   panel.querySelector('.sp-g-right').textContent = thr > 0 ? 'Ngưỡng STRONG ' + thr.toFixed(0) : '';
 
   if (spTab === 'radar') {
@@ -3916,40 +3921,6 @@ function appendSpiderAxisLabel(group, x, y, key, value, scaleWidth, ticket) {
 }
 
 // Trạng thái lệnh gọn trong modal; chỉ đọc dữ liệu vị thế đang có, không tác động giao dịch.
-function spUpdateTradeStatus(panel) {
-  const el = panel && panel.querySelector('.sp-trade-status');
-  if (!el) return;
-  const sym = String($('symbol').value || '').toUpperCase();
-  const positions = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
-    .filter(p => String(p.symbol || '').toUpperCase() === sym && Number(p.entry) > 0);
-  if (!positions.length) {
-    el.className = 'sp-trade-status';
-    el.querySelector('span').textContent = 'Chưa có vị thế đang mở';
-    return;
-  }
-  const p = positions.slice().sort((a,b) => Math.abs(Number(b.profit)||0) - Math.abs(Number(a.profit)||0))[0];
-  const entry = Number(p.entry), sl = Number(p.sl), tp = Number(p.tp);
-  const px = Number(latestMarketPrice);
-  const side = String(p.type || p.direction || p.side || '').toUpperCase();
-  const isBuy = side.includes('BUY') || (side !== 'SELL' && px >= entry);
-  const profit = Number(p.profit);
-  const protectedProfit = sl > 0 && (isBuy ? sl > entry : sl < entry);
-  const atBreakeven = sl > 0 && Math.abs(sl - entry) <= Math.max(Number(mt5TickSize)||0, 1e-9);
-  let target = null, targetName = '';
-  if (sl > 0 && tp > 0 && px > 0) {
-    target = Math.abs(px - sl) <= Math.abs(px - tp) ? sl : tp;
-    targetName = target === sl ? 'SL' : 'TP';
-  } else if (sl > 0) { target = sl; targetName = 'SL'; }
-  else if (tp > 0) { target = tp; targetName = 'TP'; }
-  const distance = target != null && px > 0 ? Math.abs(px - target) : null;
-  const digits = Number.isFinite(mt5Digits) ? mt5Digits : 2;
-  const profitText = Number.isFinite(profit) ? ((profit > 0 ? '+' : '') + profit.toFixed(2)) : '—';
-  const distanceText = distance == null ? '' : ' · cách ' + targetName + ' ' + distance.toFixed(digits);
-  const state = protectedProfit ? 'ĐANG BẢO VỆ LỜI' : atBreakeven ? 'HÒA VỐN' : profit > 0 ? 'ĐANG CÓ LỜI' : profit < 0 ? 'ĐANG ÂM' : 'ĐANG THEO DÕI';
-  el.className = 'sp-trade-status ' + (protectedProfit || profit > 0 ? 'ok' : profit < 0 ? 'danger' : 'warn');
-  el.querySelector('span').textContent = state + ' · ' + profitText + distanceText;
-}
-
 // ===== Tơ nhện từ entry tới SL / TP của lệnh đang mở =====
 function spDrawTradeSilk() {
   const stage = document.querySelector('.chart-stage');
@@ -3958,7 +3929,6 @@ function spDrawTradeSilk() {
   const sym = String($('symbol').value || '').toUpperCase();
   const pos = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
     .filter(p => String(p.symbol || '').toUpperCase() === sym && Number(p.entry) > 0 && (Number(p.sl) > 0 || Number(p.tp) > 0));
-  spUpdateTradeStatus(panel);
   if (!stage || !panel || panel.hidden || !pos.length) {
     if (old) old.remove();
     spGeo = [];
