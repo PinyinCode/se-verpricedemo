@@ -3855,8 +3855,11 @@ function spiderPlusUpdate(panel, signals) {
   // Không fallback sang HIST của symbol khác: nếu không có RT khác mã,
   // panel tiếp tục hiển thị tín hiệu của symbol đang mở.
   spLatest = otherRealtime[0] || mine[0] || null;
-  const newestRT = all.filter(s => String(s.signal_type || '').toUpperCase() === 'RT' && spSideOf(s))
-    .sort((a, b) => sorter(b, a))[0];
+  const newestRT = all.filter(s => {
+    if (String(s.signal_type || '').toUpperCase() !== 'RT' || !spSideOf(s)) return false;
+    const age = nowSec - (Number(s.signal_time || s.time2) - brokerOffsetSec);
+    return age >= -60 && age < 300;
+  }).sort(sorter)[0];
   if (newestRT) {
     const rtKey = signalKey(newestRT);
     if (rtKey && rtKey !== spRadarLastRTKey) {
