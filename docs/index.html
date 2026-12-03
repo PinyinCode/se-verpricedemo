@@ -2339,24 +2339,23 @@ function drawD1Panel() {
   // Spider chỉ thay thế panel D1 khi người dùng chủ động chuyển sang Spider.
   const showD1 = chartOverlayMode !== 'SPIDER' && $('tf').value !== 'D1';
   const showSpider = chartOverlayMode !== 'D1' || $('tf').value === 'D1';
-  // Luôn giữ nút chuyển chế độ trên chart để có thể tắt Spider bất cứ lúc nào.
-  // Khi Spider hoạt động, chỉ giữ nút D1 nhỏ để chuyển chế độ; ẩn hoàn toàn mô phỏng nến D1.
+  // Giữ header D1 và nút SP luôn hiện để có thể mở lại D1 bất cứ lúc nào.
+  // Khi Spider đang bật, chỉ ẩn phần canvas nến D1; trạng thái thu gọn/mở rộng được giữ nguyên.
   d1Panel.hidden = false;
-  d1Panel.style.width = showD1 ? '' : '25px';
-  d1Panel.style.height = showD1 ? '' : '22px';
-  d1Panel.style.padding = '0';
-  d1Panel.style.border = showD1 ? '' : '0';
-  d1Panel.style.background = showD1 ? '' : 'transparent';
-  d1PanelToggle.hidden = !showD1;
-  d1PanelCanvas.hidden = !showD1;
+  d1Panel.style.width = '';
+  d1Panel.style.height = '';
+  d1Panel.style.padding = '';
+  d1Panel.style.border = '';
+  d1Panel.style.background = '';
+  d1PanelToggle.hidden = false;
+  d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
+  d1PanelCanvas.hidden = !showD1 || d1PanelCollapsed;
   if (spider) spider.hidden = !showSpider;
   d1ModeSwitch.textContent = showSpider ? 'D1' : 'SP';
   d1ModeSwitch.setAttribute('aria-label', showSpider ? 'Tắt Spider, chuyển về D1' : 'Bật Spider Scanner');
-  if (!showD1) return;
-  d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
   d1PanelToggle.setAttribute('aria-expanded', String(!d1PanelCollapsed));
   d1PanelToggle.querySelector('.d1-panel-chevron').textContent = d1PanelCollapsed ? '+' : '−';
-  if (d1PanelCollapsed) return;
+  if (!showD1 || d1PanelCollapsed) return;
 
   const width = Math.max(1, d1PanelCanvas.clientWidth);
   const height = Math.max(1, d1PanelCanvas.clientHeight);
