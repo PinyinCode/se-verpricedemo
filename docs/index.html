@@ -4893,9 +4893,22 @@ function renderRsiDivergences(signals, bars) {
 }
 
 let lastBarsSignature = '';
-const volumeColorCache = new Map();
-let volumeColorCacheContext = '';
-let volumeColorCacheLastTime = null;
+
+// Hash dữ liệu nến thay cho JSON.stringify: không tạo chuỗi JSON lớn mỗi 10 giây.
+function getChartBarsSignature(bars) {
+  let hash = 2166136261;
+  for (let i = 0; i < bars.length; i++) {
+    const bar = bars[i];
+    const values = [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume];
+    for (let j = 0; j < values.length; j++) {
+      const value = Number(values[j]);
+      const scaled = Number.isFinite(value) ? Math.trunc(value * (j === 0 ? 1 : 100000)) : 0;
+      hash = Math.imul(hash ^ (scaled | 0), 16777619);
+      hash = Math.imul(hash ^ (scaled >>> 16), 16777619);
+    }
+  }
+  return bars.length + ':' + (hash >>> 0);
+}
 let syncing = false, firstLoad = true, autoDirection = 'BUY', pendingOrderType = 'BUY_LIMIT', lastLoadedSymbol = '';
 let activePreset = null;
 
@@ -6706,31 +6719,26 @@ async function load(forceNetwork = false) {
     if (bars.length) latestMarketPrice = bars[bars.length - 1].close;
 
     const oldRange = firstLoad ? null : priceChart.timeScale().getVisibleLogicalRange();
-    const signature = JSON.stringify(bars);
+    const signature = getChartBarsSignature(bars);
     if (signature !== lastBarsSignature) {
       candleSeries.setData(bars);
       if (indicatorManagerReady) indicatorManager?.setData(bars);
-      // Chỉ phân loại lại màu khi có nến mới hoặc đổi symbol/timeframe.
-      // Dùng SMA 11 nến gần nhất, không dùng dữ liệu tương lai.
-      const colorContext = symbol + '|' + tf;
-      const newestTime = bars.length ? bars[bars.length - 1].time : null;
-      if (colorContext !== volumeColorCacheContext || newestTime !== volumeColorCacheLastTime) {
-        volumeColorCacheContext = colorContext;
-        volumeColorCacheLastTime = newestTime;
-        volumeColorCache.clear();
-        bars.forEach((b, i) => {
-          const windowBars = bars.slice(Math.max(0, i - 10), i + 1);
-          const avgVolume = windowBars.length === 11
-            ? windowBars.reduce((sum, candle) => sum + (Number.isFinite(candle.volume) ? candle.volume : 0), 0) / 11
-            : 0;
-          const ratio = avgVolume > 0 ? b.volume / avgVolume : 0;
-          volumeColorCache.set(b.time, ratio >= 1.8 ? 1 : ratio >= 1.2 ? 0.78 : 0.35);
-        });
-      }
-      volumeSeries.setData(bars.filter(b => Number.isFinite(b.volume) && b.volume >= 0).map(b => ({
-        time: b.time, value: b.volume,
-        color: `rgba(34,197,139,${volumeColorCache.get(b.time) ?? 0.35})`,
-      })));
+
+      // SMA 11 nến bằng rolling sum: tránh tạo hàng nghìn mảng tạm qua slice/reduce.
+      const volumeData = [];
+      let volumeWindowSum = 0;
+      bars.forEach((b, i) => {
+        const volume = Number.isFinite(b.volume) ? b.volume : 0;
+        volumeWindowSum += volume;
+        if (i >= 11) volumeWindowSum -= Number.isFinite(bars[i - 11].volume) ? bars[i - 11].volume : 0;
+        const avgVolume = i >= 10 ? volumeWindowSum / 11 : 0;
+        const ratio = avgVolume > 0 ? volume / avgVolume : 0;
+        if (Number.isFinite(b.volume) && b.volume >= 0) {
+          const intensity = ratio >= 1.8 ? 1 : ratio >= 1.2 ? 0.78 : 0.35;
+          volumeData.push({ time: b.time, value: b.volume, color: `rgba(34,197,139,${intensity})` });
+        }
+      });
+      volumeSeries.setData(volumeData);
       rsiSeries.setData(rsi(bars));
       lastBarsSignature = signature;
       liveBar = bars.length ? { ...bars[bars.length - 1] } : null;
