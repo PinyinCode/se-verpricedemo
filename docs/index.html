@@ -2212,48 +2212,13 @@ const fmtLot = v => Number(v || 0).toLocaleString('en-US', { minimumFractionDigi
 const fmtMoney2 = v => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const LOCK_STORAGE = 'chartRealSltpLocked';
-let realSltpLocked = (() => {
-  try {
-    const saved = localStorage.getItem(LOCK_STORAGE);
-    return saved == null ? true : saved === '1';
-  } catch { return true; }
-})();
-let lastKnownOrderIds = null;
-function lockForNewOrders(positions, pendingOrders) {
-  const ids = new Set();
-  (positions || []).forEach(p => {
-    const id = String(getPositionId(p) || '').trim();
-    if (id) ids.add('P:' + id);
-  });
-  (pendingOrders || []).forEach(o => {
-    const id = String(getPendingId(o) || '').trim();
-    if (id) ids.add('O:' + id);
-  });
-  const hasNewOrder = lastKnownOrderIds === null
-    ? ids.size > 0
-    : [...ids].some(id => !lastKnownOrderIds.has(id));
-  lastKnownOrderIds = ids;
-  if (hasNewOrder) {
-    realSltpLocked = true;
-    try { localStorage.setItem(LOCK_STORAGE, '1'); } catch (_) {}
-  }
-}
+// SL/TP được điều khiển trực tiếp bằng nhện; không còn khóa tự động hay nút khóa.
+let realSltpLocked = false;
+function lockForNewOrders() {}
 function applyLockState() {
-  const btn = $('lockButton');
-  if (!btn) return;
-  btn.textContent = realSltpLocked ? '🔒' : '🔓';
-  btn.classList.toggle('locked', realSltpLocked);
-  btn.title = realSltpLocked ? 'Đang khóa kéo các mức SL/TP (chọn để mở khóa)' : 'Đang mở khóa kéo các mức SL/TP (chọn để khóa)';
   document.querySelectorAll('.real-line').forEach(el => {
-    el.classList.toggle('locked', realSltpLocked);
+    el.classList.remove('locked');
   });
-}
-function toggleLock() {
-  realSltpLocked = !realSltpLocked;
-  try { localStorage.setItem(LOCK_STORAGE, realSltpLocked ? '1' : '0'); } catch (_) {}
-  applyLockState();
-  renderRealLines();
 }
 
 const priceChart = LightweightCharts.createChart($('priceChart'), {
@@ -6532,7 +6497,7 @@ $('tradeSettingsDialog').addEventListener('click', e => { if (e.target === $('tr
 $('positionsButton').addEventListener('click', () => { renderMt5AccountInfo(chartMt5Accounts); refreshChartPositions(); $('positionsDialog').showModal(); });
 $('closePositionsDialog').addEventListener('click', () => $('positionsDialog').close());
 $('positionsDialog').addEventListener('click', e => { if (e.target === $('positionsDialog')) $('positionsDialog').close(); });
-$('lockButton').addEventListener('click', toggleLock);
+// SL/TP được thao tác bằng nhện, không còn nút lock.
 $('entryPopupClose').addEventListener('click', closeEntryPopup);
 document.addEventListener('click', e => {
   const popup = $('entryPopup');
@@ -6678,7 +6643,9 @@ const TH_BUY = '#3d8bff', TH_SELL = '#ff5252';
 let tradeHistoryRows = [];
 let tradeHistoryHits = [];
 let tradeHistoryRaf = 0;
-let tradeHistoryCanvas = null, tradeHistoryTip = null;
+// var được hoist để callback chart gọi scheduleTradeHistory trước initTradeHistory cũng an toàn.
+var tradeHistoryCanvas = null;
+let tradeHistoryTip = null;
 
 function setTradeHistory(rows) {
   tradeHistoryRows = Array.isArray(rows) ? rows : [];
@@ -7452,7 +7419,6 @@ document.addEventListener('keydown', e => {
   if (['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable) return;
   if (e.key.toLowerCase() === 'r') { e.preventDefault(); lastBarsSignature = ''; load(true); }
   if (e.key === '0') { e.preventDefault(); priceChart.timeScale().fitContent(); priceChart.timeScale().applyOptions({ rightOffset: 10 }); }
-  if (e.key.toLowerCase() === 'l') { e.preventDefault(); toggleLock(); }
 });
 
 let sendingOrder = false, unconfirmedOrder = null;
