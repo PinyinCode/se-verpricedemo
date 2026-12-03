@@ -1300,10 +1300,10 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderTradeFx .st-hline.st-tp,#spiderTradeFx .st-hline-glow.st-tp{stroke:#35d6a0}
 
 /* Nhện bò: lớp riêng, không nhận chạm */
-#spiderCrawlFx{position:absolute;inset:0;width:100%;height:100%;z-index:16;overflow:visible;pointer-events:none}
+#spiderCrawlFx{position:absolute;inset:0;width:100%;height:100%;z-index:18;overflow:visible;pointer-events:none}
 #spiderCrawlFx .cw-trail{fill:none;stroke-width:1.3;stroke-linecap:round;opacity:.38}
 #spiderCrawlFx .cw-leg{fill:none;stroke-width:1.1;stroke-linecap:round}
-#spiderCrawlFx .cw-hint{font:800 9px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.9);stroke-width:3px}
+#spiderCrawlFx .cw-hint{font:800 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.96);stroke-width:3.5px;fill:#f8fafc;filter:drop-shadow(0 0 3px rgba(96,165,250,.8))}
 @media(prefers-reduced-motion:reduce){#spiderCrawlFx{display:none}}
 #spiderScanner .spider:after{animation:spBlink 4.6s infinite}
 @keyframes spBlink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
@@ -3963,7 +3963,7 @@ function spCrawlStop() {
 }
 function spCrawlStart() {
   if (spCrawl.raf || !spGeo.length) return;
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // Vẫn hiển thị nhện SL/TP; giảm chuyển động bằng tốc độ tick thay vì ẩn hẳn.
   spCrawl.last = performance.now();
   spCrawl.raf = requestAnimationFrame(spCrawlTick);
 }
