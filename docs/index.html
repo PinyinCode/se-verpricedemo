@@ -3853,7 +3853,13 @@ function spDrawTradeSilk() {
   const sym = String($('symbol').value || '').toUpperCase();
   const pos = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
     .filter(p => String(p.symbol || '').toUpperCase() === sym && Number(p.entry) > 0 && (Number(p.sl) > 0 || Number(p.tp) > 0));
-  if (!stage || !panel || panel.hidden || !pos.length) { if (old) old.remove(); spGeo = []; spCrawlStop(); return; }
+  if (!stage || !panel || panel.hidden || !pos.length) {
+    if (old) old.remove();
+    spGeo = [];
+    spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
+    spCrawlStop();
+    return;
+  }
   let svg = old;
   if (!svg) {
     svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
