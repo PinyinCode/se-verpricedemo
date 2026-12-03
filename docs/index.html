@@ -1223,10 +1223,14 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-min-toggle{flex:none;height:22px;min-width:24px;padding:0 6px;border:1px solid rgba(74,222,190,.35);border-radius:6px;background:rgba(39,201,149,.1);color:#8ee9d1;font:800 11px/1 system-ui;cursor:pointer}
 #spiderScanner .sp-badge{display:none;font:900 11px system-ui;color:#4adeb5;margin-left:2px;white-space:nowrap}
 #spiderScanner .sp-badge.sell{color:#fb7185}
-#spiderScanner.sp-collapsed{width:auto;max-width:170px;padding:6px 8px}
-#spiderScanner.sp-collapsed .sp-body,#spiderScanner.sp-collapsed .sp-scan,#spiderScanner.sp-collapsed .sp-title,#spiderScanner.sp-collapsed .sp-state,#spiderScanner.sp-collapsed .sp-view-toggle{display:none}
-#spiderScanner.sp-collapsed .sp-head{margin-bottom:0}
-#spiderScanner.sp-collapsed .sp-badge{display:inline}
+#spiderScanner.sp-collapsed{width:170px;max-width:calc(100% - 16px);padding:6px 8px}
+#spiderScanner.sp-collapsed .sp-scan,#spiderScanner.sp-collapsed .sp-title,#spiderScanner.sp-collapsed .sp-state,#spiderScanner.sp-collapsed .sp-view-toggle,#spiderScanner.sp-collapsed .sp-badge{display:none}
+#spiderScanner.sp-collapsed .sp-head{margin-bottom:3px}
+#spiderScanner.sp-collapsed .sp-body{display:block}
+#spiderScanner.sp-collapsed .sp-mood,#spiderScanner.sp-collapsed .sp-main,#spiderScanner.sp-collapsed .sp-tabs,#spiderScanner.sp-collapsed .sp-gauge{display:none}
+#spiderScanner.sp-collapsed .sp-pane{display:none!important}
+#spiderScanner.sp-collapsed .sp-pane[data-pane="radar"]{display:block!important}
+#spiderScanner.sp-collapsed .sp-radar{height:112px}
 #spiderScanner .sp-mood{min-height:14px;margin:0 0 5px;color:#9fb6ca;font-size:10px;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #spiderScanner .sp-tabs{display:flex;gap:4px;margin:6px 0}
 #spiderScanner .sp-tab{flex:1;min-width:0;height:22px;border:1px solid rgba(125,160,190,.25);border-radius:6px;background:rgba(125,160,190,.07);color:#8aa3b9;font:700 9px system-ui;cursor:pointer;padding:0;white-space:nowrap}
@@ -4166,7 +4170,9 @@ function spiderPlusClick(event, panel) {
   if (!btn || !panel.contains(btn)) return false;
   event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
   if (btn.classList.contains('sp-min-toggle')) {
-    spCollapsed = !spCollapsed; spStore.set(SP_LS.collapsed, spCollapsed ? '1' : '0');
+    spCollapsed = !spCollapsed;
+    if (spCollapsed) { spTab = 'radar'; spStore.set(SP_LS.tab, spTab); }
+    spStore.set(SP_LS.collapsed, spCollapsed ? '1' : '0');
   } else if (btn.classList.contains('sp-tab')) {
     spTab = btn.dataset.tab; spStore.set(SP_LS.tab, spTab);
   } else if (btn.classList.contains('sp-row') || btn.classList.contains('sp-link') || btn.classList.contains('sp-badge')) {
