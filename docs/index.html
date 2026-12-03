@@ -4067,7 +4067,7 @@ function spCrawlTick(now) {
     for (let i = 1; i <= n; i++) { const q = spBez(g, c.t * i / n); dstr += ' L' + q.x.toFixed(1) + ' ' + q.y.toFixed(1); }
     c.trail.setAttribute('d', dstr); c.trail.setAttribute('stroke', col);
     c.hint.setAttribute('x', (pt.x + jx).toFixed(1)); c.hint.setAttribute('y', (pt.y + jy - 10).toFixed(1));
-    c.hint.setAttribute('fill', col);
+    c.hint.style.fill = col;
     c.hint.textContent = g.profitText || '';
   }
   // dọn nhện của lệnh đã đóng
