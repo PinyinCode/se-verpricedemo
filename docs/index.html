@@ -1386,6 +1386,43 @@ body.trade-fullscreen .chart-overlay-top .chart-pickers > .symbol-step{
   pointer-events:auto!important;
   touch-action:manipulation;
 }
+
+/* Cố định cụm chọn cặp tiền gọn bên trái, không kéo giãn theo chiều ngang panel */
+@media(max-width:600px){
+  body.trade-fullscreen .chart-overlay-top .chart-head{
+    justify-content:flex-start!important;
+  }
+  body.trade-fullscreen .chart-overlay-top .chart-pickers{
+    display:inline-flex!important;
+    flex:0 0 auto!important;
+    width:max-content!important;
+    max-width:max-content!important;
+    min-width:0!important;
+    flex-wrap:nowrap!important;
+    justify-content:flex-start!important;
+    align-self:flex-start!important;
+  }
+  body.trade-fullscreen .chart-overlay-top .chart-pickers #symbol{
+    display:block!important;
+    flex:0 0 68px!important;
+    width:68px!important;
+    min-width:68px!important;
+    max-width:68px!important;
+    box-sizing:border-box!important;
+  }
+  body.trade-fullscreen .chart-overlay-top .chart-pickers #tf{
+    flex:0 0 48px!important;
+    width:48px!important;
+    min-width:48px!important;
+    max-width:48px!important;
+  }
+  body.trade-fullscreen .chart-overlay-top .chart-pickers > .symbol-step{
+    flex:0 0 23px!important;
+    width:23px!important;
+    min-width:23px!important;
+    max-width:23px!important;
+  }
+}
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
