@@ -4076,15 +4076,11 @@ function spCrawlTick(now) {
       c.silkAge += dt;
       const age = c.silkAge;
       const reach = age < 0.42 ? age / 0.42 : age < 0.82 ? 1 : Math.max(0, 1 - (age - 0.82) / 0.48);
-      const side = Math.sin(c.seed * 1.7) >= 0 ? 1 : -1;
-      const shotAng = c.ang + side * 0.58;
+      // Phóng tơ thẳng từ vị trí nhện tới đúng đầu mút SL/TP.
       const sx = pt.x + Math.cos(c.ang) * 3.2, sy = pt.y + Math.sin(c.ang) * 3.2;
-      const len = 46 * reach;
-      const ex = pt.x + Math.cos(shotAng) * len, ey = pt.y + Math.sin(shotAng) * len;
-      const bend = side * 4 * reach;
-      const mx = (sx + ex) / 2 - Math.sin(shotAng) * bend;
-      const my = (sy + ey) / 2 + Math.cos(shotAng) * bend;
-      c.silk.setAttribute('d', 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + ex.toFixed(1) + ' ' + ey.toFixed(1));
+      const endX = g.xr, endY = g.y1;
+      const ex = sx + (endX - sx) * reach, ey = sy + (endY - sy) * reach;
+      c.silk.setAttribute('d', 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' L' + ex.toFixed(1) + ' ' + ey.toFixed(1));
       c.silk.style.stroke = col;
       c.silk.style.opacity = (reach > 0 ? Math.min(1, 0.48 + reach * 0.52) : 0).toFixed(2);
       c.silk.style.strokeWidth = danger ? '1.9px' : '1.65px';
