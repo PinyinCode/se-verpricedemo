@@ -3584,10 +3584,27 @@ function renderRsiDivergences(signals, bars) {
   const list = Array.isArray(signals) ? signals : [];
   const rsiData = typeof rsiSeries.data === 'function' ? (rsiSeries.data() || []) : [];
 
-  // Sắp xếp để tín hiệu RT được vẽ cuối cùng (nổi bật lên trên)
-  const ordered = [...list].slice(0, 80).sort((a, b) => {
-    const aRt = a.signal_type === 'RT' ? 1 : 0;
-    const bRt = b.signal_type === 'RT' ? 1 : 0;
+  // Mỗi symbol hiển thị đúng 2 phân kỳ RSI có pivot đầy đủ gần nhất,
+  // không giới hạn theo ngày. Lấy từ tín hiệu hệ thống, không tự tính lại.
+  const activeSymbol = String($('symbol').value || '').toUpperCase();
+  const hasRsiPivot = s =>
+    Number(s?.time1) > 0 && Number(s?.time2) > Number(s?.time1) &&
+    Number.isFinite(Number(s?.rsi1)) && Number(s?.rsi1) >= 0 && Number(s?.rsi1) <= 100 &&
+    Number.isFinite(Number(s?.rsi2)) && Number(s?.rsi2) >= 0 && Number(s?.rsi2) <= 100;
+  const latestTwo = [...list]
+    .filter(s => s && (!s.symbol || String(s.symbol).toUpperCase() === activeSymbol) && hasRsiPivot(s))
+    .sort((a, b) => Number(b.time2 || b.signal_time || 0) - Number(a.time2 || a.signal_time || 0))
+    .slice(0, 2);
+  // Giữ tín hiệu RT dạng điểm đơn hiện tại (nếu chưa có đủ hai pivot),
+  // nhưng không tính nó vào quota 2 đường phân kỳ lịch sử.
+  const latestRealtimeFallback = [...list]
+    .filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
+      (!s.symbol || String(s.symbol).toUpperCase() === activeSymbol) && !hasRsiPivot(s))
+    .sort((a, b) => Number(b.signal_time || b.time2 || 0) - Number(a.signal_time || a.time2 || 0))
+    .slice(0, 1);
+  const ordered = [...latestTwo, ...latestRealtimeFallback].sort((a, b) => {
+    const aRt = String(a.signal_type || '').toUpperCase() === 'RT' ? 1 : 0;
+    const bRt = String(b.signal_type || '').toUpperCase() === 'RT' ? 1 : 0;
     return aRt - bRt;
   });
 
