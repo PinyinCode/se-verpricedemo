@@ -3536,10 +3536,9 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   // Tia quét radar quay liên tục quanh mạng nhện.
   const sweep = (now / 1900) % (Math.PI * 2) - Math.PI / 2;
   ctx.save();
-  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, sweep - 0.32, sweep); ctx.closePath();
-  ctx.fillStyle = 'rgba(255,176,72,.11)'; ctx.fill();
-  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(sweep) * R, cy + Math.sin(sweep) * R);
-  ctx.strokeStyle = 'rgba(255,190,92,.92)'; ctx.lineWidth = 1.4; ctx.shadowColor = '#ffad42'; ctx.shadowBlur = 8; ctx.stroke();
+  // Chỉ giữ vùng quét hình quạt, không vẽ tia vàng sắc chạy quanh radar.
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, sweep - 0.36, sweep); ctx.closePath();
+  ctx.fillStyle = 'rgba(255,176,72,.16)'; ctx.fill();
   ctx.restore();
   const known = nodes.some(nd => nd.s != null);
   const main = side === 'SELL' ? '240,107,126' : '39,201,149';
