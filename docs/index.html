@@ -4574,7 +4574,8 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         preyGlow.setAttribute('cy', targetStageY);
         preyCore.setAttribute('cx', targetStageX);
         preyCore.setAttribute('cy', targetStageY);
-        const touchingTarget = observing || (retreating && loopPhase < 220);
+        // Chỉ bật highlight ở đoạn cuối khi nhện thực sự bò tới pivot ZHigh/ZLow.
+        const touchingTarget = retreating && loopPhase >= retreat - 220;
         preyGlow.style.opacity = hasTarget && touchingTarget ? '1' : '0';
         preyCore.style.opacity = hasTarget && touchingTarget ? '1' : '0';
         preyTagText.textContent = targetLabel;
