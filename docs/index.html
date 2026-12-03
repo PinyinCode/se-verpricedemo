@@ -3735,7 +3735,7 @@ function spDrawTradeSilk() {
       const ticketId = spider.dataset.ticket || '';
       const key = svg.dataset.selectedTicket === ticketId ? svg.dataset.selectedKey : '';
       if (!['sl', 'tp'].includes(key)) return;
-      const p = pos.find(item => String(item.ticket ?? item.id ?? '') === ticketId);
+      const p = (Array.isArray(chartOpenPositions) ? chartOpenPositions : []).find(item => String(item.symbol || '').toUpperCase() === sym && String(item.ticket ?? item.id ?? '') === ticketId);
       if (!p) return;
       const price = Number(p[key]);
       if (!(price > 0)) return;
@@ -3755,7 +3755,7 @@ function spDrawTradeSilk() {
       try { spider.setPointerCapture(event.pointerId); } catch (_) {}
     });
   }
-  const stageRect = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
+  if (activeRealDragItem && activeRealDragItem.captureEl && activeRealDragItem.captureEl.isConnected) return;\n  const stageRect = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
   const ox = host.left - stageRect.left, oy = host.top - stageRect.top;
   const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
   const xr = ox + host.width - psw - 10;
