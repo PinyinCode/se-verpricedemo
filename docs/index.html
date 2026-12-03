@@ -2305,7 +2305,7 @@ d1ModeSwitch.addEventListener('click', () => {
   chartOverlayMode = chartOverlayMode === 'SPIDER' ? 'D1' : 'SPIDER';
   drawD1Panel();
   const spider = ensureSpiderScanner();
-  if (spider) spider.hidden = !(chartOverlayMode === 'SPIDER' || $('tf').value === 'D1');
+  if (spider) spider.hidden = chartOverlayMode === 'D1' && $('tf').value !== 'D1';
   if (chartOverlayMode === 'SPIDER') {
     positionSpiderScanner();
     spiderPlusRefresh();
@@ -4176,7 +4176,7 @@ function positionSpiderScanner() {
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
   if (!panel) return;
-  panel.hidden = !(chartOverlayMode === 'SPIDER' || $('tf').value === 'D1');
+  panel.hidden = chartOverlayMode === 'D1' && $('tf').value !== 'D1';
   positionSpiderScanner();
   spiderPlusUpdate(panel, signals);
 }
