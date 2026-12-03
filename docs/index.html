@@ -3556,6 +3556,22 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
     ctx.fillStyle = '#8aa3b9'; ctx.fillText(nd.name, lxx, ly - 5);
     ctx.fillStyle = spColor(nd.s); ctx.fillText(nd.t, lxx, ly + 5);
   });
+  // Nhện tuần tra bò quanh đường lưới 2/3 bán kính, lần lượt qua từng cạnh.
+  if (n >= 3) {
+    const crawl = (now / 8800) % n;
+    const edge = Math.floor(crawl), along = crawl - edge;
+    const [ax, ay] = pt(edge, 0.66);
+    const [bx, by] = pt((edge + 1) % n, 0.66);
+    const sx = ax + (bx - ax) * along;
+    const sy = ay + (by - ay) * along;
+    const heading = Math.atan2(by - ay, bx - ax);
+    const legMotion = Math.sin(now / 95) * 0.18;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(heading + legMotion);
+    spDrawMiniSpider(ctx, 0, 0, 3.8, '#ffc16b');
+    ctx.restore();
+  }
   if (known && weakest >= 0) {
     // nhện đậu ở nhánh yếu nhất, giữa tâm và đỉnh
     const spiderF = Math.max(0.06, nodes[weakest].s) * 0.5 + 0.05;
