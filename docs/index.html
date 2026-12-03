@@ -1182,6 +1182,11 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-empty{color:#91a4b8;font-size:10px;padding:4px 0}
 #spiderWebFx{position:absolute;inset:0;width:100%;height:100%;z-index:42;overflow:visible;pointer-events:none}
 #spiderWebFx .sp-silk-shot{fill:none;stroke:#8affeb;stroke-width:1.45;stroke-linecap:round;stroke-dasharray:1 0;filter:drop-shadow(0 0 4px rgba(45,212,191,.95))}
+#spiderWebFx .sp-memory-silk{fill:none;stroke:#8affeb;stroke-width:1;stroke-linecap:round;opacity:.16;stroke-dasharray:2 5;filter:none}
+#spiderWebFx.sp-sell .sp-memory-silk{stroke:#ff8b9d}
+#spiderWebFx .sp-confirm-pulse{fill:none;stroke:#b7fff1;stroke-width:1.15;opacity:0;filter:drop-shadow(0 0 4px rgba(45,212,191,.75))}
+#spiderWebFx.sp-sell .sp-confirm-pulse{stroke:#ffd0d8}
+#spiderWebFx.sp-realtime .sp-confirm-pulse{stroke:#ffe28a;stroke-width:1.6}
 #spiderWebFx.sp-sell .sp-silk-shot{stroke:#ff647c;filter:drop-shadow(0 0 4px rgba(255,72,100,.9))}
 #spiderWebFx.sp-realtime.sp-sell .sp-silk-shot{stroke:#fff0a8;stroke-width:2.5;filter:drop-shadow(0 0 6px #ff6478) drop-shadow(0 0 10px #ffd66b)}
 #spiderWebFx.sp-realtime .sp-silk-shot{stroke:#f7e58a;stroke-width:2.35;stroke-dasharray:7 3;filter:drop-shadow(0 0 5px rgba(255,226,120,.98)) drop-shadow(0 0 10px rgba(255,190,70,.8))}
@@ -4183,6 +4188,8 @@ let spiderFxFrame = 0;
 let spiderFxLastSignal = null;
 let spiderFxLastBars = null;
 let spiderFxLastRsi = null;
+// Lưu dấu tối đa 4 cặp pivot đã được phát; chỉ là lớp hiển thị, không tạo tín hiệu mới.
+let spiderFxMemories = [];
 function stopSpiderSignalAnimation() {
   // Dừng animation cũ ngay khi RSI không còn cặp phân kỳ được renderer xác nhận.
   if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
@@ -4197,6 +4204,7 @@ function stopSpiderSignalAnimation() {
 function resetSpiderForSymbolChange() {
   // Bỏ toàn bộ animation/hàng đợi của symbol cũ để không bắn nhầm pivot cũ.
   stopSpiderSignalAnimation();
+  spiderFxMemories = [];
   spiderFxSeen = new Set();
   spiderFxPrimed = false;
 }
@@ -4280,16 +4288,24 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     leg.setAttribute('class', 'sp-shot-legs');
     spider.insertBefore(leg, spider.firstChild); shotLegs.push(leg);
   }
+  const memoryGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  memoryGroup.setAttribute('class', 'sp-memory-group');
   const spinner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   spinner.setAttribute('class', 'sp-silk-flash');
   spinner.setAttribute('r', '2');
-  svg.replaceChildren(silk, anchor, spider, spinner);
+  const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  pulse.setAttribute('class', 'sp-confirm-pulse');
+  pulse.setAttribute('r', '5');
+  svg.replaceChildren(memoryGroup, silk, anchor, spider, spinner, pulse);
 
   const initialLength = Math.hypot(initial.p2.x - initial.p1.x, initial.p2.y - initial.p1.y);
   if (initialLength < 4) { if (typeof onComplete === 'function') onComplete(); return; }
-  const duration = Math.min(1500, Math.max(650, initialLength * 3.2));
-  const pause = 260;
-  const cycle = duration + pause;
+  const score = Number(signal?.score);
+  const strength = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) / 100 : 0.5;
+  const duration = Math.min(1650, Math.max(720, initialLength * (3.45 - strength * 0.9)));
+  const observe = 420;
+  const pause = 420;
+  const cycle = observe + duration + pause;
   const started = performance.now();
   const tick = now => {
     if (!svg.isConnected) {
@@ -4307,22 +4323,41 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         svg.setAttribute('height', height);
         const ux = dx / length, uy = dy / length;
         const phase = (now - started) % cycle;
-        const progress = Math.min(1, phase / duration);
+        const observing = phase < observe;
+        const progress = observing ? 0 : Math.min(1, (phase - observe) / duration);
+        // Các sợi tơ mờ ghi nhớ tối đa 4 cặp pivot đã phát trước đó.
+        memoryGroup.replaceChildren();
+        spiderFxMemories.slice(-4).forEach((mem, index) => {
+          const mx1 = priceChart.timeScale().timeToCoordinate(mem.time1);
+          const my1 = candleSeries.priceToCoordinate(mem.price1);
+          const mx2 = priceChart.timeScale().timeToCoordinate(mem.time2);
+          const my2 = candleSeries.priceToCoordinate(mem.price2);
+          if (![mx1,my1,mx2,my2].every(Number.isFinite)) return;
+          const mr = document.createElementNS('http://www.w3.org/2000/svg','path');
+          mr.setAttribute('class','sp-memory-silk');
+          mr.setAttribute('d','M '+(priceRect.left-stage.getBoundingClientRect().left+mx1)+' '+(priceRect.top-stage.getBoundingClientRect().top+my1)+' L '+(priceRect.left-stage.getBoundingClientRect().left+mx2)+' '+(priceRect.top-stage.getBoundingClientRect().top+my2));
+          mr.style.opacity = String(0.07 + (index + 1) * 0.025);
+          memoryGroup.appendChild(mr);
+        });
         const startX = p1.x + ux * 5, startY = p1.y + uy * 5;
         const tipX = p1.x + ux * (5 + (length - 5) * progress);
         const tipY = p1.y + uy * (5 + (length - 5) * progress);
-        silk.setAttribute('d', 'M ' + startX + ' ' + startY + ' L ' + tipX + ' ' + tipY);
+        silk.setAttribute('d', observing ? '' : 'M ' + startX + ' ' + startY + ' L ' + tipX + ' ' + tipY);
         anchor.setAttribute('cx', p2.x);
         anchor.setAttribute('cy', p2.y);
         spinner.setAttribute('cx', tipX);
         spinner.setAttribute('cy', tipY);
-        spinner.style.opacity = phase < duration ? String(1 - progress * .25) : '0';
-        anchor.style.opacity = phase >= duration ? '1' : '.45';
-        // Nhện tại Price 1 đạp chân liên tục và xoay nhẹ qua lại như nhện SL/TP.
-        const legPhase = now / 75;
+        spinner.style.opacity = !observing && phase < observe + duration ? String(1 - progress * .25) : '0';
+        anchor.style.opacity = phase >= observe + duration ? '1' : '.28';
+        const pulseAge = phase - observe - duration;
+        pulse.setAttribute('cx', p2.x); pulse.setAttribute('cy', p2.y);
+        pulse.setAttribute('r', String(5 + Math.max(0, pulseAge) / 35));
+        pulse.style.opacity = pulseAge >= 0 && pulseAge < 360 ? String(0.72 * (1 - pulseAge / 360)) : '0';
+        // Nhện quan sát pivot trước, sau đó bắn tơ; chân và đầu luôn chuyển động.
+        const legPhase = now / (observing ? 105 : 75);
         const baseAngle = Math.atan2(dy, dx);
-        const turn = Math.sin(now / 310) * 0.28;
-        spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(now / 95) * .45) + ' ' + (p1.y + Math.cos(now / 110) * .3) + ') rotate(' + ((baseAngle + turn) * 180 / Math.PI) + ') scale(.76)');
+        const turn = observing ? Math.sin(now / 230) * 0.58 : Math.sin(now / 310) * 0.28;
+        spider.setAttribute('transform', 'translate(' + (p1.x + Math.sin(now / 95) * .45) + ' ' + (p1.y + Math.cos(now / 110) * .3) + ') rotate(' + ((baseAngle + turn) * 180 / Math.PI) + ') scale(' + (observing ? '.82' : '.76') + ')');
         shotLegs.forEach((leg, i) => {
           const side = i < 4 ? 1 : -1, k = i % 4;
           const sw = Math.sin(legPhase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * 0.5;
@@ -4337,6 +4372,11 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     }
     if (!repeat && now - started >= cycle) {
       spiderFxFrame = 0;
+      const memKey = [signal.symbol || '', signal.timeframe || '', pivot1Time, pivot2Time].join('|');
+      if (!spiderFxMemories.some(m => m.key === memKey)) {
+        spiderFxMemories.push({ key: memKey, time1: pivot1Time, time2: pivot2Time, price1: p1Value, price2: p2Value });
+        if (spiderFxMemories.length > 4) spiderFxMemories.shift();
+      }
       if (typeof onComplete === 'function') onComplete();
       return;
     }
