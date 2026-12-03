@@ -3769,7 +3769,7 @@ function spDrawTradeSilk() {
         startX: event.clientX, startY: event.clientY, moved: false,
       };
       try { spider.setPointerCapture(event.pointerId); } catch (_) {}
-    });
+    }, true);
   }
   if (activeRealDragItem && activeRealDragItem.captureEl && activeRealDragItem.captureEl.isConnected) return;
   const stageRect = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
