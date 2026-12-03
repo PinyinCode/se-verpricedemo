@@ -4586,7 +4586,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
           : returning ? 1 - Math.max(0, Math.min(1, (loopPhase - retreat) / returnToPivot))
           : observing ? 1 : 0;
         spiderSharedLink = {
-          active: hasTarget || !!roamPath.target,
+          active: !!roamPath.target && Number.isFinite(targetX) && Number.isFinite(targetY),
           symbol: String(signal.symbol || '').toUpperCase(),
           phase: observing ? 'target' : crawling || returning ? 'carry' : retreating ? 'approach' : firing ? 'web' : 'idle',
           progress: linkProgress,
