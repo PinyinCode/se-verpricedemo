@@ -3727,10 +3727,11 @@ function spDrawTradeSilk() {
     svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.id = 'spiderTradeFx'; svg.setAttribute('aria-hidden', 'true');
     stage.appendChild(svg);
+    // Bắt pointerdown ở capture phase để chart không nhận thao tác trên tơ nhện và bật crosshair.
     svg.addEventListener('pointerdown', event => {
       const hit = event.target.closest && event.target.closest('.st-hit');
       if (hit) {
-        event.preventDefault(); event.stopPropagation();
+        event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
         const hitTicket = hit.dataset.ticket || '';
         const hitKey = hit.dataset.key || '';
         const sameSelection = svg.dataset.selectedTicket === hitTicket && svg.dataset.selectedKey === hitKey;
