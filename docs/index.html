@@ -3663,12 +3663,13 @@ function spMood(latest, checks, results, other, openPositions) {
     const net = positions.reduce((sum, p) => sum + (Number.isFinite(Number(p.profit)) ? Number(p.profit) : 0), 0);
     const p = positions[0];
     const side = String(p.type || p.direction || p.side || '').toUpperCase();
-    const isBuy = side === 'BUY' || side === '0' || Number(p.type) === 0;
+    const isBuy = side === 'BUY' || side === 'POSITION_TYPE_BUY' || side === '0' || Number(p.type) === 0;
+    const isSell = side === 'SELL' || side === 'POSITION_TYPE_SELL' || side === '1' || Number(p.type) === 1;
     const entry = Number(p.entry), sl = Number(p.sl), tp = Number(p.tp);
     const price = Number(latestMarketPrice);
-    const protectedSL = entry > 0 && sl > 0 && (isBuy ? sl >= entry : sl <= entry);
+    const protectedSL = entry > 0 && sl > 0 && (isBuy ? sl >= entry : isSell ? sl <= entry : false);
     let tpProgress = null;
-    if (entry > 0 && tp > 0 && price > 0 && tp !== entry) {
+    if ((isBuy || isSell) && entry > 0 && tp > 0 && price > 0 && tp !== entry) {
       tpProgress = isBuy ? (price - entry) / (tp - entry) : (entry - price) / (entry - tp);
     }
     const countText = positions.length > 1 ? positions.length + ' lệnh đang chạy' : 'Lệnh đang chạy';
