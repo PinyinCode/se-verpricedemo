@@ -1152,7 +1152,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 
 
 /* Spider scanner: lớp hiển thị độc lập, không can thiệp chart interaction */
-#spiderScanner{position:absolute;z-index:18;top:58px;right:calc(var(--ps-w,60px) + 8px);width:min(238px,calc(100% - var(--ps-w,60px) - 20px));max-height:42%;overflow:auto;padding:9px 10px;border:1px solid rgba(74,222,190,.35);border-radius:12px;background:rgba(5,16,29,.16);backdrop-filter:none;color:#dce9f7;font:11px/1.35 system-ui,sans-serif;pointer-events:auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+#spiderScanner{position:absolute;z-index:40;top:auto;right:auto;bottom:8px;left:8px;width:min(238px,calc(100% - var(--ps-w,60px) - 20px));max-height:42%;overflow:auto;padding:9px 10px;border:1px solid rgba(74,222,190,.35);border-radius:12px;background:rgba(5,16,29,.16);backdrop-filter:none;color:#dce9f7;font:11px/1.35 system-ui,sans-serif;pointer-events:auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;box-shadow:0 8px 24px rgba(0,0,0,.28)}
 #spiderScanner.sp-dragging{cursor:grabbing;transition:none!important;will-change:left,top}
 #spiderScanner .sp-head{display:flex;align-items:center;gap:7px;margin-bottom:7px}
  #spiderScanner .sp-view-toggle{flex:none;height:22px;min-width:28px;padding:0 6px;border:1px solid rgba(74,222,190,.35);border-radius:6px;background:rgba(39,201,149,.1);color:#8ee9d1;font:800 9px system-ui;cursor:pointer}
@@ -1216,7 +1216,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 @keyframes spiderBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
 @keyframes spiderLeg{from{transform:rotate(-18deg)}to{transform:rotate(18deg)}}
 @keyframes spiderSweep{from{transform:translateX(-110%)}to{transform:translateX(380%)}}
-@media(max-width:600px){#spiderScanner{top:52px;right:calc(var(--ps-w,60px) + 6px);width:min(205px,calc(100% - var(--ps-w,60px) - 14px));padding:7px 8px;max-height:38%}#spiderScanner .sp-cell{padding:4px 5px}}
+@media(max-width:600px){#spiderScanner{top:auto;right:auto;bottom:8px;left:8px;width:min(205px,calc(100% - var(--ps-w,60px) - 14px));padding:7px 8px;max-height:38%}#spiderScanner .sp-cell{padding:4px 5px}}
 @media(prefers-reduced-motion:reduce){#spiderScanner *,#spiderScanner *:before,#spiderScanner *:after{animation:none!important}}
 /* Spider+ : tab, radar, gauge, checklist, timeline, thu gọn, tâm trạng */
 #spiderScanner .sp-min-toggle{flex:none;height:22px;min-width:24px;padding:0 6px;border:1px solid rgba(74,222,190,.35);border-radius:6px;background:rgba(39,201,149,.1);color:#8ee9d1;font:800 11px/1 system-ui;cursor:pointer}
@@ -2299,7 +2299,7 @@ $('priceChart').appendChild(d1Panel);
 const d1PanelContext = d1PanelCanvas.getContext('2d');
 let d1PanelCandles = [];
 let d1PanelCollapsed = false;
-let chartOverlayMode = 'D1';
+let chartOverlayMode = 'SPIDER';
 
 d1ModeSwitch.addEventListener('click', () => {
   chartOverlayMode = chartOverlayMode === 'SPIDER' ? 'D1' : 'SPIDER';
@@ -2340,7 +2340,13 @@ function drawD1Panel() {
   const showD1 = chartOverlayMode === 'D1' && $('tf').value !== 'D1';
   const showSpider = chartOverlayMode === 'SPIDER' || $('tf').value === 'D1';
   // Luôn giữ nút chuyển chế độ trên chart để có thể tắt Spider bất cứ lúc nào.
+  // Khi Spider hoạt động, chỉ giữ nút D1 nhỏ để chuyển chế độ; ẩn hoàn toàn mô phỏng nến D1.
   d1Panel.hidden = false;
+  d1Panel.style.width = showSpider ? '25px' : '';
+  d1Panel.style.height = showSpider ? '22px' : '';
+  d1Panel.style.padding = '0';
+  d1Panel.style.border = showSpider ? '0' : '';
+  d1Panel.style.background = showSpider ? 'transparent' : '';
   d1PanelToggle.hidden = showSpider;
   d1PanelCanvas.hidden = showSpider;
   if (spider) spider.hidden = !showSpider;
@@ -4161,18 +4167,11 @@ function positionSpiderScanner() {
   const chart = $('priceChart');
   if (!panel || !stage || !chart) return;
   if (panel.dataset.userPositioned === '1') return;
-  const stageRect = stage.getBoundingClientRect();
-  const chartRect = chart.getBoundingClientRect();
-  const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
-  panel.style.left = Math.max(0, chartRect.right - stageRect.left - panel.offsetWidth - psw - 8) + 'px';
+  // Mặc định ghim Spider ở góc trái bên dưới chart-stage; người dùng vẫn kéo được.
+  panel.style.left = '8px';
   panel.style.right = 'auto';
-  const overlayTop = document.querySelector('.chart-overlay-top');
-  if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
-    const overlayRect = overlayTop.getBoundingClientRect();
-    panel.style.top = Math.max(8, Math.ceil(overlayRect.bottom - stageRect.top + 8)) + 'px';
-  } else {
-    panel.style.top = Math.max(8, chartRect.top - stageRect.top + 8) + 'px';
-  }
+  panel.style.top = 'auto';
+  panel.style.bottom = '8px';
 }
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
