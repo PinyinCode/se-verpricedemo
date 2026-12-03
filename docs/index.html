@@ -1181,7 +1181,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-score{color:#67e8c4!important}
 #spiderScanner .sp-empty{color:#91a4b8;font-size:10px;padding:4px 0}
 #spiderWebFx{position:absolute;inset:0;width:100%;height:100%;z-index:42;overflow:visible;pointer-events:none}
-#spiderWebFx .sp-zigzag-line{fill:none;stroke:#f5c96a;stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:3 3;opacity:.58;filter:drop-shadow(0 0 2px rgba(245,201,106,.4))}\n#spiderWebFx .sp-silk-shot{fill:none;stroke:#8affeb;stroke-width:1.45;stroke-linecap:round;stroke-dasharray:1 0;filter:drop-shadow(0 0 4px rgba(45,212,191,.95))}
+#spiderWebFx .sp-silk-shot{fill:none;stroke:#8affeb;stroke-width:1.45;stroke-linecap:round;stroke-dasharray:1 0;filter:drop-shadow(0 0 4px rgba(45,212,191,.95))}
 #spiderWebFx .sp-memory-silk{fill:none;stroke:#8affeb;stroke-width:1;stroke-linecap:round;opacity:.16;stroke-dasharray:2 5;filter:none}
 #spiderWebFx.sp-sell .sp-memory-silk{stroke:#ff8b9d}
 #spiderWebFx .sp-confirm-pulse{fill:none;stroke:#b7fff1;stroke-width:1.15;opacity:0;filter:drop-shadow(0 0 4px rgba(45,212,191,.75))}
@@ -4340,8 +4340,6 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     leg.setAttribute('class', 'sp-shot-legs');
     spider.insertBefore(leg, spider.firstChild); shotLegs.push(leg);
   }
-  const zigzagPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  zigzagPath.setAttribute('class', 'sp-zigzag-line');
   const zigzagPivots = buildSpiderZigZagPivots(bars);
   const memoryGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   memoryGroup.setAttribute('class', 'sp-memory-group');
@@ -4351,7 +4349,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   pulse.setAttribute('class', 'sp-confirm-pulse');
   pulse.setAttribute('r', '5');
-  svg.replaceChildren(zigzagPath, memoryGroup, silk, anchor, spider, spinner, pulse);
+  svg.replaceChildren(memoryGroup, silk, anchor, spider, spinner, pulse);
 
   const initialLength = Math.hypot(initial.p2.x - initial.p1.x, initial.p2.y - initial.p1.y);
   if (initialLength < 4) { if (typeof onComplete === 'function') onComplete(); return; }
@@ -4417,20 +4415,6 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     const points = getPivotPoints();
     if (points) {
       const { p1, p2, width, height } = points;
-      // Indicator ZigZag: nối các pivot đã xác nhận và cập nhật theo pan/zoom.
-      if (zigzagPivots.length > 1) {
-        const stageRectZ = stage.getBoundingClientRect();
-        const priceRectZ = $('priceChart').getBoundingClientRect();
-        const oxZ = priceRectZ.left - stageRectZ.left, oyZ = priceRectZ.top - stageRectZ.top;
-        const zigzagD = [];
-        for (const pivot of zigzagPivots) {
-          const zx = priceChart.timeScale().timeToCoordinate(pivot.time);
-          const zy = candleSeries.priceToCoordinate(pivot.price);
-          if (!Number.isFinite(zx) || !Number.isFinite(zy)) continue;
-          zigzagD.push((zigzagD.length ? 'L ' : 'M ') + (oxZ+zx).toFixed(1) + ' ' + (oyZ+zy).toFixed(1));
-        }
-        zigzagPath.setAttribute('d', zigzagD.join(' '));
-      } else zigzagPath.setAttribute('d','');
       const dx = p2.x - p1.x, dy = p2.y - p1.y;
       const length = Math.hypot(dx, dy);
       if (length >= 4) {
@@ -4445,7 +4429,16 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
           roamCycle = cycleIndex;
           roamPath = makeRoamPath();
         }
-        const roamOffset = roamPath.offset;
+        // Lấy lại tọa độ pivot đích ở MỖI frame để nhện kết thúc đúng trên đỉnh/đáy,
+        // kể cả khi chart pan/zoom hoặc thang giá thay đổi trong lúc animation chạy.
+        const stageRectTarget = stage.getBoundingClientRect();
+        const priceRectTarget = $('priceChart').getBoundingClientRect();
+        const targetX = roamPath.target ? priceChart.timeScale().timeToCoordinate(roamPath.target.time) : null;
+        const targetY = roamPath.target ? candleSeries.priceToCoordinate(roamPath.target.price) : null;
+        const roamOffset = Number.isFinite(targetX) && Number.isFinite(targetY)
+          ? { x:priceRectTarget.left-stageRectTarget.left+targetX-p1.x,
+              y:priceRectTarget.top-stageRectTarget.top+targetY-p1.y }
+          : { x:0, y:0 };
         const loopPhase = repeating ? (elapsed - firstCycle) % repeatCycle : 0;
         const phase = repeating ? firstCycle + loopPhase : elapsed;
         const observing = !repeating && phase < observe;
