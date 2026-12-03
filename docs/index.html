@@ -3697,21 +3697,26 @@ function spiderPlusRender(panel, latest, list) {
   const dirEl = panel.querySelector('.sp-dir');
   dirEl.textContent = side === 'BUY' ? '▲ BUY' : side === 'SELL' ? '▼ SELL' : '—';
   dirEl.classList.toggle('sell', side === 'SELL');
-  panel.querySelector('.sp-sym').textContent = latest ? String(latest.symbol || '—') + ' · ' + String(latest.timeframe || '—') : '—';
+  const currentSymbol = String($('symbol').value || '').toUpperCase();
+  panel.querySelector('.sp-sym').textContent = latest
+    ? String(latest.symbol || currentSymbol) + ' · ' + String(latest.timeframe || '—')
+    : (currentSymbol || '—');
   panel.querySelector('.sp-type').textContent = latest ? String(latest.signal_type || '—') : '—';
   const score = spNum(latest && latest.score);
   const badge = panel.querySelector('.sp-badge');
-  if (other) {
+  const showOtherBadge = !!(other && (!latest || signalKey(other) !== signalKey(latest)));
+  if (showOtherBadge) {
     const osd = spSideOf(other), osc = spNum(other.score);
     badge.textContent = String(other.symbol || '') + ' ' + (osd === 'BUY' ? '▲' : '▼') + (osc == null ? '' : ' ' + osc.toFixed(0));
     badge.dataset.k = signalKey(other);
   } else {
-    badge.textContent = side ? (side === 'BUY' ? '▲ ' : '▼ ') + (score == null ? '' : score.toFixed(0)) : '';
+    badge.textContent = latest && String(latest.symbol || '').toUpperCase() !== currentSymbol
+      ? '' : (side ? (side === 'BUY' ? '▲ ' : '▼ ') + (score == null ? '' : score.toFixed(0)) : '');
     delete badge.dataset.k;
   }
-  badge.classList.toggle('other', !!other);
-  badge.classList.toggle('sp-act', !!other);
-  badge.classList.toggle('sell', !other && side === 'SELL');
+  badge.classList.toggle('other', showOtherBadge);
+  badge.classList.toggle('sp-act', showOtherBadge);
+  badge.classList.toggle('sell', !showOtherBadge && side === 'SELL');
 
   panel.querySelectorAll('.sp-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === spTab));
   panel.querySelectorAll('.sp-pane').forEach(p => p.classList.toggle('on', p.dataset.pane === spTab));
@@ -3813,9 +3818,19 @@ function spiderPlusUpdate(panel, signals) {
   const rank = s => (String(s.signal_type || '').toUpperCase() === 'RT' ? 1 : 0);
   const sorter = (a, b) => (rank(b) - rank(a)) || (ts(b) - ts(a));
   const sym = String($('symbol').value || '').toUpperCase();
-  const mine = [...spPool.values(), ...list].filter(s => String(s.symbol || '').toUpperCase() === sym && spSideOf(s));
-  const any = [...spPool.values(), ...list].filter(s => spSideOf(s));
-  spLatest = (mine.sort(sorter)[0]) || (any.sort(sorter)[0]) || null;
+  const all = [...spPool.values(), ...list].filter(s => spSideOf(s));
+  const mine = all.filter(s => String(s.symbol || '').toUpperCase() === sym).sort(sorter);
+  const nowSec = Date.now() / 1000;
+  // Chỉ RT còn mới của symbol khác mới được quyền đưa panel rời symbol hiện tại.
+  const otherRealtime = all.filter(s => {
+    if (String(s.symbol || '').toUpperCase() === sym) return false;
+    if (String(s.signal_type || '').toUpperCase() !== 'RT') return false;
+    const age = nowSec - (Number(s.signal_time || s.time2) - brokerOffsetSec);
+    return age >= -60 && age < 300;
+  }).sort(sorter);
+  // Không fallback sang HIST của symbol khác: nếu không có RT khác mã,
+  // panel tiếp tục hiển thị tín hiệu của symbol đang mở.
+  spLatest = otherRealtime[0] || mine[0] || null;
   spiderPlusRender(panel, spLatest, list);
 }
 
