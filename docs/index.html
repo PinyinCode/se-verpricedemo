@@ -1306,9 +1306,6 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderCrawlFx .cw-shot{fill:none;stroke-width:.75;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1px currentColor);pointer-events:none}
 #spiderCrawlFx .cw-anchor{fill:none;stroke-width:.65;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #spiderCrawlFx .cw-grip{fill:rgba(255,255,255,.08);stroke-width:.8;pointer-events:none}
-#spiderTradeFx .st-axis-label.st-web-hit{filter:drop-shadow(0 0 6px rgba(255,255,255,.98)) drop-shadow(0 0 9px currentColor)}
-#spiderTradeFx .st-axis-label.st-web-hit rect{stroke:#fff;stroke-width:2;filter:brightness(1.9)}
-#spiderTradeFx .st-axis-label.st-web-hit text{fill:#fff;filter:brightness(1.35)}
 #spiderCrawlFx .cw-leg{fill:none;stroke-width:1.1;stroke-linecap:round}
 #spiderCrawlFx .cw-hint{font:800 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.96);stroke-width:3.5px;fill:#f8fafc;filter:drop-shadow(0 0 3px rgba(96,165,250,.8))}
 #spiderScanner .spider:after{animation:spBlink 4.6s infinite}
@@ -3852,16 +3849,6 @@ function appendSpiderAxisLabel(group, x, y, key, value, scaleWidth, ticket) {
   text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
   text.textContent = value;
   motion.appendChild(text);
-  // Dùng SVG SMIL để rung trực tiếp cả ô, ổn định hơn CSS transform trên SVG ở iOS Safari.
-  const shake = document.createElementNS(ns, 'animateTransform');
-  shake.setAttribute('attributeName', 'transform');
-  shake.setAttribute('type', 'translate');
-  shake.setAttribute('values', '0 0; -3 0; 3 0; -2.2 0; 2.2 0; -1 0; 0 0');
-  shake.setAttribute('dur', '0.42s');
-  shake.setAttribute('repeatCount', '2');
-  shake.setAttribute('additive', 'sum');
-  shake.setAttribute('fill', 'remove');
-  motion.appendChild(shake);
   box.appendChild(motion);
   group.appendChild(box);
 }
@@ -3964,21 +3951,11 @@ function spDrawTradeSilk() {
       const axisText = name + (moneyText ? ' ' + moneyText : '');
       html += '<path class="st-line' + (near ? ' st-near' : '') + '" d="' + d + '"/>'
         + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
-        + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text><animateTransform class="st-axis-shake" begin="indefinite" attributeName="transform" type="translate" values="0 0;-4 0;4 0;-3 0;3 0;-1.5 0;0 0" dur=".48s" repeatCount="1" additive="sum" fill="remove"/></g></g>';
+        + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g></g>';
     });
     html += '<g class="st-spider" data-ticket="' + ticket + '" transform="translate(' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><g transform="scale(1.3)"><path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/></g></g>';
   });
   svg.innerHTML = html;
-  // Giữ hiệu ứng rung trên nhãn thang giá qua các lần vẽ lại SVG định kỳ.
-  spCrawl.map.forEach((crawler, ticket) => {
-    if (crawler.hitUntil > performance.now()) {
-      const label = svg.querySelector('.st-axis-label[data-ticket="' + CSS.escape(String(ticket)) + '"][data-key="' + crawler.hitKey + '"]');
-      if (label) {
-        label.classList.add('st-web-hit');
-        // Không reiniciar a animação durante o redraw: o impacto inicia-a uma única vez.
-      }
-    }
-  });
   spGeo = geo;
   spCrawlStart();
 }
@@ -4018,7 +3995,7 @@ function spCrawlMake(svg, ticket) {
   const hint = mk('text', { class: 'cw-hint', 'text-anchor': 'middle', y: -9 });
   [abd, head, e1, e2].forEach(n => g.appendChild(n));
   svg.appendChild(trail); svg.appendChild(g); svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip); svg.appendChild(hint);
-  return { trail, silk, silkAnchor, silkGrip, g, legs, abd, head, e1, e2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1, hitKey: '', hitUntil: 0 };
+  return { trail, silk, silkAnchor, silkGrip, g, legs, abd, head, e1, e2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1 };
 }
 function spCrawlTick(now) {
   spCrawl.raf = 0;
@@ -4103,7 +4080,7 @@ function spCrawlTick(now) {
     c.trail.setAttribute('d', dstr); c.trail.setAttribute('stroke', col);
     // Nhện thỉnh thoảng phóng một nhánh tơ ngắn về phía trước rồi thu lại.
     c.silkWait -= dt;
-    if (c.silkAge < 0 && c.silkWait <= 0) { c.silkAge = 0; c.silkWait = 5.2 + Math.random() * 2.5; c.hitKey = ''; }
+    if (c.silkAge < 0 && c.silkWait <= 0) { c.silkAge = 0; c.silkWait = 5.2 + Math.random() * 2.5; }
     if (c.silkAge >= 0) {
       c.silkAge += dt;
       const age = c.silkAge;
@@ -4118,21 +4095,6 @@ function spCrawlTick(now) {
       c.silk.style.strokeWidth = danger ? '0.85px' : '0.7px';
       // Tơ chạm đích thì xoè các móc neo nhỏ, ôm lấy mép vùng SL/TP như tơ bám.
       const anchorOn = Math.max(0, Math.min(1, (reach - 0.82) / 0.18));
-      // Tơ móc vào đúng nhãn SL/TP: rung nhẹ một nhịp khi chạm đích.
-      if (anchorOn > 0.92 && c.hitKey !== g.key) {
-        const label = document.querySelector('#spiderTradeFx .st-axis-label[data-ticket="' + CSS.escape(String(ticket)) + '][data-key="' + g.key + '"]');
-        if (label) {
-          label.classList.remove('st-web-hit');
-          label.classList.add('st-web-hit');
-          const shake = label.querySelector('.st-axis-shake');
-          // Chỉ kích hoạt đúng lúc đầu tơ chạm ô SL/TP.
-          if (shake && typeof shake.beginElement === 'function') {
-            try { shake.beginElement(); } catch (_) {}
-          }
-        }
-        c.hitUntil = now + 1500;
-        c.hitKey = g.key;
-      }
       const ux = (endX - sx) / Math.max(1, Math.hypot(endX - sx, endY - sy));
       const uy = (endY - sy) / Math.max(1, Math.hypot(endX - sx, endY - sy));
       const px = -uy, py = ux, spread = 4.2 * anchorOn, back = 2.4 * anchorOn;
