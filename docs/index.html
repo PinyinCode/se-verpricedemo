@@ -3459,19 +3459,30 @@ function spNodes(sig, side) {
 }
 
 function spDrawMiniSpider(ctx, x, y, r, color) {
+  // Đồng bộ hình dáng với nhện đang bò trên tơ SL/TP: đầu, bụng, mắt và 8 chân khớp.
+  const k = r / 5.2;
   ctx.save();
-  ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
-  for (let i = 0; i < 4; i++) {
-    const dy = (i - 1.5) * r * 0.55;
-    ctx.beginPath(); ctx.moveTo(x - r * 0.5, y + dy * 0.4); ctx.quadraticCurveTo(x - r * 1.5, y + dy - r * 0.4, x - r * 1.9, y + dy + r * 0.5); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x + r * 0.5, y + dy * 0.4); ctx.quadraticCurveTo(x + r * 1.5, y + dy - r * 0.4, x + r * 1.9, y + dy + r * 0.5); ctx.stroke();
+  ctx.translate(x, y);
+  ctx.scale(k, k);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = color; ctx.lineWidth = 0.85;
+  const legX = [2.4, 0.9, -0.7, -2.2], legB = [-0.75, -0.3, 0.2, 0.65];
+  for (let sideIndex = 0; sideIndex < 2; sideIndex++) {
+    const side = sideIndex === 0 ? 1 : -1;
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 2 + legB[i];
+      const hx = legX[i], hy = side * 1.8;
+      const mx = hx + 4.2 * Math.cos(a), my = hy + side * 4.2 * Math.sin(a);
+      const a2 = a + 0.75;
+      const fx = mx + 3.8 * Math.cos(a2), fy = my + side * 3.8 * Math.sin(a2);
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(mx, my); ctx.lineTo(fx, fy); ctx.stroke();
+    }
   }
-  ctx.fillStyle = '#19bca9'; ctx.strokeStyle = '#c4fff4';
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = color; ctx.strokeStyle = '#ecfeff'; ctx.lineWidth = 0.7;
+  ctx.beginPath(); ctx.ellipse(-1.9, 0, 3.3, 2.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(2.7, 0, 2.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(x - r * 0.38, y - r * 0.15, r * 0.3, 0, Math.PI * 2); ctx.arc(x + r * 0.38, y - r * 0.15, r * 0.3, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#0b2b3a';
-  ctx.beginPath(); ctx.arc(x - r * 0.34, y - r * 0.12, r * 0.14, 0, Math.PI * 2); ctx.arc(x + r * 0.42, y - r * 0.12, r * 0.14, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(3.6, -0.95, 0.8, 0.8, 0, 0, Math.PI * 2); ctx.ellipse(3.6, 0.95, 0.8, 0.8, 0, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 
