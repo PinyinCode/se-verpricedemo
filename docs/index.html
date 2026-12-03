@@ -3530,7 +3530,7 @@ function spStartRadarAnimation(canvas, nodes, side) {
   const tick = now => {
     spRadarRaf = 0;
     const panel = $('spiderScanner');
-    if (!panel || panel.hidden || spCollapsed || spTab !== 'radar' || document.hidden ||
+    if (!panel || panel.hidden || spTab !== 'radar' || document.hidden ||
         !canvas.isConnected || !panel.querySelector('.sp-pane.on .sp-radar') ||
         (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
     spDrawRadar(canvas, spRadarNodes, spRadarSide, now);
