@@ -3953,6 +3953,13 @@ function spDrawTradeSilk() {
     html += '<g class="st-spider" data-ticket="' + ticket + '" transform="translate(' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><g transform="scale(1.3)"><path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/></g></g>';
   });
   svg.innerHTML = html;
+  // Giữ hiệu ứng rung trên nhãn thang giá qua các lần vẽ lại SVG định kỳ.
+  spCrawl.map.forEach((crawler, ticket) => {
+    if (crawler.hitUntil > performance.now()) {
+      const label = svg.querySelector('.st-axis-label[data-ticket="' + CSS.escape(String(ticket)) + '"][data-key="' + crawler.hitKey + '"]');
+      if (label) label.classList.add('st-web-hit');
+    }
+  });
   spGeo = geo;
   spCrawlStart();
 }
@@ -3992,7 +3999,7 @@ function spCrawlMake(svg, ticket) {
   const hint = mk('text', { class: 'cw-hint', 'text-anchor': 'middle', y: -9 });
   [abd, head, e1, e2].forEach(n => g.appendChild(n));
   svg.appendChild(trail); svg.appendChild(g); svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip); svg.appendChild(hint);
-  return { trail, silk, silkAnchor, silkGrip, g, legs, abd, head, e1, e2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 3.8 + Math.random() * 2.0, silkAge: -1, hitKey: '', hitUntil: 0 };
+  return { trail, silk, silkAnchor, silkGrip, g, legs, abd, head, e1, e2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1, hitKey: '', hitUntil: 0 };
 }
 function spCrawlTick(now) {
   spCrawl.raf = 0;
@@ -4077,11 +4084,11 @@ function spCrawlTick(now) {
     c.trail.setAttribute('d', dstr); c.trail.setAttribute('stroke', col);
     // Nhện thỉnh thoảng phóng một nhánh tơ ngắn về phía trước rồi thu lại.
     c.silkWait -= dt;
-    if (c.silkAge < 0 && c.silkWait <= 0) { c.silkAge = 0; c.silkWait = 3.8 + Math.random() * 2.0; c.hitKey = ''; }
+    if (c.silkAge < 0 && c.silkWait <= 0) { c.silkAge = 0; c.silkWait = 5.2 + Math.random() * 2.5; c.hitKey = ''; }
     if (c.silkAge >= 0) {
       c.silkAge += dt;
       const age = c.silkAge;
-      const reach = age < 0.60 ? age / 0.60 : age < 1.02 ? 1 : Math.max(0, 1 - (age - 1.02) / 0.58);
+      const reach = age < 0.82 ? age / 0.82 : age < 1.30 ? 1 : Math.max(0, 1 - (age - 1.30) / 0.74);
       // Phóng tơ thẳng từ vị trí nhện tới đúng đầu mút SL/TP.
       const sx = pt.x + Math.cos(c.ang) * 3.2, sy = pt.y + Math.sin(c.ang) * 3.2;
       const endX = g.xr, endY = g.y1;
@@ -4096,6 +4103,7 @@ function spCrawlTick(now) {
       if (anchorOn > 0.92 && c.hitKey !== g.key) {
         const label = document.querySelector('#spiderTradeFx .st-axis-label[data-ticket="' + CSS.escape(String(ticket)) + '][data-key="' + g.key + '"]');
         if (label) { label.classList.remove('st-web-hit'); void label.getBoundingClientRect(); label.classList.add('st-web-hit'); }
+        c.hitUntil = now + 1500;
         c.hitKey = g.key;
       }
       const ux = (endX - sx) / Math.max(1, Math.hypot(endX - sx, endY - sy));
@@ -4115,7 +4123,7 @@ function spCrawlTick(now) {
       c.silkGrip.style.stroke = col;
       c.silkGrip.style.opacity = (anchorOn * .85).toFixed(2);
       c.silkGrip.setAttribute('r', (1.2 + anchorOn * 1.1).toFixed(1));
-      if (age > 1.60) { c.silkAge = -1; c.silk.setAttribute('d', ''); c.silk.style.opacity = '0'; c.silkAnchor.setAttribute('d', ''); c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
+      if (age > 2.04) { c.silkAge = -1; c.silk.setAttribute('d', ''); c.silk.style.opacity = '0'; c.silkAnchor.setAttribute('d', ''); c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
     } else { c.silk.style.opacity = '0'; c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
     c.hint.setAttribute('x', (pt.x + jx).toFixed(1)); c.hint.setAttribute('y', (pt.y + jy - 10).toFixed(1));
     c.hint.style.fill = col;
