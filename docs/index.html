@@ -2356,10 +2356,15 @@ function drawD1Panel() {
   const host = $('priceChart');
   const spider = $('spiderScanner');
   const overlayTop = document.querySelector('.chart-overlay-top');
-  if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
+  const positionControls = document.querySelector('.chart-overlay-top .chart-actions-primary');
+  if (positionControls && document.body.classList.contains('trade-fullscreen')) {
+    const chartRect = host.getBoundingClientRect();
+    const controlsRect = positionControls.getBoundingClientRect();
+    d1Panel.style.top = Math.ceil(controlsRect.bottom - chartRect.top + 4) + 'px';
+  } else if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
     const chartRect = host.getBoundingClientRect();
     const overlayRect = overlayTop.getBoundingClientRect();
-    d1Panel.style.top = Math.ceil(overlayRect.bottom - chartRect.top) + 'px';
+    d1Panel.style.top = Math.ceil(overlayRect.bottom - chartRect.top + 4) + 'px';
   } else {
     d1Panel.style.top = '8px';
   }
