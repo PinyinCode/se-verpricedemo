@@ -2299,7 +2299,7 @@ $('priceChart').appendChild(d1Panel);
 const d1PanelContext = d1PanelCanvas.getContext('2d');
 let d1PanelCandles = [];
 let d1PanelCollapsed = false;
-let chartOverlayMode = 'SPIDER';
+let chartOverlayMode = 'BOTH';
 
 d1ModeSwitch.addEventListener('click', () => {
   chartOverlayMode = chartOverlayMode === 'SPIDER' ? 'D1' : 'SPIDER';
@@ -2337,8 +2337,8 @@ function drawD1Panel() {
   const candles = d1PanelCandles.slice(-5);
   // Giữ nguyên hành vi D1 gốc: tự hiện trên M15/H1 khi có dữ liệu.
   // Spider chỉ thay thế panel D1 khi người dùng chủ động chuyển sang Spider.
-  const showD1 = chartOverlayMode === 'D1' && $('tf').value !== 'D1';
-  const showSpider = chartOverlayMode === 'SPIDER' || $('tf').value === 'D1';
+  const showD1 = chartOverlayMode !== 'SPIDER' && $('tf').value !== 'D1';
+  const showSpider = chartOverlayMode !== 'D1' || $('tf').value === 'D1';
   // Luôn giữ nút chuyển chế độ trên chart để có thể tắt Spider bất cứ lúc nào.
   // Khi Spider hoạt động, chỉ giữ nút D1 nhỏ để chuyển chế độ; ẩn hoàn toàn mô phỏng nến D1.
   d1Panel.hidden = false;
@@ -4315,8 +4315,10 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const roamAngle = Math.random() * Math.PI * 2;
   const roamOffset = { x: Math.cos(roamAngle) * candleStep * (2.3 + Math.random()), y: Math.sin(roamAngle) * Math.max(candleHeight * (1.4 + Math.random()), candleStep * 1.5) };
   const crawl = Math.max(620, Math.min(1050, 560 + candleStep * 16));
-  const pause = 650;
-  const cycle = observe + crawl + duration + pause;
+  const retreat = 720;
+  const returnToPivot = 720;
+  const repeatCycle = retreat + returnToPivot + duration;
+  const firstCycle = observe + crawl + duration;
   const started = performance.now();
   const tick = now => {
     if (!svg.isConnected) {
@@ -4333,15 +4335,26 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         svg.setAttribute('width', width);
         svg.setAttribute('height', height);
         const ux = dx / length, uy = dy / length;
-        const phase = (now - started) % cycle;
-        const observing = phase < observe;
-        const crawling = !observing && phase < observe + crawl;
+        const elapsed = now - started;
+        const repeating = elapsed >= firstCycle;
+        const loopPhase = repeating ? (elapsed - firstCycle) % repeatCycle : 0;
+        const phase = repeating ? firstCycle + loopPhase : elapsed;
+        const observing = !repeating && phase < observe;
+        const crawling = !repeating && phase >= observe && phase < observe + crawl;
         const fireStart = observe + crawl;
-        const progress = phase < fireStart ? 0 : Math.min(1, (phase - fireStart) / duration);
-        const firing = phase >= fireStart && phase < fireStart + duration;
+        const initialFiring = !repeating && phase >= fireStart && phase < firstCycle;
+        const retreating = repeating && loopPhase < retreat;
+        const returning = repeating && loopPhase >= retreat && loopPhase < retreat + returnToPivot;
+        const firing = initialFiring || (repeating && loopPhase >= retreat + returnToPivot);
+        const progress = repeating
+          ? (loopPhase < retreat + returnToPivot ? 1 : Math.min(1, (loopPhase - retreat - returnToPivot) / duration))
+          : (phase < fireStart ? 0 : Math.min(1, (phase - fireStart) / duration));
         const crawlProgress = crawling ? Math.max(0, Math.min(1, (phase - observe) / crawl)) : (observing ? 0 : 1);
-        const spiderX = p1.x + roamOffset.x * (1 - crawlProgress);
-        const spiderY = p1.y + roamOffset.y * (1 - crawlProgress);
+        let roamProgress = observing ? 0 : crawlProgress;
+        if (retreating) roamProgress = Math.max(0, Math.min(1, loopPhase / retreat));
+        if (returning) roamProgress = 1 - Math.max(0, Math.min(1, (loopPhase - retreat) / returnToPivot));
+        const spiderX = p1.x + roamOffset.x * (retreating || returning || observing || crawling ? (1 - roamProgress) : 0);
+        const spiderY = p1.y + roamOffset.y * (retreating || returning || observing || crawling ? (1 - roamProgress) : 0);
         // Các sợi tơ mờ ghi nhớ tối đa 4 cặp pivot đã phát trước đó.
         memoryGroup.replaceChildren();
         const stageRectNow = stage.getBoundingClientRect();
@@ -4367,7 +4380,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         silk.setAttribute('d', firing || phase >= fireStart + duration ? 'M ' + startX + ' ' + startY + ' L ' + tipX + ' ' + tipY : '');
         silk.style.strokeWidth = isRealtime ? '3.1' : '2.5';
         silk.style.strokeDasharray = firing ? (isRealtime ? '9 3' : '5 2') : 'none';
-        silk.style.opacity = observing ? '0' : '1';
+        silk.style.opacity = observing || crawling ? '0' : '1';
         anchor.setAttribute('cx', p2.x);
         anchor.setAttribute('cy', p2.y);
         spinner.setAttribute('cx', tipX);
@@ -4380,15 +4393,19 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         pulse.style.strokeWidth = isRealtime ? '2.4' : '1.8';
         pulse.style.opacity = pulseAge >= 0 && pulseAge < 520 ? String(0.95 * (1 - pulseAge / 520)) : '0';
         // Nhện quan sát pivot trước, sau đó bắn tơ; chân và đầu luôn chuyển động.
-        const legPhase = now / (observing ? 105 : 75);
+        const moving = observing || crawling || retreating || returning;
+        const legPhase = now / (moving ? 75 : 105);
         const baseAngle = Math.atan2(dy, dx);
         // Quan sát: xoay rõ về phía pivot 2 và nhích quanh P1; bắn tơ: thân hướng theo sợi tơ.
-        const turn = observing ? Math.sin(now / 190) * 0.9 : (crawling ? Math.atan2(p1.y - spiderY, p1.x - spiderX) - baseAngle : Math.sin(now / 310) * 0.22);
+        const targetX = retreating ? p1.x + roamOffset.x : p1.x;
+        const targetY = retreating ? p1.y + roamOffset.y : p1.y;
+        const turn = moving ? Math.atan2(targetY - spiderY, targetX - spiderX) - baseAngle : Math.sin(now / 310) * 0.22;
         const scoutX = observing ? Math.cos(now / 330) * 1.2 : 0;
         const scoutY = observing ? Math.sin(now / 330) * 1.2 : 0;
-        const bob = crawling ? Math.sin(crawlProgress * Math.PI * 10) * 1.1 : 0;
-        const displayX = observing ? p1.x + roamOffset.x + scoutX : spiderX;
-        const displayY = observing ? p1.y + roamOffset.y + scoutY : spiderY + bob;
+        const moveProgress = crawling ? crawlProgress : (retreating ? loopPhase / retreat : (returning ? (loopPhase-retreat) / returnToPivot : 0));
+        const bob = moving ? Math.sin(moveProgress * Math.PI * 10) * 1.1 : 0;
+        const displayX = spiderX + (observing ? roamOffset.x * 0 + scoutX : 0);
+        const displayY = spiderY + (observing ? scoutY : bob);
         spider.setAttribute('transform', 'translate(' + (displayX + Math.sin(now / 95) * .35) + ' ' + (displayY + Math.cos(now / 110) * .3) + ') rotate(' + ((baseAngle + turn) * 180 / Math.PI) + ') scale(' + (observing ? '1.12' : (crawling ? '1.02' : '.94')) + ')');
         shotLegs.forEach((leg, i) => {
           const side = i < 4 ? 1 : -1, k = i % 4;
@@ -4402,7 +4419,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         });
       }
     }
-    if (!repeat && now - started >= cycle) {
+    if (!repeat && now - started >= firstCycle) {
       spiderFxFrame = 0;
       const memKey = [signal.symbol || '', signal.timeframe || '', pivot1Time, pivot2Time].join('|');
       if (!spiderFxMemories.some(m => m.key === memKey)) {
