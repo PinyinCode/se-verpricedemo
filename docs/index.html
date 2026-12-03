@@ -1245,6 +1245,12 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-pane.on{display:block}
 #spiderScanner .sp-radar{display:block;width:100%;height:150px}
 #spiderScanner .sp-gauge{margin-top:4px}
+#spiderScanner .sp-symbol-wrap{position:relative;display:flex;align-items:center;gap:7px;height:25px;margin-top:7px;padding:0 7px;border:1px solid rgba(74,222,190,.25);border-radius:7px;background:rgba(5,16,29,.48);color:#72978f;font:800 8px/1 system-ui;letter-spacing:.09em;cursor:pointer}
+#spiderScanner .sp-symbol-picker{appearance:none;-webkit-appearance:none;flex:1;min-width:0;width:100%;height:23px;padding:0 17px 0 2px;border:0;outline:0;background:transparent;color:#c9f8ec;font:800 10px system-ui;letter-spacing:.025em;cursor:pointer}
+#spiderScanner .sp-symbol-picker option{background:#102334;color:#e2f5ef}
+#spiderScanner .sp-symbol-chevron{position:absolute;right:8px;pointer-events:none;color:#68d9bd;font-size:13px}
+#spiderScanner.sp-collapsed .sp-symbol-wrap{margin:3px 2px 2px;height:23px}
+#spiderScanner.sp-collapsed .sp-symbol-picker{height:21px}
 #spiderScanner .sp-gauge-bar{position:relative;height:8px;border-radius:5px;background:rgba(125,160,190,.18);overflow:visible}
 #spiderScanner .sp-gauge-fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:#e0a33a}
 #spiderScanner .sp-gauge-fill:after{content:"";position:absolute;right:-3px;top:50%;width:6px;height:6px;border-radius:50%;background:#dbeafe;box-shadow:0 0 4px rgba(219,234,254,.75);transform:translateY(-50%)}
@@ -3373,7 +3379,8 @@ function spiderSkeleton() {
     + '<div class="sp-main"><b class="sp-dir">—</b><span class="sp-sym">—</span><span class="sp-type">—</span></div>'
     + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Radar</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay</button><button type="button" class="sp-tab sp-act" data-tab="scan">Quét mã</button></div>'
     + '<div class="sp-pane" data-pane="radar"><canvas class="sp-radar"></canvas>'
-    + '<div class="sp-gauge"><div class="sp-gauge-bar"><div class="sp-gauge-fill"></div><div class="sp-gauge-mark"></div></div><div class="sp-gauge-txt"><span class="sp-g-left">—</span><span class="sp-g-right">—</span></div></div></div>'
+    + '<div class="sp-gauge"><div class="sp-gauge-bar"><div class="sp-gauge-fill"></div><div class="sp-gauge-mark"></div></div><div class="sp-gauge-txt"><span class="sp-g-left">—</span><span class="sp-g-right">—</span></div></div>'
+    + '<label class="sp-symbol-wrap"><span>SYMBOL</span><select class="sp-symbol-picker" aria-label="Chọn cặp tiền"></select><span class="sp-symbol-chevron">⌄</span></label></div>'
     + '<div class="sp-pane" data-pane="check"><div class="sp-checks"></div><div class="sp-verdict">—</div></div>'
     + '<div class="sp-pane" data-pane="today"><div class="sp-line"></div><div class="sp-sum sp-sum-sig">—</div><div class="sp-res"></div><div class="sp-sum sp-sum-res">—</div></div>'
     + '<div class="sp-pane" data-pane="scan"><div class="sp-scanlist"></div><div class="sp-sum sp-sum-scan">—</div></div>'
@@ -4277,6 +4284,28 @@ function ensureSpiderScanner() {
   panel.setAttribute('aria-label', 'Spider scanner - dữ liệu phân kỳ');
   panel.innerHTML = spiderSkeleton();
   host.appendChild(panel);
+  const chartSymbolSelect = $('symbol');
+  const spiderSymbolSelect = panel.querySelector('.sp-symbol-picker');
+  const syncSpiderSymbolOptions = () => {
+    if (!chartSymbolSelect || !spiderSymbolSelect) return;
+    const current = chartSymbolSelect.value;
+    spiderSymbolSelect.innerHTML = Array.from(chartSymbolSelect.options).map(option =>
+      '<option value="' + String(option.value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '">' +
+      String(option.textContent || option.value).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</option>'
+    ).join('');
+    spiderSymbolSelect.value = current;
+  };
+  syncSpiderSymbolOptions();
+  if (chartSymbolSelect) {
+    chartSymbolSelect.addEventListener('change', syncSpiderSymbolOptions);
+    spiderSymbolSelect.addEventListener('change', () => {
+      if (chartSymbolSelect.value === spiderSymbolSelect.value) return;
+      chartSymbolSelect.value = spiderSymbolSelect.value;
+      chartSymbolSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+  spiderSymbolSelect.addEventListener('pointerdown', event => event.stopPropagation());
+  spiderSymbolSelect.addEventListener('click', event => event.stopPropagation());
   // Bắt click ở cấp panel để nút D1 vẫn hoạt động dù nội dung Spider
   // được thay bằng innerHTML mỗi lần nhận tín hiệu mới.
   panel.addEventListener('click', async event => {
@@ -4310,7 +4339,7 @@ function installSpiderPanelDrag(panel, host) {
   };
   panel.addEventListener('pointerdown', event => {
     // Nút D1 tự chặn pointerdown ở chính nó để vẫn nhận được click.
-    if (event.target.closest('.sp-view-toggle,.sp-act')) return;
+    if (event.target.closest('.sp-view-toggle,.sp-act,.sp-symbol-picker')) return;
     if (event.button > 0) return;
     stopChartEvent(event);
     const panelRect = panel.getBoundingClientRect();
