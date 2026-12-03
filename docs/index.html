@@ -2359,7 +2359,7 @@ function drawD1Panel() {
   if (overlayTop && document.body.classList.contains('trade-fullscreen')) {
     const chartRect = host.getBoundingClientRect();
     const overlayRect = overlayTop.getBoundingClientRect();
-    d1Panel.style.top = Math.ceil(overlayRect.bottom - chartRect.top + 8) + 'px';
+    d1Panel.style.top = Math.ceil(overlayRect.bottom - chartRect.top) + 'px';
   } else {
     d1Panel.style.top = '8px';
   }
