@@ -4349,7 +4349,36 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   pulse.setAttribute('class', 'sp-confirm-pulse');
   pulse.setAttribute('r', '5');
-  svg.replaceChildren(memoryGroup, silk, anchor, spider, spinner, pulse);
+
+  // Đánh dấu pivot ZigZag mà nhện vừa chạm và nhãn con mồi +H / +L.
+  const preyGlow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  preyGlow.setAttribute('r', '9');
+  preyGlow.setAttribute('fill', 'none');
+  preyGlow.setAttribute('stroke', '#ffd166');
+  preyGlow.setAttribute('stroke-width', '2');
+  preyGlow.setAttribute('class', 'sp-prey-glow');
+  const preyCore = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  preyCore.setAttribute('r', '3.2');
+  preyCore.setAttribute('fill', '#fff1a8');
+  preyCore.setAttribute('stroke', '#d99a32');
+  preyCore.setAttribute('stroke-width', '1.2');
+  const preyTag = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  preyTag.setAttribute('class', 'sp-prey-tag');
+  const preyTagBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  preyTagBg.setAttribute('x', '0'); preyTagBg.setAttribute('y', '-9');
+  preyTagBg.setAttribute('width', '23'); preyTagBg.setAttribute('height', '15');
+  preyTagBg.setAttribute('rx', '5');
+  preyTagBg.setAttribute('fill', '#17212b');
+  preyTagBg.setAttribute('stroke', '#ffd166');
+  preyTagBg.setAttribute('stroke-width', '1');
+  const preyTagText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  preyTagText.setAttribute('x', '11.5'); preyTagText.setAttribute('y', '2');
+  preyTagText.setAttribute('text-anchor', 'middle');
+  preyTagText.setAttribute('font-size', '9');
+  preyTagText.setAttribute('font-weight', '800');
+  preyTagText.setAttribute('fill', '#ffe39a');
+  preyTag.append(preyTagBg, preyTagText);
+  svg.replaceChildren(memoryGroup, silk, preyGlow, preyCore, anchor, spider, preyTag, spinner, pulse);
 
   const initialLength = Math.hypot(initial.p2.x - initial.p1.x, initial.p2.y - initial.p1.y);
   if (initialLength < 4) { if (typeof onComplete === 'function') onComplete(); return; }
@@ -4513,6 +4542,22 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         const bob = moving ? Math.sin(moveProgress * Math.PI * 10) * 1.1 : 0;
         const displayX = spiderX + (observing ? roamOffset.x * 0 + scoutX : 0);
         const displayY = spiderY + (observing ? scoutY : bob);
+        const targetStageX = priceOx + (Number.isFinite(targetX) ? targetX : 0);
+        const targetStageY = priceOy + (Number.isFinite(targetY) ? targetY : 0);
+        const hasTarget = !!roamPath.target && Number.isFinite(targetX) && Number.isFinite(targetY);
+        const targetIsHigh = roamPath.target?.type === 'H';
+        const targetLabel = targetIsHigh ? '+H' : '+L';
+        // Vòng sáng xuất hiện khi nhện chạm pivot; nhãn đi theo nhện suốt hành trình mang mồi về P1.
+        preyGlow.setAttribute('cx', targetStageX);
+        preyGlow.setAttribute('cy', targetStageY);
+        preyCore.setAttribute('cx', targetStageX);
+        preyCore.setAttribute('cy', targetStageY);
+        const touchingTarget = observing || (retreating && loopPhase < 220);
+        preyGlow.style.opacity = hasTarget && touchingTarget ? '1' : '0';
+        preyCore.style.opacity = hasTarget && touchingTarget ? '1' : '0';
+        preyTagText.textContent = targetLabel;
+        preyTag.setAttribute('transform', 'translate(' + (displayX + 7) + ' ' + (displayY - 10) + ')');
+        preyTag.style.opacity = hasTarget && (crawling || returning) ? '1' : '0';
         spider.setAttribute('transform', 'translate(' + (displayX + Math.sin(now / 95) * .35) + ' ' + (displayY + Math.cos(now / 110) * .3) + ') rotate(' + ((baseAngle + turn) * 180 / Math.PI) + ') scale(' + (observing ? '1.12' : (crawling ? '1.02' : '.94')) + ')');
         shotLegs.forEach((leg, i) => {
           const side = i < 4 ? 1 : -1, k = i % 4;
