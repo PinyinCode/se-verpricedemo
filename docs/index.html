@@ -1181,7 +1181,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-score{color:#67e8c4!important}
 #spiderScanner .sp-empty{color:#91a4b8;font-size:10px;padding:4px 0}
 #spiderWebFx{position:absolute;inset:0;width:100%;height:100%;z-index:42;overflow:visible;pointer-events:none}
-#spiderWebFx .sp-silk-shot{fill:none;stroke:#8affeb;stroke-width:1.45;stroke-linecap:round;stroke-dasharray:1 0;filter:drop-shadow(0 0 4px rgba(45,212,191,.95))}
+#spiderWebFx .sp-zigzag-line{fill:none;stroke:#f5c96a;stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:3 3;opacity:.58;filter:drop-shadow(0 0 2px rgba(245,201,106,.4))}\n#spiderWebFx .sp-silk-shot{fill:none;stroke:#8affeb;stroke-width:1.45;stroke-linecap:round;stroke-dasharray:1 0;filter:drop-shadow(0 0 4px rgba(45,212,191,.95))}
 #spiderWebFx .sp-memory-silk{fill:none;stroke:#8affeb;stroke-width:1;stroke-linecap:round;opacity:.16;stroke-dasharray:2 5;filter:none}
 #spiderWebFx.sp-sell .sp-memory-silk{stroke:#ff8b9d}
 #spiderWebFx .sp-confirm-pulse{fill:none;stroke:#b7fff1;stroke-width:1.15;opacity:0;filter:drop-shadow(0 0 4px rgba(45,212,191,.75))}
@@ -4222,6 +4222,52 @@ function restartSpiderSignalAnimation() {
   if (spiderFxFrame || !spiderFxLastSignal || !spiderFxLastBars) return;
   requestAnimationFrame(() => animateSpiderSignalCarry(spiderFxLastSignal, spiderFxLastBars, spiderFxLastRsi || []));
 }
+function buildSpiderZigZagPivots(bars) {
+  if (!Array.isArray(bars) || bars.length < 12) return [];
+  const depth = 4, backstep = 3;
+  let atrSum = 0, atrCount = 0;
+  for (let i = 1; i < bars.length; i++) {
+    const h = Number(bars[i]?.high), l = Number(bars[i]?.low), pc = Number(bars[i-1]?.close);
+    if (![h,l,pc].every(Number.isFinite)) continue;
+    atrSum += Math.max(h-l, Math.abs(h-pc), Math.abs(l-pc));
+    atrCount++;
+  }
+  const atr = atrCount ? atrSum / atrCount : 0;
+  const lastClose = Math.abs(Number(bars[bars.length-1]?.close) || 0);
+  const deviation = Math.max(atr * 0.85, lastClose * 0.00008);
+  const candidates = [];
+  for (let i = depth; i < bars.length - depth; i++) {
+    const high = Number(bars[i]?.high), low = Number(bars[i]?.low);
+    if (!(high > 0) || !(low > 0)) continue;
+    let isHigh = true, isLow = true;
+    for (let k = i-depth; k <= i+depth; k++) {
+      if (k === i) continue;
+      if (Number(bars[k]?.high) > high) isHigh = false;
+      if (Number(bars[k]?.low) < low) isLow = false;
+      if (!isHigh && !isLow) break;
+    }
+    if (isHigh && isLow) {
+      const close = Number(bars[i]?.close);
+      if (Number.isFinite(close) && Math.abs(high-close) >= Math.abs(close-low)) isLow = false;
+      else isHigh = false;
+    }
+    if (isHigh) candidates.push({ index:i, time:Number(bars[i].time), price:high, type:'H' });
+    else if (isLow) candidates.push({ index:i, time:Number(bars[i].time), price:low, type:'L' });
+  }
+  const pivots = [];
+  for (const point of candidates) {
+    const last = pivots[pivots.length-1];
+    if (!last) { pivots.push(point); continue; }
+    if (point.type === last.type) {
+      if ((point.type === 'H' && point.price > last.price) || (point.type === 'L' && point.price < last.price)) pivots[pivots.length-1] = point;
+      continue;
+    }
+    if (point.index - last.index < backstep || Math.abs(point.price-last.price) < deviation) continue;
+    pivots.push(point);
+  }
+  return pivots;
+}
+
 function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repeat = true) {
   spiderFxLastSignal = signal;
   spiderFxLastBars = bars;
@@ -4294,6 +4340,9 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     leg.setAttribute('class', 'sp-shot-legs');
     spider.insertBefore(leg, spider.firstChild); shotLegs.push(leg);
   }
+  const zigzagPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  zigzagPath.setAttribute('class', 'sp-zigzag-line');
+  const zigzagPivots = buildSpiderZigZagPivots(bars);
   const memoryGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   memoryGroup.setAttribute('class', 'sp-memory-group');
   const spinner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -4302,7 +4351,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
   pulse.setAttribute('class', 'sp-confirm-pulse');
   pulse.setAttribute('r', '5');
-  svg.replaceChildren(memoryGroup, silk, anchor, spider, spinner, pulse);
+  svg.replaceChildren(zigzagPath, memoryGroup, silk, anchor, spider, spinner, pulse);
 
   const initialLength = Math.hypot(initial.p2.x - initial.p1.x, initial.p2.y - initial.p1.y);
   if (initialLength < 4) { if (typeof onComplete === 'function') onComplete(); return; }
@@ -4319,44 +4368,37 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const highY = pivotBar ? candleSeries.priceToCoordinate(Number(pivotBar.high)) : null;
   const lowY = pivotBar ? candleSeries.priceToCoordinate(Number(pivotBar.low)) : null;
   const candleHeight = Number.isFinite(highY) && Number.isFinite(lowY) ? Math.max(7, Math.abs(lowY-highY)) : candleStep;
-  // Mỗi vòng chọn một đỉnh/đáy nến ở xa làm điểm tuần tra, rồi quay về đúng P1.
-  // Ưu tiên các nến cách P1 nhiều bar để chuyển động giống nhện đi tuần quanh vùng giá.
+  // Nhện chỉ tuần tra tới pivot ZigZag đã xác nhận, không chọn high/low nến ngẫu nhiên.
   const makeRoamPath = () => {
     const stageRect = stage.getBoundingClientRect();
     const priceRect = $('priceChart').getBoundingClientRect();
     const ox = priceRect.left - stageRect.left;
     const oy = priceRect.top - stageRect.top;
-    const candidates = [];
     const minGap = 5;
-    const maxGap = Math.min(36, Math.max(10, Math.floor(bars.length * 0.22)));
-    for (let i = 0; i < bars.length; i++) {
-      const gap = Math.abs(i - pivotBarIndex);
-      if (gap < minGap || gap > maxGap) continue;
-      const bx = priceChart.timeScale().timeToCoordinate(Number(bars[i].time));
-      if (!Number.isFinite(bx)) continue;
-      for (const edge of ['high', 'low']) {
-        const price = Number(bars[i][edge]);
-        const by = candleSeries.priceToCoordinate(price);
-        if (!Number.isFinite(by)) continue;
-        const x = ox + bx, y = oy + by;
-        if (x < 5 || x > stage.clientWidth - 5 || y < 5 || y > stage.clientHeight - 5) continue;
-        candidates.push({ x: x - initial.p1.x, y: y - initial.p1.y });
-      }
+    const maxGap = Math.min(60, Math.max(12, Math.floor(bars.length * 0.3)));
+    const candidates = zigzagPivots.filter(p => {
+      const gap = Math.abs(p.index - pivotBarIndex);
+      if (gap < minGap || gap > maxGap) return false;
+      const x = priceChart.timeScale().timeToCoordinate(p.time);
+      const y = candleSeries.priceToCoordinate(p.price);
+      return Number.isFinite(x) && Number.isFinite(y)
+        && ox + x >= 5 && ox + x <= stage.clientWidth - 5
+        && oy + y >= 5 && oy + y <= stage.clientHeight - 5;
+    });
+    if (!candidates.length) {
+      const nearest = zigzagPivots.filter(p => Math.abs(p.index-pivotBarIndex) >= 3)
+        .sort((a,b) => Math.abs(a.index-pivotBarIndex)-Math.abs(b.index-pivotBarIndex))[0];
+      if (!nearest) return { offset:{x:0,y:0}, bend:0, target:null };
+      const x = priceChart.timeScale().timeToCoordinate(nearest.time);
+      const y = candleSeries.priceToCoordinate(nearest.price);
+      return { offset:{x:ox+x-initial.p1.x,y:oy+y-initial.p1.y}, bend:0, target:nearest };
     }
-    let offset;
-    if (candidates.length) {
-      // Lấy ngẫu nhiên một high/low thật trên chart, không tự tạo tín hiệu phân kỳ.
-      offset = candidates[Math.floor(Math.random() * candidates.length)];
-    } else {
-      const angle = Math.random() * Math.PI * 2;
-      const distance = 5 + Math.random() * 10;
-      offset = {
-        x: Math.cos(angle) * candleStep * distance,
-        y: Math.sin(angle) * Math.max(candleHeight * (2 + Math.random() * 3), candleStep * (3 + Math.random() * 3))
-      };
-    }
-    const bend = (Math.random() < 0.5 ? -1 : 1) * (candleStep * (1.5 + Math.random() * 4));
-    return { offset, bend };
+    const target = candidates[Math.floor(Math.random() * candidates.length)];
+    const x = priceChart.timeScale().timeToCoordinate(target.time);
+    const y = candleSeries.priceToCoordinate(target.price);
+    const offset = { x:ox+x-initial.p1.x, y:oy+y-initial.p1.y };
+    const bend = (Math.random() < 0.5 ? -1 : 1) * Math.min(candleStep * 2.2, Math.hypot(offset.x,offset.y) * 0.18);
+    return { offset, bend, target };
   };
   let roamPath = makeRoamPath();
   let roamCycle = 0;
@@ -4375,6 +4417,20 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     const points = getPivotPoints();
     if (points) {
       const { p1, p2, width, height } = points;
+      // Indicator ZigZag: nối các pivot đã xác nhận và cập nhật theo pan/zoom.
+      if (zigzagPivots.length > 1) {
+        const stageRectZ = stage.getBoundingClientRect();
+        const priceRectZ = $('priceChart').getBoundingClientRect();
+        const oxZ = priceRectZ.left - stageRectZ.left, oyZ = priceRectZ.top - stageRectZ.top;
+        const zigzagD = [];
+        for (const pivot of zigzagPivots) {
+          const zx = priceChart.timeScale().timeToCoordinate(pivot.time);
+          const zy = candleSeries.priceToCoordinate(pivot.price);
+          if (!Number.isFinite(zx) || !Number.isFinite(zy)) continue;
+          zigzagD.push((zigzagD.length ? 'L ' : 'M ') + (oxZ+zx).toFixed(1) + ' ' + (oyZ+zy).toFixed(1));
+        }
+        zigzagPath.setAttribute('d', zigzagD.join(' '));
+      } else zigzagPath.setAttribute('d','');
       const dx = p2.x - p1.x, dy = p2.y - p1.y;
       const length = Math.hypot(dx, dy);
       if (length >= 4) {
