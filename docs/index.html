@@ -6989,6 +6989,8 @@ function syncChartPriceOverlays() {
       el.style.top = (item.type === 'entry-marker' ? Math.max(2, y - 11) : y) + 'px';
     }
   }
+  // Đồng bộ nhện/tơ theo tọa độ giá ở mọi frame khi chart đang kéo/zoom.
+  if (typeof spDrawTradeSilk === 'function') spDrawTradeSilk();
 }
 
 let isChartPointerDown = false;
@@ -7403,6 +7405,8 @@ function applyChartDimensions() {
   }
   drawD1Panel();
   if (typeof drawVolumeProfile === 'function') drawVolumeProfile();
+  // Vẽ lại ngay sau khi chart đổi kích thước, không chờ interval nền.
+  if (typeof spDrawTradeSilk === 'function') spDrawTradeSilk();
 }
 const chartResizeObserver = new ResizeObserver(applyChartDimensions);
 chartResizeObserver.observe($('priceChart'));
