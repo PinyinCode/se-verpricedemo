@@ -2272,13 +2272,18 @@ let d1PanelCollapsed = false;
 let chartOverlayMode = 'D1';
 
 d1ModeSwitch.addEventListener('click', () => {
-  chartOverlayMode = 'SPIDER';
-  d1Panel.hidden = true;
+  chartOverlayMode = chartOverlayMode === 'SPIDER' ? 'D1' : 'SPIDER';
+  drawD1Panel();
   const spider = ensureSpiderScanner();
-  if (spider) spider.hidden = false;
-  positionSpiderScanner();
-  spiderPlusRefresh();
-  restartSpiderSignalAnimation();
+  if (spider) spider.hidden = !(chartOverlayMode === 'SPIDER' || $('tf').value === 'D1');
+  if (chartOverlayMode === 'SPIDER') {
+    positionSpiderScanner();
+    spiderPlusRefresh();
+    restartSpiderSignalAnimation();
+  } else {
+    const fx = $('spiderTradeFx');
+    if (fx) fx.remove();
+  }
 });
 d1PanelToggle.addEventListener('click', () => {
   d1PanelCollapsed = !d1PanelCollapsed;
@@ -2304,10 +2309,14 @@ function drawD1Panel() {
   // Spider chỉ thay thế panel D1 khi người dùng chủ động chuyển sang Spider.
   const showD1 = chartOverlayMode === 'D1' && $('tf').value !== 'D1';
   const showSpider = chartOverlayMode === 'SPIDER' || $('tf').value === 'D1';
-  d1Panel.hidden = !showD1;
+  // Luôn giữ nút chuyển chế độ trên chart để có thể tắt Spider bất cứ lúc nào.
+  d1Panel.hidden = false;
+  d1PanelToggle.hidden = showSpider;
+  d1PanelCanvas.hidden = showSpider;
   if (spider) spider.hidden = !showSpider;
+  d1ModeSwitch.textContent = showSpider ? 'D1' : 'SP';
+  d1ModeSwitch.setAttribute('aria-label', showSpider ? 'Tắt Spider, chuyển về D1' : 'Bật Spider Scanner');
   if (!showD1) return;
-  d1ModeSwitch.textContent = 'SP';
   d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
   d1PanelToggle.setAttribute('aria-expanded', String(!d1PanelCollapsed));
   d1PanelToggle.querySelector('.d1-panel-chevron').textContent = d1PanelCollapsed ? '+' : '−';
@@ -4568,7 +4577,7 @@ function renderRealLines() {
     el.className = 'real-line ' + type;
     const isPendingOrder = Boolean(payload && payload.kind === 'pending');
     const ticketId = String((payload && payload.data && (payload.data.ticket ?? payload.data.id)) || '');
-    const canDragReal = !realSltpLocked && (key === 'sl' || key === 'tp' || (key === 'entry' && isPendingOrder));
+    const canDragReal = !realSltpLocked && key === 'entry' && isPendingOrder;
     if (realSltpLocked && (key === 'sl' || key === 'tp' || isPendingOrder)) {
       el.classList.add('locked');
     }
