@@ -3591,6 +3591,9 @@ function renderRsiDivergences(signals, bars) {
     return aRt - bRt;
   });
 
+  // Nhện chỉ nhận đúng những tín hiệu mà renderer đã vẽ thành
+  // đường phân kỳ hai pivot trên RSI; không tự lọc/tính lại tín hiệu.
+  const spiderRsiSignals = [];
   ordered.forEach(s => {
     const isBull = String(s.direction || '').toUpperCase() === 'BUY';
     const isRegular = ['REG', 'REGULAR'].includes(String(s.divergence || '').toUpperCase());
@@ -3619,6 +3622,7 @@ function renderRsiDivergences(signals, bars) {
         ? [{ time: r1, value: v1 }, { time: r2, value: v2 }]
         : [{ time: nearestTime(t1, bars), value: v1 }, { time: nearestTime(t2, bars), value: v2 }]);
       divergenceSeries.push(series);
+      spiderRsiSignals.push(s);
     }
 
     const hasFullPricePivot = t1 > 0 && t2 > t1 && Number.isFinite(p1) && Number.isFinite(p2) && p1 > 0 && p2 > 0;
@@ -3668,7 +3672,7 @@ function renderRsiDivergences(signals, bars) {
       }
     }
   });
-  queueSpiderSignalAnimation(list, bars, rsiData);
+  queueSpiderSignalAnimation(spiderRsiSignals, bars, rsiData);
 }
 
 let lastBarsSignature = '';
