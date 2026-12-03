@@ -3524,9 +3524,9 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   const sweep = (now / 1900) % (Math.PI * 2) - Math.PI / 2;
   ctx.save();
   ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, sweep - 0.32, sweep); ctx.closePath();
-  ctx.fillStyle = 'rgba(74,222,190,.10)'; ctx.fill();
+  ctx.fillStyle = 'rgba(255,176,72,.11)'; ctx.fill();
   ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(sweep) * R, cy + Math.sin(sweep) * R);
-  ctx.strokeStyle = 'rgba(110,255,222,.72)'; ctx.lineWidth = 1.2; ctx.shadowColor = '#42dfc5'; ctx.shadowBlur = 7; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,190,92,.92)'; ctx.lineWidth = 1.4; ctx.shadowColor = '#ffad42'; ctx.shadowBlur = 8; ctx.stroke();
   ctx.restore();
   const known = nodes.some(nd => nd.s != null);
   const main = side === 'SELL' ? '240,107,126' : '39,201,149';
