@@ -2702,7 +2702,7 @@ function drawSessionSeparators(ctx, width, height) {
     // Chỉ vẽ đường khi còn nằm trong vùng chart; nhãn vẫn được giữ khi đường vừa ra ngoài mép trái.
     const plotRight=Math.max(4,width-62);
     if (x >= 0 && x <= plotRight) {
-      ctx.strokeStyle='rgba(165,184,207,.42)';
+      ctx.strokeStyle='rgba(65,78,96,.30)';
       ctx.beginPath();ctx.moveTo(Math.round(x)+.5,0);ctx.lineTo(Math.round(x)+.5,timeScaleTop);ctx.stroke();
     }
     ctx.setLineDash([]);
