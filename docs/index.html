@@ -3475,8 +3475,35 @@ function spDrawMiniSpider(ctx, x, y, r, color) {
   ctx.restore();
 }
 
-function spDrawRadar(canvas, nodes, side) {
+let spRadarRaf = 0, spRadarCanvas = null, spRadarNodes = [], spRadarSide = null;
+function spStopRadarAnimation() {
+  if (spRadarRaf) cancelAnimationFrame(spRadarRaf);
+  spRadarRaf = 0;
+}
+function spStartRadarAnimation(canvas, nodes, side) {
+  spRadarCanvas = canvas; spRadarNodes = nodes; spRadarSide = side;
   if (!canvas || !canvas.clientWidth) return;
+  spDrawRadar(canvas, nodes, side, performance.now());
+  if (spRadarRaf || document.hidden || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  const tick = now => {
+    spRadarRaf = 0;
+    const panel = $('spiderScanner');
+    if (!panel || panel.hidden || spCollapsed || spTab !== 'radar' || document.hidden ||
+        !canvas.isConnected || !panel.querySelector('.sp-pane.on .sp-radar') ||
+        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    spDrawRadar(canvas, spRadarNodes, spRadarSide, now);
+    spRadarRaf = requestAnimationFrame(tick);
+  };
+  spRadarRaf = requestAnimationFrame(tick);
+}
+function spDrawRadar(canvas, nodes, side, now = performance.now()) {
+  if (!canvas || !canvas.clientWidth) return;
+  const signature = nodes.map(nd => nd.name + ':' + (nd.s == null ? '-' : nd.s.toFixed(3)) + ':' + nd.t).join('|');
+  if (canvas.dataset.spSignature !== signature) {
+    canvas.dataset.spSignature = signature;
+    canvas._spChangedAt = now;
+  }
+  const changeAge = now - (canvas._spChangedAt || now);
   const w = canvas.clientWidth, h = canvas.clientHeight || 150;
   const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
@@ -3493,6 +3520,14 @@ function spDrawRadar(canvas, nodes, side) {
     ctx.closePath(); ctx.strokeStyle = 'rgba(120,200,190,.22)'; ctx.stroke();
   });
   for (let i = 0; i < n; i++) { const [x, y] = pt(i, 1); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.strokeStyle = 'rgba(120,200,190,.2)'; ctx.stroke(); }
+  // Tia quét radar quay liên tục quanh mạng nhện.
+  const sweep = (now / 1900) % (Math.PI * 2) - Math.PI / 2;
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, sweep - 0.32, sweep); ctx.closePath();
+  ctx.fillStyle = 'rgba(74,222,190,.10)'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(sweep) * R, cy + Math.sin(sweep) * R);
+  ctx.strokeStyle = 'rgba(110,255,222,.72)'; ctx.lineWidth = 1.2; ctx.shadowColor = '#42dfc5'; ctx.shadowBlur = 7; ctx.stroke();
+  ctx.restore();
   const known = nodes.some(nd => nd.s != null);
   const main = side === 'SELL' ? '240,107,126' : '39,201,149';
   if (known) {
@@ -3506,7 +3541,15 @@ function spDrawRadar(canvas, nodes, side) {
   ctx.font = '700 9px system-ui, sans-serif'; ctx.textBaseline = 'middle';
   nodes.forEach((nd, i) => {
     const [x, y] = pt(i, nd.s == null ? 0.06 : Math.max(0.06, nd.s));
-    ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fillStyle = spColor(nd.s); ctx.fill();
+    const pulse = (Math.sin(now / 360 + i * 1.7) + 1) / 2;
+    ctx.beginPath(); ctx.arc(x, y, 5 + pulse * 2.2, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(110,255,222,' + (0.12 + pulse * 0.22) + ')'; ctx.lineWidth = 1; ctx.stroke();
+    if (changeAge >= 0 && changeAge < 1100) {
+      const flash = 1 - changeAge / 1100;
+      ctx.beginPath(); ctx.arc(x, y, 4 + (1 - flash) * 13, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,239,166,' + (flash * 0.8) + ')'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x, y, 3.2 + pulse * 0.8, 0, Math.PI * 2); ctx.fillStyle = spColor(nd.s); ctx.fill();
     const lx = cx + Math.cos(ang(i)) * (R + 13), ly = cy + Math.sin(ang(i)) * (R + 13);
     ctx.textAlign = Math.abs(Math.cos(ang(i))) < 0.25 ? 'center' : Math.cos(ang(i)) > 0 ? 'left' : 'right';
     const lxx = Math.abs(Math.cos(ang(i))) < 0.25 ? lx : lx + (Math.cos(ang(i)) > 0 ? -4 : 4);
@@ -3515,8 +3558,10 @@ function spDrawRadar(canvas, nodes, side) {
   });
   if (known && weakest >= 0) {
     // nhện đậu ở nhánh yếu nhất, giữa tâm và đỉnh
-    const [sx, sy] = pt(weakest, Math.max(0.06, nodes[weakest].s) * 0.5 + 0.05);
-    spDrawMiniSpider(ctx, sx, sy, 5, '#69ead7');
+    const spiderF = Math.max(0.06, nodes[weakest].s) * 0.5 + 0.05;
+    const [baseX, baseY] = pt(weakest, spiderF);
+    const bob = Math.sin(now / 260) * 1.8;
+    spDrawMiniSpider(ctx, baseX, baseY + bob, 5.2, '#69ead7');
   } else if (!known) {
     ctx.fillStyle = '#6f8498'; ctx.textAlign = 'center'; ctx.font = '600 10px system-ui, sans-serif';
     ctx.fillText('Chưa có tín hiệu', cx, cy);
@@ -3577,6 +3622,7 @@ function spiderPlusRender(panel, latest, list) {
   panel.className = panel.className.replace(/\bsp-m-\S+/g, '').trim();
   if (mood.k) panel.classList.add('sp-m-' + mood.k);
   panel.classList.toggle('sp-collapsed', spCollapsed);
+  if (spCollapsed || spTab !== 'radar' || panel.hidden) spStopRadarAnimation();
   panel.querySelector('.sp-state').textContent = mood.state;
   const moodEl = panel.querySelector('.sp-mood');
   moodEl.textContent = mood.text;
@@ -3620,7 +3666,11 @@ function spiderPlusRender(panel, latest, list) {
   panel.querySelector('.sp-g-left').textContent = score == null ? 'Chưa có điểm' : score.toFixed(0) + '/100 · ' + String(latest.strength || '').toUpperCase();
   panel.querySelector('.sp-g-right').textContent = thr > 0 ? 'Ngưỡng STRONG ' + thr.toFixed(0) : '';
 
-  if (!spCollapsed && spTab === 'radar') spDrawRadar(panel.querySelector('.sp-radar'), spNodes(latest, side), side);
+  if (!spCollapsed && spTab === 'radar') {
+    spStartRadarAnimation(panel.querySelector('.sp-radar'), spNodes(latest, side), side);
+  } else {
+    spStopRadarAnimation();
+  }
 
   // Checklist
   if (spTab === 'check') {
@@ -3997,6 +4047,10 @@ function spiderPlusInit() {
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spDrawTradeSilk(); }, 500);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spiderPlusRefresh(); }, 15000);
   window.addEventListener('resize', () => spiderPlusRefresh());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) spStopRadarAnimation();
+    else spiderPlusRefresh();
+  });
 }
 
 function ensureSpiderScanner() {
