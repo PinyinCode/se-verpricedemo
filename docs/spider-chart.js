@@ -1172,6 +1172,9 @@ function spDrawTradeSilk() {
       }
       const spider = event.target.closest && event.target.closest('.st-spider');
       if (!spider || activeRealDragItem) return;
+      // Chặn pointerdown lan xuống chart để chạm nhện không bật crosshair;
+      // không chặn click, nên hộp chi tiết lệnh hiện tại vẫn mở bình thường.
+      event.stopPropagation();
       const ticketId = spider.dataset.ticket || '';
       const symNow = String($('symbol').value || '').toUpperCase();
       const p = (Array.isArray(chartOpenPositions) ? chartOpenPositions : []).find(item => String(item.symbol || '').toUpperCase() === symNow && String(item.ticket ?? item.id ?? '') === ticketId);
