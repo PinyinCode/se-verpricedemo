@@ -1449,20 +1449,12 @@ function spCrawlTick(now) {
       edgePulse.setAttribute('stroke-width', active ? (2.8 - progress * 1.4).toFixed(2) : '2');
       edgePulse.setAttribute('opacity', active ? (0.9 * (1 - progress)).toFixed(2) : '0');
     }
-    // Hai đầu neo SL/TP cùng bám vào vị trí nhện Entry khi nó tuần tra trên đường Entry.
-    // Đầu còn lại vẫn giữ đúng tọa độ giá SL/TP ở mép thang giá.
+    // Tách neo động của nhện Entry khỏi hình học đường bò SL/TP.
+    // Chỉ dây nối Entry -> nhện SL/TP dùng entryX/entryY; xE/y0 của đường bò giữ ổn định.
     const anchorX = ex + es.dx, anchorY = ey + bob;
     for (const anchorGeo of (byTicket.get(ticket) || [])) {
-      anchorGeo.xE = anchorX;
-      anchorGeo.y0 = anchorY;
-      anchorGeo.mx = (anchorX + anchorGeo.xr) / 2;
-      anchorGeo.my = (anchorY + anchorGeo.y1) / 2 + 6;
-      const anchorD = 'M' + anchorX.toFixed(1) + ' ' + anchorY.toFixed(1)
-        + ' Q' + anchorGeo.mx.toFixed(1) + ' ' + anchorGeo.my.toFixed(1)
-        + ' ' + anchorGeo.xr.toFixed(1) + ' ' + anchorGeo.y1.toFixed(1);
-      const selector = '.st-line[data-ticket="' + ticket + '"][data-key="' + anchorGeo.key + '"],'
-        + '.st-hit[data-ticket="' + ticket + '"][data-key="' + anchorGeo.key + '"]';
-      node.ownerSVGElement.querySelectorAll(selector).forEach(path => path.setAttribute('d', anchorD));
+      anchorGeo.entryX = anchorX;
+      anchorGeo.entryY = anchorY;
     }
     body.setAttribute('transform', 'rotate(' + (lookAng * Math.sign(es.fx || 1) * 57.3).toFixed(1) + ') scale(' + (1.5 * es.fx * breathe).toFixed(3) + ' ' + (1.5 * breathe).toFixed(3) + ')');
     if (!es.legs || !es.legs[0] || !es.legs[0].isConnected) {
@@ -1555,11 +1547,13 @@ function spCrawlTick(now) {
     const linkK = 1 - Math.exp(-dt * 9);
     const headX = pt.x + Math.cos(c.ang) * 3.1;
     const headY = pt.y + Math.sin(c.ang) * 3.1;
-    if (c.linkX == null) { c.linkX = headX; c.linkY = headY; c.linkSX = g.xE; c.linkSY = g.y0; }
+    const entryAnchorX = Number.isFinite(g.entryX) ? g.entryX : g.xE;
+    const entryAnchorY = Number.isFinite(g.entryY) ? g.entryY : g.y0;
+    if (c.linkX == null) { c.linkX = headX; c.linkY = headY; c.linkSX = entryAnchorX; c.linkSY = entryAnchorY; }
     c.linkX += (headX - c.linkX) * linkK;
     c.linkY += (headY - c.linkY) * linkK;
-    c.linkSX += (g.xE - c.linkSX) * linkK;
-    c.linkSY += (g.y0 - c.linkSY) * linkK;
+    c.linkSX += (entryAnchorX - c.linkSX) * linkK;
+    c.linkSY += (entryAnchorY - c.linkSY) * linkK;
     const linkMX = (c.linkSX + c.linkX) / 2;
     const linkMY = (c.linkSY + c.linkY) / 2 + 5;
     const dstr = 'M' + c.linkSX.toFixed(1) + ' ' + c.linkSY.toFixed(1)
