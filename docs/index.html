@@ -2131,6 +2131,12 @@ async function syncEaSettings() {
     eaState.settings.auto_trade_enabled = s.auto_trade_enabled !== false;
     eaState.settings.emergency_stop = !!s.emergency_stop;
     eaState.settings.time_filter_enabled = s.time_filter_enabled !== false;
+    // Spider chỉ đọc lịch tin đã lưu trong Settings, không lấy danh sách sự kiện từ feed ForexFactory.
+    eaState.settings.news_filter_enabled = !!s.news_filter_enabled;
+    eaState.settings.news_auto_sync_enabled = !!s.news_auto_sync_enabled;
+    eaState.settings.news_block_before_min = Number(s.news_block_before_min ?? 3);
+    eaState.settings.news_block_after_min = Number(s.news_block_after_min ?? 3);
+    eaState.settings.news_events_json = s.news_events_json || '[]';
     eaState.settings.risk_money = riskMoney > 0 ? riskMoney : 25.0;
     eaState.settings.max_positions = Number.isFinite(maxPos) && maxPos >= 0 ? Math.floor(maxPos) : 3;
     eaState.settings.reward_risk_ratio = rr > 0 ? rr : 2.0;
@@ -3441,34 +3447,57 @@ function spMarketSessionLine() {
   const show = chosen.length ? chosen : states;
   return { text:'Phiên: ' + show.map(x => x.text).join(' · '), state:show.some(x => x.state === 'warn') ? 'warn' : show.some(x => x.state === 'ok') ? 'ok' : '' };
 }
+function spSettingsNewsEvents() {
+  const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
+  let events = settings.news_events_json;
+  if (typeof events === 'string') { try { events = JSON.parse(events); } catch (_) { events = []; } }
+  return Array.isArray(events) ? events.map(e => ({
+    ...e,
+    timeMs: Date.parse(e && e.time ? e.time : '')
+  })).filter(e => Number.isFinite(e.timeMs)) : [];
+}
 function spRelevantNewsEvents() {
-  if (!Array.isArray(spNewsEvents)) return [];
   const sym = String($('symbol')?.value || '').toUpperCase().replace(/[^A-Z]/g, '');
   const currencies = sym.length >= 6 ? [sym.slice(0,3), sym.slice(3,6)] : null;
-  const now = Date.now();
-  return spNewsEvents.filter(e => {
-    const t = Date.parse(e.time || '');
-    return Number.isFinite(t) && t >= now - 10 * 60000 && (!currencies || currencies.includes(String(e.currency || '').toUpperCase()));
-  }).sort((a,b) => Date.parse(a.time) - Date.parse(b.time));
+  return spSettingsNewsEvents().filter(e => {
+    const cur = String(e.currency || '').toUpperCase();
+    return e.timeMs >= Date.now() - 10 * 60000 && (!currencies || cur === 'ALL' || currencies.includes(cur));
+  }).sort((a,b) => a.timeMs - b.timeMs);
 }
 function spNewsLine() {
-  if (spNews && spNews.blocked) return { text:'Tin: ĐANG TRONG KHUNG CHẶN · ' + (spNews.detail || spNews.reason || 'có tin quan trọng'), state:'bad' };
-  if (!spNewsFeedMeta || spNewsFeedMeta.stale || !Array.isArray(spNewsEvents)) return { text:'Tin: lịch tin chưa cập nhật hoặc dữ liệu đã cũ', state:'warn' };
-  const next = spRelevantNewsEvents()[0];
-  if (!next) return { text:'Tin: chưa có tin liên quan trong lịch đã đồng bộ', state:'ok' };
-  const when = new Date(next.time).toLocaleTimeString('vi-VN', { timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit' });
-  const mins = Math.max(0, Math.round((Date.parse(next.time) - Date.now()) / 60000));
-  const prefix = mins <= 30 ? 'SẮP CÓ TIN' : 'Tin tiếp theo';
-  return { text:prefix + ' ' + when + (mins < 60 ? ' · ' + mins + 'p' : '') + ' · ' + String(next.currency || '') + ' ' + String(next.impact || '').toUpperCase() + ' · ' + String(next.title || 'Tin kinh tế'), state:mins <= 30 ? 'warn' : '' };
+  const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : null;
+  if (!settings || !Object.prototype.hasOwnProperty.call(settings, 'news_events_json'))
+    return { text:'Chưa đọc được lịch tin trong Settings', state:'warn' };
+  const all = spSettingsNewsEvents(), relevant = spRelevantNewsEvents();
+  if (!all.length) return { text:'Settings chưa cài mốc lịch tin nào', state:'ok' };
+  if (!settings.news_filter_enabled)
+    return { text:'Đã cài ' + all.length + ' mốc lịch tin · bộ lọc tin đang tắt', state:'warn' };
+  const before = Math.max(0, Number(settings.news_block_before_min) || 0);
+  const after = Math.max(0, Number(settings.news_block_after_min) || 0);
+  const now = Date.now();
+  const active = relevant.find(e => now >= e.timeMs - before * 60000 && now <= e.timeMs + after * 60000);
+  if (active) return { text:'ĐANG TRONG KHUNG CHẶN · ' + String(active.currency || '') + ' · ' + String(active.title || 'Tin kinh tế'), state:'bad' };
+  const next = relevant.find(e => e.timeMs > now);
+  if (!next) return { text:'Đã cài ' + all.length + ' mốc · hiện không có tin sắp tới cho mã này', state:'ok' };
+  const when = new Date(next.timeMs).toLocaleTimeString('vi-VN', { timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit' });
+  const mins = Math.max(0, Math.round((next.timeMs - now) / 60000));
+  return { text:(mins <= 30 ? 'SẮP CÓ TIN ' : 'Tin tiếp theo ') + when + ' · ' + mins + 'p · ' + String(next.currency || '') + ' · ' + String(next.title || 'Tin kinh tế'), state:mins <= 30 ? 'warn' : '' };
+}
+function spRefreshNewsStateFromSettings() {
+  const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
+  const line = spNewsLine();
+  spNews = { blocked:line.state === 'bad', reason:line.state === 'bad' ? line.text : '', detail:line.text };
 }
 function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
-  const session = spMarketSessionLine(), news = spNewsLine();
+  spRefreshNewsStateFromSettings();
+  const session = spMarketSessionLine(), news = spNewsLine(), divergence = spDivergenceChatLines();
   const messages = [
     { state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' },
+    ...divergence.map(text => ({ state:'PHÂN KỲ', text, kind:'divergence' })),
     { state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' },
-    { state:'TIN TỨC', text:news.text.replace(/^Tin:\s*/, ''), kind:'news' }
+    { state:'LỊCH TIN', text:news.text, kind:'news' }
   ].filter(x => x.text);
   const signature = messages.map(x => x.state + '|' + x.text).join('||');
   let chat = moodEl._spiderChat;
@@ -3828,6 +3857,36 @@ function spCollectToday(signals) {
   });
   if (spPool.size > 200) [...spPool.keys()].slice(0, spPool.size - 120).forEach(k => spPool.delete(k));
 }
+function spDivergenceChatLines() {
+  const unique = new Map();
+  [...spPool.values(), ...(Array.isArray(spList) ? spList : []), ...(Array.isArray(rtSignals) ? rtSignals : [])]
+    .forEach(s => {
+      const t = Number(s && (s.signal_time || s.time2));
+      if (!(t > 0) || !s.symbol) return;
+      unique.set(signalKey(s), s);
+    });
+  const rows = [...unique.values()];
+  const dayKey = (offset) => {
+    const d = new Date(Date.now() + offset * 86400000);
+    return new Date(d.getTime()).toLocaleDateString('en-CA', { timeZone:'Asia/Ho_Chi_Minh' });
+  };
+  const keyFor = s => new Date((Number(s.signal_time || s.time2) - brokerOffsetSec) * 1000)
+    .toLocaleDateString('en-CA', { timeZone:'Asia/Ho_Chi_Minh' });
+  const today = dayKey(0), yesterday = dayKey(-1);
+  const todayRows = rows.filter(s => keyFor(s) === today);
+  const yesterdayRows = rows.filter(s => keyFor(s) === yesterday);
+  const todayText = todayRows.length
+    ? 'Hôm nay nhện đã phát hiện ' + todayRows.length + ' tín hiệu phân kỳ'
+    : 'Hôm nay chưa ghi nhận tín hiệu phân kỳ mới';
+  const yesterdayText = yesterdayRows.length
+    ? 'Hôm qua có ' + yesterdayRows.length + ' tín hiệu phân kỳ trong dữ liệu đang tải'
+    : 'Dữ liệu hiện tại chưa ghi nhận tín hiệu phân kỳ hôm qua';
+  const latest = rows.sort((a,b) => Number(b.signal_time || b.time2) - Number(a.signal_time || a.time2))[0];
+  const latestText = latest
+    ? 'Gần nhất: ' + String(latest.symbol).toUpperCase() + ' ' + String(latest.timeframe || '') + ' ' + String(latest.divergence || 'phân kỳ') + ' ' + String(latest.direction || '')
+    : 'Nhện vẫn đang dò các đỉnh đáy RSI';
+  return [todayText, yesterdayText, latestText];
+}
 
 function spiderPlusRender(panel, latest, list) {
   if (!panel || !panel.querySelector('.sp-body')) return;
@@ -4024,21 +4083,9 @@ function spiderPlusUpdate(panel, signals) {
 
 async function spPollNews() {
   if (!apiAccessGranted) return;
-  try {
-    const r = await apiFetch(API_BASE + '/api/news/status', { cache: 'no-store' });
-    if (r.ok) {
-      const d = await r.json();
-      spNews = { blocked:!!d.blocked, reason:d.reason ? String(d.reason).slice(0,60) : '', detail:d.detail ? String(d.detail).slice(0,110) : '' };
-    }
-  } catch (_) {}
-  try {
-    const r = await apiFetch(API_BASE + '/api/news/feed', { cache: 'no-store' });
-    if (r.ok) {
-      const d = await r.json();
-      spNewsEvents = Array.isArray(d.events) ? d.events : [];
-      spNewsFeedMeta = d.feed && typeof d.feed === 'object' ? d.feed : null;
-    }
-  } catch (_) {}
+  // Chỉ đồng bộ cấu hình Settings (/api/settings); tuyệt đối không đọc /api/news/feed hoặc ForexFactory.
+  await syncEaSettings();
+  spRefreshNewsStateFromSettings();
   spiderPlusRefresh();
 }
 
