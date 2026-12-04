@@ -4622,70 +4622,70 @@ function startSpiderZigZagPatrol(bars) {
       svg.setAttribute('viewBox','0 0 '+width+' '+height);
       svg.setAttribute('width',width); svg.setAttribute('height',height);
 
-      // Bắt mồi tại từng pivot rồi tha dọc ZigZag tới nến hiện tại.
-      // Mỗi pivot được chạm sẽ phát sáng và cập nhật ký hiệu +H/+L.
+      // Đi theo ZigZag tới nến hiện tại, sau đó quay ngược đúng tuyến cũ.
+      // Nhện luôn hiện; mỗi lần chạm pivot trên cả hai chiều đều phát sáng và cập nhật mồi.
       const waypointCount = Math.min(route.length, coords.length - 1);
       if (waypointCount >= 1) {
         const contactMs = 360;
-        const travelTimes = [];
-        const contactTimes = [];
-        let cycleMs = 900;
-        for (let i = 0; i < coords.length; i++) {
-          if (i === 0) {
-            travelTimes.push(0);
-          } else {
-            const d = Math.hypot(coords[i].x-coords[i-1].x, coords[i].y-coords[i-1].y);
-            travelTimes.push(Math.max(700, d/24*1000));
-            cycleMs += travelTimes[i];
+        const endIndex = coords.length - 1;
+        const path = [];
+        for (let i = 0; i <= endIndex; i++) path.push(i);
+        for (let i = endIndex - 1; i >= 0; i--) path.push(i);
+
+        const phases = [];
+        let cycleMs = 0;
+        for (let k = 1; k < path.length; k++) {
+          const fromIndex = path[k-1], toIndex = path[k];
+          const from = coords[fromIndex], to = coords[toIndex];
+          const d = Math.hypot(to.x-from.x,to.y-from.y);
+          const travel = Math.max(700, d/24*1000);
+          phases.push({kind:'move',fromIndex,toIndex,duration:travel});
+          cycleMs += travel;
+          if (toIndex < waypointCount) {
+            phases.push({kind:'touch',pivotIndex:toIndex,duration:contactMs});
+            cycleMs += contactMs;
           }
-          contactTimes.push(i < waypointCount ? contactMs : 0);
-          cycleMs += contactTimes[i];
         }
+        // Dừng ngắn tại điểm xuất phát rồi lặp lại, không ẩn hoặc tạo lại nhện.
+        phases.push({kind:'pause',pivotIndex:0,duration:520});
+        cycleMs += 520;
+
         let phaseTime = (now-routeStarted) % cycleMs;
-        let currentIndex = 0;
-        let touching = false;
-        let distanceOnSegment = 0;
-        let segmentDistance = 0;
-        let moving = false;
-        for (let i = 0; i < coords.length; i++) {
-          if (i > 0 && phaseTime < travelTimes[i]) {
-            currentIndex = i;
-            distanceOnSegment = phaseTime / travelTimes[i];
-            segmentDistance = Math.hypot(coords[i].x-coords[i-1].x, coords[i].y-coords[i-1].y);
-            moving = true;
-            break;
-          }
-          if (i > 0) phaseTime -= travelTimes[i];
-          if (i < waypointCount && phaseTime < contactTimes[i]) {
-            currentIndex = i;
-            touching = true;
-            break;
-          }
-          if (i < waypointCount) phaseTime -= contactTimes[i];
-          currentIndex = i;
+        let currentPhase = phases[phases.length-1];
+        for (const phase of phases) {
+          if (phaseTime < phase.duration) { currentPhase=phase; break; }
+          phaseTime -= phase.duration;
         }
-        let pos;
-        let angle = 0;
-        if (moving && currentIndex > 0) {
-          const from = coords[currentIndex-1], to = coords[currentIndex];
-          pos = {
-            x: from.x+(to.x-from.x)*distanceOnSegment,
-            y: from.y+(to.y-from.y)*distanceOnSegment
-          };
-          angle = Math.atan2(to.y-from.y,to.x-from.x);
+
+        let pos, angle=0, moving=false, touching=false, carriedPivotIndex=0;
+        // Xác định pivot gần nhất đã được chạm trước pha hiện tại.
+        for (const phase of phases) {
+          if (phase === currentPhase) break;
+          if (phase.kind === 'touch' || phase.kind === 'pause') carriedPivotIndex=phase.pivotIndex;
+        }
+        if (currentPhase.kind === 'move') {
+          const from=coords[currentPhase.fromIndex], to=coords[currentPhase.toIndex];
+          const t=Math.max(0,Math.min(1,phaseTime/currentPhase.duration));
+          pos={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t};
+          angle=Math.atan2(to.y-from.y,to.x-from.x);
+          moving=true;
         } else {
-          const p = coords[Math.min(currentIndex,coords.length-1)];
-          pos = {x:p.x,y:p.y};
-          if (currentIndex > 0) {
-            const prev=coords[currentIndex-1];
+          touching=currentPhase.kind==='touch';
+          carriedPivotIndex=currentPhase.pivotIndex;
+          const p=coords[carriedPivotIndex];
+          pos={x:p.x,y:p.y};
+          if (carriedPivotIndex>0) {
+            const prev=coords[carriedPivotIndex-1];
             angle=Math.atan2(p.y-prev.y,p.x-prev.x);
+          } else {
+            const next=coords[1];
+            angle=Math.atan2(next.y-p.y,next.x-p.x);
           }
         }
-        const pivotIndex = Math.min(moving ? currentIndex-1 : currentIndex, waypointCount-1);
-        const pivot = route[pivotIndex];
-        const prey = pivot?.type === 'H' ? '+H' : '+L';
-        const targetPoint = coords[pivotIndex];
-        const bob = moving ? Math.sin(now/95)*.28 : Math.sin(now/145)*.12;
+
+        const pivot=route[Math.min(carriedPivotIndex,route.length-1)];
+        const prey=pivot?.type==='H'?'+H':'+L';
+        const targetPoint=coords[Math.min(carriedPivotIndex,coords.length-1)];
         spider.setAttribute('transform','translate('+(pos.x+Math.sin(now/120)*.2)+' '+(pos.y+Math.cos(now/140)*.2)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
         const legPhase=now/(moving?90:150);
         legs.forEach((leg,i)=>{
@@ -4698,7 +4698,6 @@ function startSpiderZigZagPatrol(bars) {
           leg.setAttribute('d','M'+hx+' '+hy+' L'+mx.toFixed(2)+' '+my.toFixed(2)+' L'+fx.toFixed(2)+' '+fy.toFixed(2));
         });
 
-        // Chỉ chấm pivot đang được chạm mới phát sáng; ký hiệu mồi đi theo nhện.
         preyGlow.setAttribute('cx',targetPoint.x);
         preyGlow.setAttribute('cy',targetPoint.y);
         preyCore.setAttribute('cx',targetPoint.x);
@@ -4711,7 +4710,7 @@ function startSpiderZigZagPatrol(bars) {
         preyTag.style.opacity='1';
         spiderSharedLink={
           active:true,symbol,phase:touching?'target':'carry',
-          progress:currentIndex/(Math.max(1,coords.length-1)),
+          progress:carriedPivotIndex/(Math.max(1,waypointCount-1)),
           prey
         };
       }
