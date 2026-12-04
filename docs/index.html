@@ -2003,16 +2003,16 @@ function startAuthorizedPolling() {
   void load();
   void refreshChartPositions();
   void syncD1Option();
-  void refreshD1Panel();
   authorizedTimers = [
+    // D1 option đồng thời cập nhật panel, tránh gọi thêm endpoint D1 trùng lặp.
     setInterval(() => { if (apiAccessGranted && !document.hidden) void syncD1Option(); }, 60000),
-    setInterval(() => { if (apiAccessGranted && !document.hidden) void refreshD1Panel(); }, 30000),
-    setInterval(() => { if (apiAccessGranted) void syncEaSettings(); }, 30000),
-    setInterval(() => { if (apiAccessGranted) void refreshCommissionInfo(); }, 60000),
-    setInterval(() => { if (apiAccessGranted) void refreshEmergencyModalWarning(); }, 30000),
-    setInterval(() => { if (apiAccessGranted) void checkServerStatus(); }, 30000),
-    setInterval(() => { if (apiAccessGranted && !document.hidden) void load(true); }, 10000),
-    setInterval(() => { if (apiAccessGranted && !document.hidden) void refreshChartPositions(); }, 5000)
+    setInterval(() => { if (apiAccessGranted && !document.hidden) void syncEaSettings(); }, 60000),
+    setInterval(() => { if (apiAccessGranted && !document.hidden) void refreshCommissionInfo(); }, 120000),
+    setInterval(() => { if (apiAccessGranted && !document.hidden) void refreshEmergencyModalWarning(); }, 60000),
+    setInterval(() => { if (apiAccessGranted && !document.hidden) void checkServerStatus(); }, 60000),
+    // Nến thay đổi chậm; tick realtime vẫn được cập nhật riêng mỗi giây.
+    setInterval(() => { if (apiAccessGranted && !document.hidden) void load(true); }, 30000),
+    setInterval(() => { if (apiAccessGranted && !document.hidden) void refreshChartPositions(); }, 10000)
   ];
 }
 async function validateApiAccess() {
