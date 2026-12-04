@@ -4581,46 +4581,38 @@ function startSpiderZigZagPatrol(bars) {
       const travelMs=Math.max(4200,routeLength/22*1000);
       const pauseMs=650;
       const elapsed=now-routeStarted;
-      // Chạy qua các pivot tới nến hiện tại, sau đó bò ngược về pivot đầu;
-      // lặp chu kỳ hai chiều, không nhảy tức thời về điểm xuất phát.
-      const legPauseCount=Math.max(0,coords.length-1);
-      const oneWayMs=travelMs+pauseMs*legPauseCount;
-      const cycleMs=oneWayMs*2;
+      // Bò tới nến hiện tại, nghỉ ngắn, quay ngược về pivot đầu rồi lặp lại.
+      const cycleMs=travelMs*2+pauseMs*2;
       const phase=elapsed%cycleMs;
-      const forward=phase<oneWayMs;
-      const legPhase=forward?phase:phase-oneWayMs;
-      const movingPhase=legPhase<travelMs;
-      const progress=movingPhase
-        ? legPhase/travelMs
-        : Math.max(0,Math.min(1,Math.floor((legPhase-travelMs)/pauseMs)/legPauseCount));
-      const distance=routeLength*(forward?progress:1-progress);
-      let targetIndex=forward?coords.length-1:0;
-      for(let i=1;i<coords.length;i++){
-        const segEnd=(segmentStarts[i-1]||0)+Math.hypot(coords[i].x-coords[i-1].x,coords[i].y-coords[i-1].y);
-        if(distance<=segEnd || i===coords.length-1){targetIndex=forward?i:i-1;break;}
+      let distance=0, moving=true, forward=true;
+      if(phase<travelMs){
+        distance=routeLength*(phase/travelMs);
+      }else if(phase<travelMs+pauseMs){
+        distance=routeLength; moving=false;
+      }else if(phase<travelMs*2+pauseMs){
+        forward=false;
+        distance=routeLength*(1-(phase-travelMs-pauseMs)/travelMs);
+      }else{
+        forward=false; moving=false; distance=0;
       }
       let x=coords[0].x,y=coords[0].y,angle=0;
-      if(movingPhase){
-        for(let idx=1;idx<coords.length;idx++){
-          const start=segmentStarts[idx-1]||0;
-          const len=Math.hypot(coords[idx].x-coords[idx-1].x,coords[idx].y-coords[idx-1].y);
-          if(distance<=start+len || idx===coords.length-1){
-            const t=len>0?Math.max(0,Math.min(1,(distance-start)/len)):1;
-            x=coords[idx-1].x+(coords[idx].x-coords[idx-1].x)*t;
-            y=coords[idx-1].y+(coords[idx].y-coords[idx-1].y)*t;
-            angle=Math.atan2(coords[idx].y-coords[idx-1].y,coords[idx].x-coords[idx-1].x)+(forward?0:Math.PI);
-            break;
-          }
+      for(let idx=1;idx<coords.length;idx++){
+        const a=coords[idx-1],b=coords[idx];
+        const segStart=segmentStarts[idx-1]||0;
+        const len=Math.hypot(b.x-a.x,b.y-a.y);
+        if(distance<=segStart+len || idx===coords.length-1){
+          const t=len>0?Math.max(0,Math.min(1,(distance-segStart)/len)):1;
+          x=a.x+(b.x-a.x)*t;
+          y=a.y+(b.y-a.y)*t;
+          angle=Math.atan2(b.y-a.y,b.x-a.x)+(forward?0:Math.PI);
+          break;
         }
-      } else {
-        const pauseIndex=Math.min(legPauseCount,Math.floor((legPhase-travelMs)/pauseMs));
-        const pointIndex=forward?Math.min(coords.length-1,pauseIndex+1):Math.max(0,coords.length-2-pauseIndex);
-        x=coords[pointIndex].x; y=coords[pointIndex].y;
-        const next=coords[forward?Math.max(0,pointIndex-1):Math.min(coords.length-1,pointIndex+1)];
-        angle=Math.atan2(next.y-y,next.x-x);
       }
-      const moving=movingPhase;
-      const legPhase=now/(moving?90:150);
+      if(!moving){
+        if(forward){x=coords[coords.length-1].x;y=coords[coords.length-1].y;}
+        else{x=coords[0].x;y=coords[0].y;}
+      }
+            const legPhase=now/(moving?90:150);
       spider.setAttribute('transform','translate('+(x+Math.sin(now/120)*.25)+' '+(y+Math.cos(now/140)*.25)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
       legs.forEach((leg,i)=>{
         const side=i<4?1:-1,k=i%4;
