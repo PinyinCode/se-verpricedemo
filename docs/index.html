@@ -3650,9 +3650,8 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
       ? (radarLink.phase === 'danger' ? '#fb8796' : radarLink.phase === 'carry' ? '#ffe08a' : '#8debd1')
       : '#ffc16b';
     spDrawMiniSpider(ctx, sx, sy, 3.8, linkedColor, now / 150, heading + Math.sin(now / 650) * 0.10);
-    // Khi chỉ tuần tra ZHigh/ZLow (không có RSI phân kỳ), không hiện nhãn +H/+L
-    // vì đây là ký hiệu bắt mồi của hoạt ảnh phân kỳ, không phải mốc tuần tra.
-    const showPreyTag = linkMatches && radarLink.prey && spiderFxMode !== 'patrol';
+    // Giữ nhãn +H/+L cho cả tuần tra; chỉ chế độ tuần tra không có hiệu ứng phóng tơ. 
+    const showPreyTag = linkMatches && radarLink.prey;
     if (showPreyTag) {
       ctx.save();
       ctx.font = '800 9px system-ui, sans-serif';
@@ -4626,7 +4625,14 @@ function startSpiderZigZagPatrol(bars) {
         const a2=a+.75,fx=mx+3.8*Math.cos(a2),fy=my+side*3.8*Math.sin(a2);
         leg.setAttribute('d','M'+hx+' '+hy+' L'+mx.toFixed(2)+' '+my.toFixed(2)+' L'+fx.toFixed(2)+' '+fy.toFixed(2));
       });
-      spiderSharedLink={active:false,symbol,phase:'patrol',progress:0,prey:''};
+      let patrolTargetIndex = forward ? coords.length - 1 : 0;
+      for(let i=1;i<coords.length;i++){
+        const segEnd=(segmentStarts[i-1]||0)+Math.hypot(coords[i].x-coords[i-1].x,coords[i].y-coords[i-1].y);
+        if(distance<=segEnd || i===coords.length-1){patrolTargetIndex=forward?i:i-1;break;}
+      }
+      if(!moving) patrolTargetIndex = forward ? coords.length - 1 : 0;
+      const patrolTarget = route[patrolTargetIndex] || route[0];
+      spiderSharedLink={active:true,symbol,phase:'patrol',progress:routeLength?distance/routeLength:0,prey:patrolTarget?.type==='H'?'+H':'+L'};
     }
     spiderFxFrame=requestAnimationFrame(tick);
   };
