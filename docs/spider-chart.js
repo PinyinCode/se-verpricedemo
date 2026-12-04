@@ -1364,7 +1364,7 @@ function spCrawlMake(svg, ticket) {
   const sh2 = mk('circle', { cx: 2.7, cy: 0, r: 2.1, class: 'sp-sh' });
   [abd, sh1, mark, sheen, head, sh2, e1, e2, p1, p2, fang].forEach(n => g.appendChild(n));
   svg.appendChild(trail); svg.appendChild(g); svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip); svg.appendChild(hint);
-  return { trail, silk, silkAnchor, silkGrip, g, legs, tibs, glow, abd, head, e1, e2, p1, p2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1, linkX: null, linkY: null, linkSX: null, linkSY: null };
+  return { trail, silk, silkAnchor, silkGrip, g, legs, tibs, glow, abd, head, e1, e2, p1, p2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1, linkX: null, linkY: null, linkSX: null, linkSY: null, pathSprings: new Map() };
 }
 function spCrawlTick(now) {
   spCrawl.raf = 0;
@@ -1489,22 +1489,36 @@ function spCrawlTick(now) {
         if (raw > bestRaw) { bestRaw = raw; best = g; }
       });
     }
-    // Kéo mềm điểm đầu của từng đường SL/TP theo nhện Entry.
-    // Không nhảy tọa độ tức thời: đường tơ và nhện SL/TP cùng trượt theo neo.
-    const pathFollowK = 1 - Math.exp(-dt * 5.5);
+    // Dây tơ đàn hồi: Entry là điểm kéo, đầu neo SL/TP có khối lượng và quán tính.
+    // Dùng lò xo giảm chấn thay vì lerp tọa độ; nhện đang bò trên đường cong sẽ được kéo theo tự nhiên.
     list.forEach(pathGeo => {
-      if (Number.isFinite(pathGeo.entryX) && Number.isFinite(pathGeo.entryY)) {
-        pathGeo.xE += (pathGeo.entryX - pathGeo.xE) * pathFollowK;
-        pathGeo.y0 += (pathGeo.entryY - pathGeo.y0) * pathFollowK;
-        pathGeo.mx = (pathGeo.xE + pathGeo.xr) / 2;
-        pathGeo.my = (pathGeo.y0 + pathGeo.y1) / 2 + 6;
-        const pathD = 'M' + pathGeo.xE.toFixed(1) + ' ' + pathGeo.y0.toFixed(1)
-          + ' Q' + pathGeo.mx.toFixed(1) + ' ' + pathGeo.my.toFixed(1)
-          + ' ' + pathGeo.xr.toFixed(1) + ' ' + pathGeo.y1.toFixed(1);
-        const pathSelector = '.st-line[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"],'
-          + '.st-hit[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"]';
-        svg.querySelectorAll(pathSelector).forEach(path => path.setAttribute('d', pathD));
+      if (!Number.isFinite(pathGeo.entryX) || !Number.isFinite(pathGeo.entryY)) return;
+      let spring = c.pathSprings.get(pathGeo.key);
+      if (!spring) {
+        spring = { x: pathGeo.xE, y: pathGeo.y0, vx: 0, vy: 0 };
+        c.pathSprings.set(pathGeo.key, spring);
       }
+      const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
+      const h = dt / steps, stiffness = 52, damping = 14.5;
+      for (let step = 0; step < steps; step++) {
+        const ax = (pathGeo.entryX - spring.x) * stiffness - spring.vx * damping;
+        const ay = (pathGeo.entryY - spring.y) * stiffness - spring.vy * damping;
+        spring.vx += ax * h; spring.vy += ay * h;
+        spring.x += spring.vx * h; spring.y += spring.vy * h;
+      }
+      pathGeo.xE = spring.x;
+      pathGeo.y0 = spring.y;
+      // Tốc độ dây kéo làm thân tơ cong nhẹ; khi Entry dừng, độ cong tự xẹp về trạng thái nghỉ.
+      const flexX = spClamp(spring.vx * 0.018, -9, 9);
+      const flexY = spClamp(spring.vy * 0.018, -7, 7);
+      pathGeo.mx = (pathGeo.xE + pathGeo.xr) / 2 + flexX;
+      pathGeo.my = (pathGeo.y0 + pathGeo.y1) / 2 + 6 + flexY;
+      const pathD = 'M' + pathGeo.xE.toFixed(1) + ' ' + pathGeo.y0.toFixed(1)
+        + ' Q' + pathGeo.mx.toFixed(1) + ' ' + pathGeo.my.toFixed(1)
+        + ' ' + pathGeo.xr.toFixed(1) + ' ' + pathGeo.y1.toFixed(1);
+      const pathSelector = '.st-line[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"],'
+        + '.st-hit[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"]';
+      svg.querySelectorAll(pathSelector).forEach(path => path.setAttribute('d', pathD));
     });
     const prog = spClamp(bestRaw, 0, 1);
     let g = list.find(x => x.key === c.key) || best;
