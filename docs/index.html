@@ -4523,9 +4523,53 @@ function startSpiderZigZagPatrol(bars) {
     spider.insertBefore(leg, spider.firstChild);
     legs.push(leg);
   }
+  // Mỗi pivot ZHigh/ZLow có một "con mồi" riêng: chấm sáng + nhãn +H/+L.
+  // Đây chỉ là dấu mồi tĩnh, không tạo đường tơ hay hiệu ứng bắn tơ.
+  const preyGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  preyGroup.setAttribute('class', 'sp-patrol-prey-group');
+  let preyMarkers = [];
+  const syncPreyMarkers = () => {
+    preyGroup.replaceChildren();
+    preyMarkers = route.map(point => {
+      const marker = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      marker.setAttribute('class', 'sp-patrol-prey');
+      const glow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      glow.setAttribute('r', '8');
+      glow.setAttribute('fill', 'none');
+      glow.setAttribute('stroke', '#ffd166');
+      glow.setAttribute('stroke-width', '1.7');
+      glow.setAttribute('class', 'sp-prey-glow');
+      const core = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      core.setAttribute('r', '3');
+      core.setAttribute('fill', '#fff1a8');
+      core.setAttribute('stroke', '#d99a32');
+      core.setAttribute('stroke-width', '1.1');
+      const tag = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      tag.setAttribute('class', 'sp-prey-tag');
+      tag.setAttribute('transform', 'translate(7 -13)');
+      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      bg.setAttribute('x', '0'); bg.setAttribute('y', '-8');
+      bg.setAttribute('width', '22'); bg.setAttribute('height', '14');
+      bg.setAttribute('rx', '4');
+      bg.setAttribute('fill', '#17212b');
+      bg.setAttribute('stroke', '#ffd166');
+      bg.setAttribute('stroke-width', '1');
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', '11'); label.setAttribute('y', '2');
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('font-size', '8');
+      label.setAttribute('font-weight', '800');
+      label.setAttribute('fill', '#ffe39a');
+      label.textContent = point.type === 'H' ? '+H' : '+L';
+      tag.append(bg, label);
+      marker.append(glow, core, tag);
+      preyGroup.appendChild(marker);
+      return marker;
+    });
+  };
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
-  // Chế độ tuần tra chỉ có nhện bò, tuyệt đối không tạo tơ/đường phân kỳ.
-  svg.replaceChildren(spider);
+  // Chế độ tuần tra có nhện và mồi tại mọi pivot; tuyệt đối không tạo tơ/bắn tơ.
+  svg.replaceChildren(preyGroup, spider);
   let lastPaintAt = 0;
   let route = [];
   let routeKey = '';
@@ -4550,6 +4594,7 @@ function startSpiderZigZagPatrol(bars) {
       routeKey = key;
       route = nextRoute;
       routeStarted = performance.now();
+      syncPreyMarkers();
     }
     segmentStarts = [];
     routeLength = 0;
@@ -4576,6 +4621,12 @@ function startSpiderZigZagPatrol(bars) {
     rebuildRoute();
     const coords = route._coords || [];
     if (coords.length >= 2 && routeLength > 0) {
+      preyMarkers.forEach((marker, i) => {
+        const point = coords[i];
+        if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+          marker.setAttribute('transform', 'translate('+point.x+' '+point.y+')');
+        }
+      });
       const width=Math.max(1,stage.clientWidth), height=Math.max(1,stage.clientHeight);
       svg.setAttribute('viewBox','0 0 '+width+' '+height);
       svg.setAttribute('width',width); svg.setAttribute('height',height);
