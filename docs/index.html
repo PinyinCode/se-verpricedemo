@@ -3650,7 +3650,10 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
       ? (radarLink.phase === 'danger' ? '#fb8796' : radarLink.phase === 'carry' ? '#ffe08a' : '#8debd1')
       : '#ffc16b';
     spDrawMiniSpider(ctx, sx, sy, 3.8, linkedColor, now / 150, heading + Math.sin(now / 650) * 0.10);
-    if (linkMatches && radarLink.prey) {
+    // Khi chỉ tuần tra ZHigh/ZLow (không có RSI phân kỳ), không hiện nhãn +H/+L
+    // vì đây là ký hiệu bắt mồi của hoạt ảnh phân kỳ, không phải mốc tuần tra.
+    const showPreyTag = linkMatches && radarLink.prey && spiderFxMode !== 'patrol';
+    if (showPreyTag) {
       ctx.save();
       ctx.font = '800 9px system-ui, sans-serif';
       ctx.textAlign = 'left';
