@@ -1519,6 +1519,10 @@ function spCrawlTick(now) {
       const flexY = spClamp(lagY * 0.55 + spring.vy * 0.012, -8, 8);
       pathGeo.mx = (pathGeo.xE + pathGeo.xr) / 2 + flexX;
       pathGeo.my = (pathGeo.y0 + pathGeo.y1) / 2 + 6 + flexY;
+      // Dùng đúng đường cong vừa cập nhật cho cả nét tơ và nhện SL/TP.
+      // Không giữ vmx/vmy cũ (tọa độ đường giá trước đó), nếu không nhện sẽ lệch khỏi sợi tơ.
+      pathGeo.vmx = pathGeo.mx;
+      pathGeo.vmy = pathGeo.my;
       const pathD = 'M' + pathGeo.xE.toFixed(1) + ' ' + pathGeo.y0.toFixed(1)
         + ' Q' + pathGeo.mx.toFixed(1) + ' ' + pathGeo.my.toFixed(1)
         + ' ' + pathGeo.xr.toFixed(1) + ' ' + pathGeo.y1.toFixed(1);
