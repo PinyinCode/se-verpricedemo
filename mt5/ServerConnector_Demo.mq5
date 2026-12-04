@@ -60,6 +60,7 @@ ulong g_lastTodaySent = 0;
 ulong g_lastAccountSent = 0;
 int   g_chartCursor = 0;
 ulong g_candleFullMs[];
+ulong g_candleRetryMs[];
 string g_lastScanPayload = "";
 string g_lastTodaySignalsPayload = "";
 ulong g_lastHistoryPost = 0;
@@ -1000,6 +1001,8 @@ int FindCandleCacheIndex(string key)
    ArrayResize(g_candleDigests, n+1);
    ArrayResize(g_candleFullMs, n+1);
    g_candleFullMs[n] = 0;
+   ArrayResize(g_candleRetryMs, n+1);
+   g_candleRetryMs[n] = 0;
    g_candleKeys[n] = key;
    g_candleDigests[n] = "";
    return n;
@@ -1101,6 +1104,15 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
 
    g_candleDigests[cacheIdx] = digest;
    g_candleBatchCount++;
+
+   // A partial full snapshot is useful, but must not be marked complete.
+   // Retry the missing history after a short cooldown.
+   if(forceFull && copied < want)
+   {
+      Print("[CHART FEED] Partial history ",symbol," ",tfText,
+            ": copied ",copied,"/",want," bars; will retry.");
+      return false;
+   }
    return true;
 }
 
@@ -1120,8 +1132,17 @@ void PublishChartCandles()
       g_chartCursor = (i + 1) % total;
       int cacheIdx = FindCandleCacheIndex(symbols[i] + "|" + timeframes[i]);
       bool forceFull = Due(g_candleFullMs[cacheIdx], MathMax(15, FullCandleSyncSeconds));
-      if(PublishCandleBatch(symbols[i], timeframes[i], ChartTimeframeFromText(timeframes[i]), forceFull) && forceFull)
-         g_candleFullMs[cacheIdx] = GetTickCount64();
+      if(forceFull && !Due(g_candleRetryMs[cacheIdx], 15))
+         forceFull = false;
+
+      bool published = PublishCandleBatch(symbols[i], timeframes[i], ChartTimeframeFromText(timeframes[i]), forceFull);
+      if(forceFull)
+      {
+         if(published)
+            g_candleFullMs[cacheIdx] = GetTickCount64();
+         else
+            g_candleRetryMs[cacheIdx] = GetTickCount64();
+      }
 
       // Day tick xen ke de gia khong bi tre khi gui nen
       BufferAllTicks();
