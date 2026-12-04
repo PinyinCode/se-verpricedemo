@@ -1229,7 +1229,7 @@ function spDrawTradeSilk() {
       const axisText = name + (moneyText ? ' ' + moneyText : '');
       html += '<path class="st-line' + (near ? ' st-near' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
         + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
-        + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g></g>';
+        + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + Math.max(34, psw / 2)).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g></g>';
     });
     let es = spEntry.get(ticket);
     if (!es) { es = { dx: 0, tx: 0, fx: 1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
@@ -1378,24 +1378,8 @@ function spCrawlTick(now) {
   svg.style.display = activeRealDragItem ? 'none' : '';
   if (activeRealDragItem) return;
   const px = Number(latestMarketPrice) > 0 ? Number(latestMarketPrice) : null;
-  // Năng lượng rung: giá nhảy càng mạnh (tính theo pixel) tơ rung càng mạnh, rồi tắt dần.
-  if (px != null) {
-    if (spVib.px > 0 && px !== spVib.px && spGeo.length) {
-      const g0 = spGeo[0], ppp = Math.abs(g0.lvl - g0.entry) > 0 ? Math.abs(g0.y1 - g0.y0) / Math.abs(g0.lvl - g0.entry) : 0;
-      spVib.e = Math.min(1.6, spVib.e + Math.min(1, Math.abs(px - spVib.px) * ppp / 5));
-    }
-    spVib.px = px;
-  }
-  spVib.e *= Math.exp(-dt * 1.5);
-  const vibAmp = 0.7 + 7 * spVib.e, vibW = 11 + 20 * Math.min(1, spVib.e);
-  const lineEls = document.querySelectorAll('#spiderTradeFx .st-line');
-  spGeo.forEach((g, gi) => {
-    const dx = g.xr - g.xE, dy = g.y1 - g.y0, len = Math.max(1, Math.hypot(dx, dy));
-    const off = Math.sin(now / 1000 * vibW + gi * 1.7) * vibAmp * Math.sin(Math.PI * 0.5);
-    g.vmx = g.mx - dy / len * off; g.vmy = g.my + dx / len * off;
-    const el = lineEls[gi];
-    if (el) el.setAttribute('d', 'M' + g.xE.toFixed(1) + ' ' + g.y0.toFixed(1) + ' Q' + g.vmx.toFixed(1) + ' ' + g.vmy.toFixed(1) + ' ' + g.xr.toFixed(1) + ' ' + g.y1.toFixed(1));
-  });
+  // Tơ SL/TP đứng yên, không rung theo biến động giá.
+  spGeo.forEach(g => { g.vmx = g.mx; g.vmy = g.my; });
   const byTicket = new Map();
   spGeo.forEach(g => { if (!byTicket.has(g.ticket)) byTicket.set(g.ticket, []); byTicket.get(g.ticket).push(g); });
   if (!byTicket.size) spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
