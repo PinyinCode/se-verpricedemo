@@ -4509,6 +4509,33 @@ function startSpiderZigZagPatrol(bars) {
     svg.setAttribute('aria-hidden', 'true');
     stage.appendChild(svg);
   }
+
+  // Dấu mồi chỉ xuất hiện khi nhện chạm pivot; không vẽ tơ trong chế độ tuần tra.
+  const preyGlow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  preyGlow.setAttribute('class', 'sp-pivot-anchor');
+  preyGlow.setAttribute('r', '8');
+  const preyCore = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  preyCore.setAttribute('r', '3.2');
+  preyCore.setAttribute('fill', '#fff1a8');
+  preyCore.setAttribute('stroke', '#d99a32');
+  preyCore.setAttribute('stroke-width', '1.2');
+  const preyTag = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  preyTag.setAttribute('class', 'sp-prey-tag');
+  const tagBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  tagBg.setAttribute('x', '0'); tagBg.setAttribute('y', '-9');
+  tagBg.setAttribute('width', '23'); tagBg.setAttribute('height', '15');
+  tagBg.setAttribute('rx', '5');
+  tagBg.setAttribute('fill', '#17212b');
+  tagBg.setAttribute('stroke', '#ffd166');
+  tagBg.setAttribute('stroke-width', '1');
+  const tagText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  tagText.setAttribute('x', '11.5'); tagText.setAttribute('y', '2');
+  tagText.setAttribute('text-anchor', 'middle');
+  tagText.setAttribute('font-size', '9');
+  tagText.setAttribute('font-weight', '800');
+  tagText.setAttribute('fill', '#ffe39a');
+  preyTag.append(tagBg, tagText);
+
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
   spider.innerHTML = '<ellipse class="sp-shot-abdomen" cx="-1.9" cy="0" rx="3.3" ry="2.6"/>'
@@ -4523,53 +4550,9 @@ function startSpiderZigZagPatrol(bars) {
     spider.insertBefore(leg, spider.firstChild);
     legs.push(leg);
   }
-  // Mỗi pivot ZHigh/ZLow có một "con mồi" riêng: chấm sáng + nhãn +H/+L.
-  // Đây chỉ là dấu mồi tĩnh, không tạo đường tơ hay hiệu ứng bắn tơ.
-  const preyGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-  preyGroup.setAttribute('class', 'sp-patrol-prey-group');
-  let preyMarkers = [];
-  const syncPreyMarkers = () => {
-    preyGroup.replaceChildren();
-    preyMarkers = route.map(point => {
-      const marker = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      marker.setAttribute('class', 'sp-patrol-prey');
-      const glow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      glow.setAttribute('r', '8');
-      glow.setAttribute('fill', 'none');
-      glow.setAttribute('stroke', '#ffd166');
-      glow.setAttribute('stroke-width', '1.7');
-      glow.setAttribute('class', 'sp-prey-glow');
-      const core = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      core.setAttribute('r', '3');
-      core.setAttribute('fill', '#fff1a8');
-      core.setAttribute('stroke', '#d99a32');
-      core.setAttribute('stroke-width', '1.1');
-      const tag = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      tag.setAttribute('class', 'sp-prey-tag');
-      tag.setAttribute('transform', 'translate(7 -13)');
-      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      bg.setAttribute('x', '0'); bg.setAttribute('y', '-8');
-      bg.setAttribute('width', '22'); bg.setAttribute('height', '14');
-      bg.setAttribute('rx', '4');
-      bg.setAttribute('fill', '#17212b');
-      bg.setAttribute('stroke', '#ffd166');
-      bg.setAttribute('stroke-width', '1');
-      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      label.setAttribute('x', '11'); label.setAttribute('y', '2');
-      label.setAttribute('text-anchor', 'middle');
-      label.setAttribute('font-size', '8');
-      label.setAttribute('font-weight', '800');
-      label.setAttribute('fill', '#ffe39a');
-      label.textContent = point.type === 'H' ? '+H' : '+L';
-      tag.append(bg, label);
-      marker.append(glow, core, tag);
-      preyGroup.appendChild(marker);
-      return marker;
-    });
-  };
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
-  // Chế độ tuần tra có nhện và mồi tại mọi pivot; tuyệt đối không tạo tơ/bắn tơ.
-  svg.replaceChildren(preyGroup, spider);
+  svg.replaceChildren(preyGlow, preyCore, preyTag, spider);
+
   let lastPaintAt = 0;
   let route = [];
   let routeKey = '';
@@ -4579,22 +4562,15 @@ function startSpiderZigZagPatrol(bars) {
   const rebuildRoute = () => {
     const data = spiderPatrolBars;
     if (!Array.isArray(data) || data.length < 12) return;
-    const pivots = buildSpiderZigZagPivots(data).slice(-7);
-    const last = data[data.length - 1];
-    if (!last || !pivots.length) return;
-    const lastPivot = pivots[pivots.length - 1];
-    // Điểm cuối luôn là high/low của nến mới nhất, chọn phía đối diện pivot cuối.
-    const endType = lastPivot.type === 'H' ? 'L' : 'H';
-    const endPrice = Number(endType === 'H' ? last.high : last.low);
-    const nextRoute = pivots.map(p => ({time:p.time, price:p.price, type:p.type}));
-    if (endPrice > 0) nextRoute.push({time:Number(last.time), price:endPrice, type:endType});
+    // Chỉ dùng các pivot ZigZag đã xác nhận, không lấy high/low nến đang chạy làm mồi.
+    const nextRoute = buildSpiderZigZagPivots(data).slice(-8)
+      .map(p => ({time:p.time, price:p.price, type:p.type}));
     if (nextRoute.length < 2) return;
     const key = nextRoute.map(p => [p.time,p.price,p.type].join(':')).join('|');
     if (key !== routeKey) {
       routeKey = key;
       route = nextRoute;
       routeStarted = performance.now();
-      syncPreyMarkers();
     }
     segmentStarts = [];
     routeLength = 0;
@@ -4613,6 +4589,19 @@ function startSpiderZigZagPatrol(bars) {
     }
     route._coords = coords;
   };
+  const pointAtDistance = (coords, distance) => {
+    for (let i=1;i<coords.length;i++) {
+      const a=coords[i-1], b=coords[i];
+      const start=segmentStarts[i-1]||0;
+      const len=Math.hypot(b.x-a.x,b.y-a.y);
+      if (distance<=start+len || i===coords.length-1) {
+        const t=len>0?Math.max(0,Math.min(1,(distance-start)/len)):1;
+        return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,
+          angle:Math.atan2(b.y-a.y,b.x-a.x)};
+      }
+    }
+    return {x:coords[0].x,y:coords[0].y,angle:0};
+  };
   rebuildRoute();
   const tick = now => {
     if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
@@ -4621,69 +4610,73 @@ function startSpiderZigZagPatrol(bars) {
     rebuildRoute();
     const coords = route._coords || [];
     if (coords.length >= 2 && routeLength > 0) {
-      preyMarkers.forEach((marker, i) => {
-        const point = coords[i];
-        if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
-          marker.setAttribute('transform', 'translate('+point.x+' '+point.y+')');
-        }
-      });
       const width=Math.max(1,stage.clientWidth), height=Math.max(1,stage.clientHeight);
       svg.setAttribute('viewBox','0 0 '+width+' '+height);
       svg.setAttribute('width',width); svg.setAttribute('height',height);
-      // Tốc độ bò chậm, khoảng 22px/giây; dừng ngắn ở từng đỉnh/đáy.
-      const travelMs=Math.max(4200,routeLength/22*1000);
-      const pauseMs=650;
-      const elapsed=now-routeStarted;
-      // Bò tới nến hiện tại, nghỉ ngắn, quay ngược về pivot đầu rồi lặp lại.
-      const cycleMs=travelMs*2+pauseMs*2;
-      const phase=elapsed%cycleMs;
-      let distance=0, moving=true, forward=true;
-      if(phase<travelMs){
-        distance=routeLength*(phase/travelMs);
-      }else if(phase<travelMs+pauseMs){
-        distance=routeLength; moving=false;
-      }else if(phase<travelMs*2+pauseMs){
-        forward=false;
-        distance=routeLength*(1-(phase-travelMs-pauseMs)/travelMs);
-      }else{
-        forward=false; moving=false; distance=0;
+
+      // Mỗi vòng: bò từ pivot gốc tới một pivot kế tiếp, chạm/bắt mồi,
+      // rồi mang mồi quay lại đúng pivot gốc như chu trình nhện phân kỳ.
+      const targets = [];
+      for(let i=1;i<coords.length;i++) {
+        const targetDistance=(segmentStarts[i-1]||0)+Math.hypot(
+          coords[i].x-coords[i-1].x,coords[i].y-coords[i-1].y);
+        if(targetDistance>0) targets.push({index:i,distance:targetDistance,type:route[i].type});
       }
-      let x=coords[0].x,y=coords[0].y,angle=0;
-      for(let idx=1;idx<coords.length;idx++){
-        const a=coords[idx-1],b=coords[idx];
-        const segStart=segmentStarts[idx-1]||0;
-        const len=Math.hypot(b.x-a.x,b.y-a.y);
-        if(distance<=segStart+len || idx===coords.length-1){
-          const t=len>0?Math.max(0,Math.min(1,(distance-segStart)/len)):1;
-          x=a.x+(b.x-a.x)*t;
-          y=a.y+(b.y-a.y)*t;
-          angle=Math.atan2(b.y-a.y,b.x-a.x)+(forward?0:Math.PI);
-          break;
+      if(targets.length) {
+        const contactMs=620;
+        const durations=targets.map(t=>{
+          const travel=Math.max(1800,t.distance/22*1000);
+          return {travel,contact:contactMs,carry:travel,total:travel*2+contactMs};
+        });
+        const cycleMs=durations.reduce((sum,d)=>sum+d.total,0);
+        let phaseTime=(now-routeStarted)%cycleMs;
+        let selected=0;
+        for(let i=0;i<durations.length;i++) {
+          if(phaseTime<durations[i].total){selected=i;break;}
+          phaseTime-=durations[i].total;
         }
+        const target=targets[selected], timing=durations[selected];
+        const outbound=phaseTime<timing.travel;
+        const touching=phaseTime>=timing.travel && phaseTime<timing.travel+timing.contact;
+        const carrying=phaseTime>=timing.travel+timing.contact;
+        let distance=outbound
+          ? target.distance*(phaseTime/timing.travel)
+          : carrying
+            ? target.distance*(1-(phaseTime-timing.travel-timing.contact)/timing.carry)
+            : target.distance;
+        const pos=pointAtDistance(coords,distance);
+        const home=coords[0], targetPoint=coords[target.index];
+        const moving=outbound||carrying;
+        const angle=carrying?pos.angle+Math.PI:pos.angle;
+        spider.setAttribute('transform','translate('+(pos.x+Math.sin(now/120)*.25)+' '+(pos.y+Math.cos(now/140)*.25)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
+        const legPhase=now/(moving?90:150);
+        legs.forEach((leg,i)=>{
+          const side=i<4?1:-1,k=i%4;
+          const sw=Math.sin(legPhase+k*Math.PI/2+(side>0?Math.PI:0))*(moving?.5:.18);
+          const a=Math.PI/2+[-.75,-.3,.2,.65][k]+sw;
+          const hx=[2.4,.9,-.7,-2.2][k],hy=side*1.8;
+          const mx=hx+4.2*Math.cos(a),my=hy+side*4.2*Math.sin(a);
+          const a2=a+.75,fx=mx+3.8*Math.cos(a2),fy=my+side*3.8*Math.sin(a2);
+          leg.setAttribute('d','M'+hx+' '+hy+' L'+mx.toFixed(2)+' '+my.toFixed(2)+' L'+fx.toFixed(2)+' '+fy.toFixed(2));
+        });
+
+        // Pivot chỉ phát sáng đúng lúc nhện chạm; nhãn +H/+L theo nhện khi tha mồi về.
+        preyGlow.setAttribute('cx',targetPoint.x);
+        preyGlow.setAttribute('cy',targetPoint.y);
+        preyCore.setAttribute('cx',targetPoint.x);
+        preyCore.setAttribute('cy',targetPoint.y);
+        preyGlow.style.opacity=touching?'1':'0';
+        preyCore.style.opacity=touching?'1':'0';
+        preyGlow.classList.toggle('sp-anchor-hit',touching);
+        tagText.textContent=target.type==='H'?'+H':'+L';
+        preyTag.setAttribute('transform','translate('+(pos.x+7)+' '+(pos.y-10)+')');
+        preyTag.style.opacity=(touching||carrying)?'1':'0';
+        spiderSharedLink={
+          active:true,symbol,phase:touching?'target':carrying?'carry':'approach',
+          progress:target.distance?distance/target.distance:0,
+          prey:target.type==='H'?'+H':'+L'
+        };
       }
-      if(!moving){
-        if(forward){x=coords[coords.length-1].x;y=coords[coords.length-1].y;}
-        else{x=coords[0].x;y=coords[0].y;}
-      }
-            const legPhase=now/(moving?90:150);
-      spider.setAttribute('transform','translate('+(x+Math.sin(now/120)*.25)+' '+(y+Math.cos(now/140)*.25)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
-      legs.forEach((leg,i)=>{
-        const side=i<4?1:-1,k=i%4;
-        const sw=Math.sin(legPhase+k*Math.PI/2+(side>0?Math.PI:0))*(moving?.5:.18);
-        const a=Math.PI/2+[-.75,-.3,.2,.65][k]+sw;
-        const hx=[2.4,.9,-.7,-2.2][k],hy=side*1.8;
-        const mx=hx+4.2*Math.cos(a),my=hy+side*4.2*Math.sin(a);
-        const a2=a+.75,fx=mx+3.8*Math.cos(a2),fy=my+side*3.8*Math.sin(a2);
-        leg.setAttribute('d','M'+hx+' '+hy+' L'+mx.toFixed(2)+' '+my.toFixed(2)+' L'+fx.toFixed(2)+' '+fy.toFixed(2));
-      });
-      let patrolTargetIndex = forward ? coords.length - 1 : 0;
-      for(let i=1;i<coords.length;i++){
-        const segEnd=(segmentStarts[i-1]||0)+Math.hypot(coords[i].x-coords[i-1].x,coords[i].y-coords[i-1].y);
-        if(distance<=segEnd || i===coords.length-1){patrolTargetIndex=forward?i:i-1;break;}
-      }
-      if(!moving) patrolTargetIndex = forward ? coords.length - 1 : 0;
-      const patrolTarget = route[patrolTargetIndex] || route[0];
-      spiderSharedLink={active:true,symbol,phase:'patrol',progress:routeLength?distance/routeLength:0,prey:patrolTarget?.type==='H'?'+H':'+L'};
     }
     spiderFxFrame=requestAnimationFrame(tick);
   };
