@@ -4136,7 +4136,8 @@ function drawSpiderTradePreview(item) {
   const moneyText = money === null ? item.key.toUpperCase() : item.key.toUpperCase() + ' ' + (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
   const psCenterX = hostRect.left - stageRect.left + hostRect.width - psw / 2;
   appendSpiderAxisLabel(group, psCenterX, y1, item.key, moneyText, psw, item.ticket);
-  if (!ghost) {
+  const createGhost = !ghost;
+  if (createGhost) {
     ghost = document.createElementNS(ns, 'g');
     ghost.setAttribute('class', 'st-spider st-preview-spider');
   }
@@ -4149,12 +4150,17 @@ function drawSpiderTradePreview(item) {
   if (!walkStyle) {
     walkStyle = document.createElement('style');
     walkStyle.id = 'stPreviewSpiderWalkStyle';
-    walkStyle.textContent = '@keyframes stPreviewLegA{0%,100%{transform:rotate(-19deg)}50%{transform:rotate(19deg)}}@keyframes stPreviewLegB{0%,100%{transform:rotate(17deg)}50%{transform:rotate(-17deg)}}.st-preview-spider .sp-fem,.st-preview-spider .sp-tibx{transform-box:fill-box;transform-origin:center;animation:stPreviewLegA .19s ease-in-out infinite}.st-preview-spider .sp-fem:nth-of-type(2n),.st-preview-spider .sp-tibx:nth-of-type(2n){animation-name:stPreviewLegB}.st-preview-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.65)) drop-shadow(0 0 5px rgba(96,165,250,.95)) drop-shadow(0 0 9px rgba(59,130,246,.55))}';
+    walkStyle.textContent = '@keyframes stPreviewLegA{0%,100%{transform:rotate(-19deg)}50%{transform:rotate(19deg)}}@keyframes stPreviewLegB{0%,100%{transform:rotate(17deg)}50%{transform:rotate(-17deg)}}.st-preview-spider .sp-fem,.st-preview-spider .sp-tibx{transform-box:fill-box;transform-origin:center;animation:stPreviewLegA .19s ease-in-out infinite}.st-preview-spider .sp-preview-leg:nth-of-type(2n){animation-name:stPreviewLegB}.st-preview-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.65)) drop-shadow(0 0 5px rgba(96,165,250,.95)) drop-shadow(0 0 9px rgba(59,130,246,.55))}';
     document.head.appendChild(walkStyle);
   }
-  ghost.innerHTML = typeof spSpiderMarkup === 'function'
-    ? '<g transform="scale(1.7)">' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#f8fafc', abdFill: '#dbeafe', headFill: '#f8fafc' })) + '</g>'
-    : '<path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/>';
+  // Chỉ tạo markup một lần. Gán innerHTML trong từng pointermove sẽ huỷ các
+  // path chân cũ và dựng path mới, khiến animation luôn bị reset về frame đầu.
+  if (createGhost) {
+    const markup = typeof spSpiderMarkup === 'function'
+      ? spSpiderMarkup({ legStroke: '#f8fafc', abdFill: '#dbeafe', headFill: '#f8fafc' })
+      : '<path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/>';
+    ghost.innerHTML = '<g transform="scale(1.7)">' + markup + '</g>';
+  }
   if (!ghost.parentNode) group.appendChild(ghost);
 }
 function updateRealDragAtClientY(clientY) {
