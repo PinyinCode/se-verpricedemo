@@ -3481,7 +3481,26 @@ function spNewsLine() {
   if (!next) return { text:'Đã cài ' + all.length + ' mốc · hiện không có tin sắp tới cho mã này', state:'ok' };
   const when = new Date(next.timeMs).toLocaleTimeString('vi-VN', { timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit' });
   const mins = Math.max(0, Math.round((next.timeMs - now) / 60000));
-  return { text:(mins <= 30 ? 'SẮP CÓ TIN ' : 'Tin tiếp theo ') + when + ' · ' + mins + 'p · ' + String(next.currency || '') + ' · ' + String(next.title || 'Tin kinh tế'), state:mins <= 30 ? 'warn' : '' };
+  const days = Math.floor(mins / 1440), hours = Math.floor((mins % 1440) / 60), remain = mins % 60;
+  const duration = [days ? days + ' ngày' : '', hours ? hours + ' giờ' : '', remain && !days ? remain + ' phút' : ''].filter(Boolean).join(' ');
+  return { text:(mins <= 30 ? 'SẮP CÓ TIN ' : 'Tin tiếp theo ') + when + ' · còn ' + (duration || 'dưới 1 phút') + ' · ' + String(next.currency || '') + ' · ' + String(next.title || 'Tin kinh tế'), state:mins <= 30 ? 'warn' : '' };
+}
+function spGreetingLine() {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', weekday:'long', hour:'2-digit', hourCycle:'h23' }).formatToParts(now);
+  const day = parts.find(p => p.type === 'weekday')?.value || '';
+  const hour = Number(parts.find(p => p.type === 'hour')?.value || 0);
+  const days = { Monday:'thứ Hai', Tuesday:'thứ Ba', Wednesday:'thứ Tư', Thursday:'thứ Năm', Friday:'thứ Sáu', Saturday:'thứ Bảy', Sunday:'Chủ nhật' };
+  if (hour >= 4 && hour < 10) return { state:'CHÀO BUỔI SÁNG', text:'Chào buổi sáng! Hôm nay là ' + (days[day] || day) };
+  return null;
+}
+function spWeekendLine() {
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', weekday:'short' }).format(new Date());
+  if (day !== 'Sat' && day !== 'Sun') return null;
+  const select = $('symbol');
+  const symbols = [...(select?.options || [])].map(o => String(o.value || '').toUpperCase()).filter(Boolean);
+  const crypto = symbols.filter(s => /BTC|ETH|LTC|XRP|SOL|DOGE|ADA|BNB|DOT|AVAX/.test(s));
+  return { state:'CUỐI TUẦN', text:'Nay là cuối tuần, Forex tạm nghỉ' + (crypto.length ? ' · còn ' + crypto.join(', ') + ' giao dịch' : ' · chỉ các thị trường hoạt động 24/7 còn giao dịch'), kind:'weekend' };
 }
 function spRefreshNewsStateFromSettings() {
   const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
@@ -3493,6 +3512,7 @@ function spSpiderChat(panel, mood) {
   if (!stateEl || !moodEl) return;
   spRefreshNewsStateFromSettings();
   const session = spMarketSessionLine(), news = spNewsLine(), divergence = spDivergenceChatLines();
+  const greeting = spGreetingLine(), weekend = spWeekendLine();
   const activeRt = [latest, latestRealtimeSignal, ...(Array.isArray(rtSignals) ? rtSignals : [])]
     .filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
       (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) >= -60 &&
@@ -3500,6 +3520,8 @@ function spSpiderChat(panel, mood) {
     .sort((a,b) => Number(b.signal_time) - Number(a.signal_time))[0];
   const realtime = spRealtimeChatLines(activeRt);
   const messages = [
+    ...(greeting ? [{ ...greeting, kind:'greeting' }] : []),
+    ...(weekend ? [{ ...weekend, kind:'weekend' }] : []),
     { state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' },
     ...realtime.map(text => ({ state:'TÍN HIỆU RT', text, kind:'realtime' })),
     ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
