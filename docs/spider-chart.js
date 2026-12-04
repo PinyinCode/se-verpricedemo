@@ -1,0 +1,2215 @@
+/* Spider Chart module
+ * Phụ trách panel/radar, chat, spider trên chart, tơ SL/TP và animation.
+ * Dùng global bindings của index.html để giữ tương thích với chart hiện tại.
+ */
+// ===== Spider+ : radar điểm, checklist, timeline, tâm trạng nhện, tơ entry/SL/TP =====
+const SP_LS = { collapsed: 'spiderCollapsed', tab: 'spiderTab' };
+const spStore = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (_) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+};
+let spCollapsed = spStore.get(SP_LS.collapsed, '0') === '1';
+let spTab = ['radar', 'check', 'today', 'scan'].includes(spStore.get(SP_LS.tab, 'radar')) ? spStore.get(SP_LS.tab, 'radar') : 'radar';
+let spNews = null;               // trạng thái chặn tin từ /api/news/status
+let spNewsEvents = null;
+let spNewsFeedMeta = null;
+let spLatest = null, spList = [];
+const spPool = new Map();        // tín hiệu hôm nay đã thấy (mọi mã), khóa theo signalKey
+const SP_TF_SEC = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+
+function spiderSkeleton() {
+  return '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>'
+    + '<b class="sp-title">SPIDER SCANNER</b><span class="sp-badge"></span><span class="sp-state">ĐANG QUÉT</span>'
+    + '<button type="button" class="sp-min-toggle sp-act" aria-label="Thu gọn / mở rộng">−</button>'
+    + '<button type="button" class="sp-view-toggle" aria-label="Chuyển sang nến D1">D1</button></div>'
+    + '<div class="sp-scan"></div>'
+    + '<div class="sp-body">'
+    + '<div class="sp-mood"></div>'
+    + '<div class="sp-main"><b class="sp-dir">—</b><span class="sp-sym">—</span><span class="sp-type">—</span></div>'
+    + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Radar</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay</button><button type="button" class="sp-tab sp-act" data-tab="scan">Quét mã</button></div>'
+    + '<div class="sp-pane" data-pane="radar"><canvas class="sp-radar"></canvas>'
+    + '<div class="sp-gauge"><div class="sp-gauge-bar"><div class="sp-gauge-fill"></div><div class="sp-gauge-mark"></div></div><div class="sp-gauge-txt"><span class="sp-g-left">—</span><span class="sp-g-right">—</span></div></div>'
+    + '<div class="sp-symbol-wrap"><span class="sp-symbol-label">SYMBOL</span><button type="button" class="sp-symbol-step sp-act" data-symbol-step="-1" aria-label="Cặp tiền trước">‹</button><select class="sp-symbol-picker" aria-label="Chọn cặp tiền"></select><button type="button" class="sp-symbol-step sp-act" data-symbol-step="1" aria-label="Cặp tiền tiếp theo">›</button></div></div>'
+    + '<div class="sp-pane" data-pane="check"><div class="sp-checks"></div><div class="sp-verdict">—</div></div>'
+    + '<div class="sp-pane" data-pane="today"><div class="sp-line"></div><div class="sp-sum sp-sum-sig">—</div><div class="sp-res"></div><div class="sp-sum sp-sum-res">—</div></div>'
+    + '<div class="sp-pane" data-pane="scan"><div class="sp-scanlist"></div><div class="sp-sum sp-sum-scan">—</div></div>'
+    + '</div>';
+}
+
+const spNum = v => { const n = Number(v); return v !== null && v !== undefined && v !== '' && Number.isFinite(n) ? n : null; };
+const spClamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const spColor = s => s == null ? '#5b6b82' : s >= 0.7 ? '#27c995' : s >= 0.45 ? '#e0a33a' : '#f06b7e';
+const spHour7 = () => new Date(Date.now() + 7 * 3600e3).getUTCHours();
+const SP_SESSION_CONFIG = [
+  { key:'asia', name:'Á', zone:'Asia/Tokyo', open:9, close:18 },
+  { key:'europe', name:'Âu', zone:'Europe/London', open:8, close:17 },
+  { key:'us', name:'Mỹ', zone:'America/New_York', open:8, close:17 }
+];
+const SP_SESSION_CLOCKS = Object.fromEntries(SP_SESSION_CONFIG.map(x => [x.key,
+  new Intl.DateTimeFormat('en-GB', { timeZone:x.zone, weekday:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23' })
+]));
+function spSessionParts(session, date) {
+  const parts = SP_SESSION_CLOCKS[session.key].formatToParts(date);
+  const get = k => parts.find(p => p.type === k)?.value || '';
+  return { day:get('weekday'), minute:Number(get('hour')) * 60 + Number(get('minute')) };
+}
+function spSessionText(session, now) {
+  const p = spSessionParts(session, now), weekday = p.day !== 'Sat' && p.day !== 'Sun';
+  const open = session.open * 60, close = session.close * 60;
+  if (weekday && p.minute >= open && p.minute < close) {
+    const left = close - p.minute;
+    if (left <= 45) return { text:session.name + ' sắp hết phiên', state:'warn' };
+    if (p.minute - open < 30) return { text:session.name + ' vừa mở phiên', state:'ok' };
+    return { text:session.name + ' đang mở', state:'ok' };
+  }
+  let until = null;
+  for (let d = 0; d <= 7; d++) {
+    const fp = spSessionParts(session, new Date(now.getTime() + d * 86400000));
+    if (fp.day === 'Sat' || fp.day === 'Sun') continue;
+    const delta = d * 1440 + session.open * 60 - p.minute;
+    if (delta > 0) { until = delta; break; }
+  }
+  if (until != null && until <= 60) return { text:session.name + ' mở sau ' + Math.max(1, Math.round(until)) + 'p', state:'warn' };
+  return { text:session.name + ' đã đóng', state:'' };
+}
+function spMarketSessionLine() {
+  const states = SP_SESSION_CONFIG.map(x => spSessionText(x, new Date()));
+  const chosen = states.filter(x => x.state === 'ok' || x.state === 'warn');
+  const show = chosen.length ? chosen : states;
+  return { text:'Phiên: ' + show.map(x => x.text).join(' · '), state:show.some(x => x.state === 'warn') ? 'warn' : show.some(x => x.state === 'ok') ? 'ok' : '' };
+}
+function spSettingsNewsEvents() {
+  const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
+  let events = settings.news_events_json;
+  if (typeof events === 'string') { try { events = JSON.parse(events); } catch (_) { events = []; } }
+  return Array.isArray(events) ? events.map(e => ({
+    ...e,
+    timeMs: Date.parse(e && e.time ? e.time : '')
+  })).filter(e => Number.isFinite(e.timeMs)) : [];
+}
+function spRelevantNewsEvents() {
+  const sym = String($('symbol')?.value || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const currencies = sym.length >= 6 ? [sym.slice(0,3), sym.slice(3,6)] : null;
+  return spSettingsNewsEvents().filter(e => {
+    const cur = String(e.currency || '').toUpperCase();
+    return e.timeMs >= Date.now() - 10 * 60000 && (!currencies || cur === 'ALL' || currencies.includes(cur));
+  }).sort((a,b) => a.timeMs - b.timeMs);
+}
+function spNewsLine() {
+  const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : null;
+  if (!settings || !Object.prototype.hasOwnProperty.call(settings, 'news_events_json'))
+    return { text:'Chưa đọc được lịch tin trong Settings', state:'warn' };
+  const all = spSettingsNewsEvents(), relevant = spRelevantNewsEvents();
+  if (!all.length) return { text:'Settings chưa cài mốc lịch tin nào', state:'ok' };
+  if (!settings.news_filter_enabled)
+    return { text:'Đã cài ' + all.length + ' mốc lịch tin · bộ lọc tin đang tắt', state:'warn' };
+  const before = Math.max(0, Number(settings.news_block_before_min) || 0);
+  const after = Math.max(0, Number(settings.news_block_after_min) || 0);
+  const now = Date.now();
+  const active = relevant.find(e => now >= e.timeMs - before * 60000 && now <= e.timeMs + after * 60000);
+  if (active) return { text:'ĐANG TRONG KHUNG CHẶN · ' + String(active.currency || '') + ' · ' + String(active.title || 'Tin kinh tế'), state:'bad' };
+  const next = relevant.find(e => e.timeMs > now);
+  if (!next) return { text:'Đã cài ' + all.length + ' mốc · hiện không có tin sắp tới cho mã này', state:'ok' };
+  const when = new Date(next.timeMs).toLocaleTimeString('vi-VN', { timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit' });
+  const mins = Math.max(0, Math.round((next.timeMs - now) / 60000));
+  const days = Math.floor(mins / 1440), hours = Math.floor((mins % 1440) / 60), remain = mins % 60;
+  const duration = [days ? days + ' ngày' : '', hours ? hours + ' giờ' : '', remain && !days ? remain + ' phút' : ''].filter(Boolean).join(' ');
+  return { text:(mins <= 30 ? 'SẮP CÓ TIN ' : 'Tin tiếp theo ') + when + ' · còn ' + (duration || 'dưới 1 phút') + ' · ' + String(next.currency || '') + ' · ' + String(next.title || 'Tin kinh tế'), state:mins <= 30 ? 'warn' : '' };
+}
+function spGreetingLine() {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', weekday:'long', hour:'2-digit', hourCycle:'h23' }).formatToParts(now);
+  const day = parts.find(p => p.type === 'weekday')?.value || '';
+  const hour = Number(parts.find(p => p.type === 'hour')?.value || 0);
+  const days = { Monday:'thứ Hai', Tuesday:'thứ Ba', Wednesday:'thứ Tư', Thursday:'thứ Năm', Friday:'thứ Sáu', Saturday:'thứ Bảy', Sunday:'Chủ nhật' };
+  if (hour >= 4 && hour < 10) return { state:'CHÀO BUỔI SÁNG', text:'Chào buổi sáng! Hôm nay là ' + (days[day] || day) };
+  return null;
+}
+function spWeekendLine() {
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', weekday:'short' }).format(new Date());
+  if (day !== 'Sat' && day !== 'Sun') return null;
+  const select = $('symbol');
+  const symbols = [...(select?.options || [])].map(o => String(o.value || '').toUpperCase()).filter(Boolean);
+  const crypto = symbols.filter(s => /BTC|ETH|LTC|XRP|SOL|DOGE|ADA|BNB|DOT|AVAX/.test(s));
+  return { state:'CUỐI TUẦN', text:'Nay là cuối tuần, Forex tạm nghỉ' + (crypto.length ? ' · còn ' + crypto.join(', ') + ' giao dịch' : ' · chỉ các thị trường hoạt động 24/7 còn giao dịch'), kind:'weekend' };
+}
+function spRefreshNewsStateFromSettings() {
+  const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
+  const line = spNewsLine();
+  spNews = { blocked:line.state === 'bad', reason:line.state === 'bad' ? line.text : '', detail:line.text };
+}
+function spTradeChatLines() {
+  const positions = Array.isArray(chartOpenPositions) ? chartOpenPositions : [];
+  const pending = Array.isArray(chartPendingOrders) ? chartPendingOrders : [];
+  const lines = [];
+  if (positions.length) {
+    const net = positions.reduce((sum, p) => sum + (Number.isFinite(Number(p.profit)) ? Number(p.profit) : 0), 0);
+    const symbols = [...new Set(positions.map(p => String(p.symbol || '').toUpperCase()).filter(Boolean))];
+    const buys = positions.filter(p => {
+      const d = String(p.type || p.direction || p.side || '').toUpperCase();
+      return d === 'BUY' || d === 'POSITION_TYPE_BUY' || d === '0' || Number(p.type) === 0;
+    }).length;
+    const sells = positions.filter(p => {
+      const d = String(p.type || p.direction || p.side || '').toUpperCase();
+      return d === 'SELL' || d === 'POSITION_TYPE_SELL' || d === '1' || Number(p.type) === 1;
+    }).length;
+    lines.push('Nhện đang chăm ' + positions.length + ' vị thế trên ' + symbols.slice(0, 4).join(', ') + (symbols.length > 4 ? ' và các mã khác' : '') + '.');
+    lines.push('Sổ lệnh hiện ' + (net > 0 ? 'đang xanh +' : net < 0 ? 'đang đỏ ' : 'đang cân bằng ') + net.toFixed(2) + ' USD · BUY ' + buys + ' / SELL ' + sells + '.');
+    const best = [...positions].sort((a,b) => (Number(b.profit)||0) - (Number(a.profit)||0))[0];
+    if (best) lines.push('Con nhện đang để mắt tới ' + String(best.symbol || 'vị thế') + ' · P/L ' + ((Number(best.profit)||0) > 0 ? '+' : '') + (Number(best.profit)||0).toFixed(2) + ' USD.');
+    const protectedCount = positions.filter(p => {
+      const d = String(p.type || p.direction || p.side || '').toUpperCase();
+      const buy = d === 'BUY' || d === 'POSITION_TYPE_BUY' || d === '0' || Number(p.type) === 0;
+      const sell = d === 'SELL' || d === 'POSITION_TYPE_SELL' || d === '1' || Number(p.type) === 1;
+      const entry = Number(p.entry), sl = Number(p.sl);
+      return entry > 0 && sl > 0 && ((buy && sl >= entry) || (sell && sl <= entry));
+    }).length;
+    if (protectedCount) lines.push(protectedCount + ' vị thế đã có SL ở vùng bảo vệ entry · nhện vẫn tiếp tục theo dõi.');
+    if (pending.length) lines.push('Ngoài vị thế đang chạy, còn ' + pending.length + ' lệnh chờ đang nằm trên lưới.');
+    return lines;
+  }
+  if (pending.length) {
+    const symbols = [...new Set(pending.map(p => String(p.symbol || '').toUpperCase()).filter(Boolean))];
+    return [
+      'Chưa có vị thế khớp, nhưng ' + pending.length + ' lệnh chờ vẫn đang đợi trên ' + symbols.slice(0,4).join(', ') + '.',
+      'Nhện đang canh các mức giá chờ · chưa có lệnh nào khớp thì chưa có P/L thả nổi.'
+    ];
+  }
+  return [];
+}
+function spQuietMarketChatLines() {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', weekday:'long', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(now);
+  const get = k => parts.find(p => p.type === k)?.value || '';
+  const weekday = get('weekday'), hour = Number(get('hour')), minute = get('minute');
+  const symbol = String($('symbol')?.value || 'mã đang xem').toUpperCase();
+  const d1 = spD1Trend();
+  const count = spPool.size;
+  const lines = [];
+  if (hour >= 0 && hour < 4) lines.push('Đêm đã sâu rồi · nhện vẫn kiên nhẫn quan sát, không phải chuyển động nào cũng đáng giăng tơ.');
+  else if (hour >= 10 && hour < 12) lines.push('Buổi sáng đang trôi qua · nhện rà lại nhịp giá trước khi thị trường sôi động hơn.');
+  else if (hour >= 12 && hour < 14) lines.push('Đến giờ nghỉ trưa · nhện tranh thủ đọc lại dấu chân giá trên biểu đồ.');
+  else if (hour >= 17 && hour < 20) lines.push('Buổi tối bắt đầu · dòng tiền Âu-Mỹ có thể làm nhịp thị trường đổi khác.');
+  else if (hour >= 20 || hour < 1) lines.push('Phiên Mỹ đang là tâm điểm · nhện chú ý biến động, nhưng không vội kết luận.');
+  else lines.push('Nhện đang tuần tra ' + symbol + ' · chờ giá để lại dấu chân rõ ràng hơn.');
+  lines.push(d1 === 'UP' ? 'Khung ngày đang nghiêng lên · nhện ghi nhận xu hướng, vẫn cần giá xác nhận ở khung nhỏ.'
+    : d1 === 'DOWN' ? 'Khung ngày đang nghiêng xuống · nhện ghi nhận áp lực giảm, chưa tự suy diễn điểm vào.'
+    : d1 === 'FLAT' ? 'D1 đang khá phẳng · thị trường có vẻ đang kể câu chuyện giằng co.'
+    : 'Nhện đang chờ thêm dữ liệu D1 để đọc bức tranh lớn.');
+  lines.push(count ? 'Hôm nay nhện đã lưu ' + count + ' dấu hiệu phân kỳ · đang phân loại tín hiệu mới và tín hiệu cũ.'
+    : 'Tấm lưới hôm nay còn yên ắng · nhện đang dò pivot, vùng giá và nhịp RSI.');
+  lines.push('Mỗi cây nến là một manh mối · nhện không cần đoán trước, chỉ cần đọc đúng điều giá đang thể hiện.');
+  lines.push('Không có lệnh cũng là một trạng thái bình thường · nhện vẫn có việc: quan sát, ghi nhớ và chờ xác nhận.');
+  if (weekday === 'Friday' && hour >= 20) lines.push('Thứ Sáu về cuối ngày · nhện kiểm tra lịch cuối tuần trước khi thị trường đóng cửa.');
+  return lines;
+}
+function spSpiderChat(panel, mood) {
+  const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
+  if (!stateEl || !moodEl) return;
+
+  // Đọc từng nguồn độc lập trước khi tạo hàng đợi; nguồn lỗi/thiếu dữ liệu bị bỏ qua.
+  const readSection = (name, reader, validate) => {
+    try {
+      const value = reader();
+      return validate(value) ? value : null;
+    } catch (e) {
+      console.warn('Spider chat bỏ qua mục ' + name + ':', e);
+      return null;
+    }
+  };
+  const validLines = value => Array.isArray(value) ? value.filter(x => typeof x === 'string' && x.trim()) : [];
+  const settingsReady = typeof eaState !== 'undefined' && eaState.settings &&
+    Object.prototype.hasOwnProperty.call(eaState.settings, 'news_events_json');
+
+  const greeting = readSection('greeting', spGreetingLine, x => x && typeof x.text === 'string' && x.text.trim() && typeof x.state === 'string');
+  const weekend = readSection('weekend', spWeekendLine, x => x && typeof x.text === 'string' && x.text.trim() && typeof x.state === 'string');
+  const hasTradeSnapshot = typeof chartOpenPositions !== 'undefined' && Array.isArray(chartOpenPositions) && typeof chartPendingOrders !== 'undefined' && Array.isArray(chartPendingOrders);
+  const tradeLines = hasTradeSnapshot
+    ? (readSection('trades', spTradeChatLines, Array.isArray) || []).filter(x => typeof x === 'string' && x.trim())
+    : [];
+
+  let quietLines = [];
+  const hasQuietSnapshot = typeof d1PanelCandles !== 'undefined' && Array.isArray(d1PanelCandles) &&
+    d1PanelCandles.length >= 2 && typeof spPool !== 'undefined' && spPool instanceof Map;
+  if (!tradeLines.length && hasQuietSnapshot) {
+    quietLines = validLines(readSection('market observation', spQuietMarketChatLines, Array.isArray));
+    // Không phát câu thay thế nói rằng dữ liệu D1 còn thiếu.
+    quietLines = quietLines.filter(x => !/chờ thêm dữ liệu D1|chưa có dữ liệu/i.test(x));
+  }
+
+  let session = null;
+  if (typeof SP_SESSION_CONFIG !== 'undefined' && Array.isArray(SP_SESSION_CONFIG) && SP_SESSION_CONFIG.length) {
+    session = readSection('session', spMarketSessionLine, x => x && typeof x.text === 'string' && x.text.trim());
+  }
+
+  let news = null;
+  if (settingsReady) {
+    news = readSection('news', spNewsLine, x => x && typeof x.text === 'string' && x.text.trim());
+    if (news) {
+      try { spRefreshNewsStateFromSettings(); } catch (e) { console.warn('Spider chat bỏ qua cập nhật trạng thái tin:', e); }
+    }
+  }
+
+  let divergence = [];
+  const hasSignalSnapshot = typeof spPool !== 'undefined' && spPool instanceof Map &&
+    typeof spList !== 'undefined' && Array.isArray(spList) && typeof rtSignals !== 'undefined' && Array.isArray(rtSignals);
+  if (hasSignalSnapshot) {
+    divergence = validLines(readSection('divergence', spDivergenceChatLines, Array.isArray))
+      .filter(x => !/đang chờ đủ dữ liệu nến/i.test(x));
+  }
+
+  let activeRt = null;
+  try {
+    const candidates = [latest, latestRealtimeSignal, ...(Array.isArray(rtSignals) ? rtSignals : [])];
+    activeRt = candidates.filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
+      String(s.symbol || '').trim() && Number(s.signal_time) > 0 &&
+      (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) >= -60 &&
+      (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) < 300)
+      .sort((a,b) => Number(b.signal_time) - Number(a.signal_time))[0] || null;
+  } catch (e) { console.warn('Spider chat bỏ qua tín hiệu RT:', e); }
+  const realtime = activeRt
+    ? validLines(readSection('realtime signal', () => spRealtimeChatLines(activeRt), Array.isArray))
+    : [];
+
+  const messages = [
+    ...(greeting ? [{ ...greeting, kind:'greeting' }] : []),
+    ...(weekend ? [{ ...weekend, kind:'weekend' }] : []),
+    ...(mood && typeof mood.state === 'string' && typeof mood.text === 'string' && mood.text.trim()
+      ? [{ state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' }] : []),
+    ...realtime.map(text => ({ state:'TÍN HIỆU RT', text, kind:'realtime' })),
+    ...tradeLines.map(text => ({ state:'GIAO DỊCH', text, kind:'trade' })),
+    ...quietLines.map(text => ({ state:'NHỆN QUAN SÁT', text, kind:'quiet' })),
+    ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
+    ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' }] : []),
+    ...(news ? [{ state:'LỊCH TIN', text:news.text, kind:'news' }] : [])
+  ].filter(x => typeof x.state === 'string' && x.state.trim() && typeof x.text === 'string' && x.text.trim());
+
+  const signature = messages.map(x => x.state + '|' + x.text).join('||');
+  let chat = moodEl._spiderChat;
+  if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, char:0, phase:'typing', timer:0 };
+  if (chat.signature !== signature) {
+    chat.signature = signature; chat.messages = messages; chat.index = 0; chat.char = 0; chat.phase = 'typing';
+    if (chat.timer) clearTimeout(chat.timer);
+    chat.timer = 0; moodEl.textContent = '';
+  }
+  moodEl.classList.remove('sp-act','sp-link'); delete moodEl.dataset.k; moodEl.removeAttribute('role');
+  if (!chat.messages.length) {
+    if (chat.timer) clearTimeout(chat.timer);
+    chat.timer = 0; stateEl.textContent = ''; moodEl.textContent = '';
+    return;
+  }
+  const step = () => {
+    if (!moodEl.isConnected) { chat.timer = 0; return; }
+    const item = chat.messages[chat.index % chat.messages.length];
+    if (!item) { chat.timer = 0; return; }
+    stateEl.textContent = item.state;
+    if (chat.phase === 'typing') {
+      chat.char = Math.min(item.text.length, chat.char + 1);
+      moodEl.textContent = item.text.slice(0, chat.char);
+      if (chat.char >= item.text.length) {
+        if (item.kind === 'mood' && item.link) {
+          moodEl.classList.add('sp-act','sp-link'); moodEl.dataset.k = signalKey(item.link); moodEl.setAttribute('role','button');
+        }
+        chat.phase = 'hold'; chat.timer = setTimeout(step, 1900);
+      } else chat.timer = setTimeout(step, 34);
+    } else if (chat.phase === 'hold') {
+      chat.phase = 'deleting'; chat.timer = setTimeout(step, 500);
+    } else {
+      chat.char = Math.max(0, chat.char - 1); moodEl.textContent = item.text.slice(0, chat.char);
+      if (chat.char > 0) chat.timer = setTimeout(step, 13);
+      else { chat.index = (chat.index + 1) % chat.messages.length; chat.phase = 'typing'; chat.timer = setTimeout(step, 260); }
+    }
+  };
+  if (!chat.timer) step();
+}
+
+function spSideOf(sig) {
+  const d = String(sig && sig.direction || '').toUpperCase();
+  return d === 'BUY' || d === 'SELL' ? d : null;
+}
+
+function spD1Trend() {
+  const c = Array.isArray(d1PanelCandles) ? d1PanelCandles.slice(-3) : [];
+  if (c.length < 2) return null;
+  const move = c[c.length - 1].close - c[0].open;
+  const range = Math.max(...c.map(x => x.high)) - Math.min(...c.map(x => x.low));
+  if (!(range > 0) || Math.abs(move) < range * 0.12) return 'FLAT';
+  return move > 0 ? 'UP' : 'DOWN';
+}
+
+function spVpState(side) {
+  const vp = window.__spVp;
+  const sym = String($('symbol').value || '').toUpperCase();
+  if (!vp || String(vp.symbol || '').toUpperCase() !== sym || !(Date.now() - vp.t < 120000)) return { known: false };
+  const p = Number(latestMarketPrice) > 0 ? Number(latestMarketPrice) : null;
+  if (p == null) return { known: false };
+  let zone, text;
+  if (p > vp.vah) { zone = 'above'; text = 'Trên VAH'; }
+  else if (p >= vp.poc) { zone = 'upperVA'; text = 'Trong VA (trên POC)'; }
+  else if (p >= vp.val) { zone = 'lowerVA'; text = 'Trong VA (dưới POC)'; }
+  else { zone = 'below'; text = 'Dưới VAL'; }
+  let state = 'ok';
+  if (side === 'SELL') state = zone === 'above' ? 'ok' : zone === 'upperVA' ? 'ok' : zone === 'lowerVA' ? 'warn' : 'bad';
+  else if (side === 'BUY') state = zone === 'below' ? 'ok' : zone === 'lowerVA' ? 'ok' : zone === 'upperVA' ? 'warn' : 'bad';
+  else state = 'info';
+  return { known: true, state, text };
+}
+
+function spChecks(side) {
+  const items = [];
+  const ea = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
+  // Tin tức
+  if (spNews == null) items.push({ label: 'Tin tức', state: 'unk', text: 'Chưa có dữ liệu' });
+  else if (spNews.blocked) items.push({ label: 'Tin tức', state: 'bad', text: 'Đang chặn: ' + (spNews.reason || 'có tin') });
+  else items.push({ label: 'Tin tức', state: 'ok', text: 'An toàn' });
+  // Giờ giao dịch (GMT+7)
+  const h = spHour7(), s = Number(ea.trading_start_hour), e = Number(ea.trading_end_hour);
+  let outOfHours = false;
+  if (ea.time_filter_enabled === false || !Number.isFinite(s) || !Number.isFinite(e)) items.push({ label: 'Giờ giao dịch', state: 'ok', text: 'Không giới hạn' });
+  else {
+    const inside = s <= e ? (h >= s && h < e) : (h >= s || h < e);
+    outOfHours = !inside;
+    items.push({ label: 'Giờ giao dịch', state: inside ? 'ok' : 'bad', text: (inside ? 'Trong giờ ' : 'Ngoài giờ ') + s + 'h–' + e + 'h' });
+  }
+  // EA / vị thế
+  const open = Array.isArray(chartOpenPositions) ? chartOpenPositions.length : 0;
+  const maxPos = Number(ea.max_positions);
+  if (ea.emergency_stop) items.push({ label: 'EA', state: 'bad', text: 'Dừng khẩn cấp' });
+  else if (ea.auto_trade_enabled === false) items.push({ label: 'EA', state: 'warn', text: 'Tự động đang tắt' });
+  else if (Number.isFinite(maxPos) && maxPos > 0 && open >= maxPos) items.push({ label: 'EA', state: 'bad', text: 'Đủ vị thế ' + open + '/' + maxPos });
+  else items.push({ label: 'EA', state: 'ok', text: 'Mở ' + open + (Number.isFinite(maxPos) && maxPos > 0 ? '/' + maxPos : '') + ' vị thế' });
+  // Vùng volume
+  const vp = spVpState(side);
+  if (!vp.known) items.push({ label: 'Vùng volume', state: 'unk', text: 'Bật VP để dò' });
+  else items.push({ label: 'Vùng volume', state: vp.state === 'info' ? 'unk' : vp.state, text: vp.text });
+  // D1
+  const d1 = spD1Trend();
+  if (!d1) items.push({ label: 'Xu hướng D1', state: 'unk', text: 'Chưa có dữ liệu D1' });
+  else {
+    const name = d1 === 'UP' ? 'Tăng' : d1 === 'DOWN' ? 'Giảm' : 'Đi ngang';
+    let st = 'unk', txt = name;
+    if (side && d1 !== 'FLAT') {
+      const aligned = (side === 'BUY' && d1 === 'UP') || (side === 'SELL' && d1 === 'DOWN');
+      st = aligned ? 'ok' : 'warn'; txt = name + (aligned ? ' · thuận' : ' · ngược lệnh');
+    } else if (side) st = 'ok';
+    items.push({ label: 'Xu hướng D1', state: st, text: txt });
+  }
+  let verdict, vcls;
+  if (!side) { verdict = 'CHƯA CÓ TÍN HIỆU CHO MÃ NÀY'; vcls = ''; }
+  else if (items.some(x => x.state === 'bad')) { verdict = 'NÊN CHỜ'; vcls = 'bad'; }
+  else if (items.some(x => x.state === 'warn')) { verdict = 'CẨN THẬN'; vcls = 'warn'; }
+  else { verdict = 'THUẬN LỢI'; vcls = 'ok'; }
+  return { items, verdict, vcls, outOfHours };
+}
+
+function spNodes(sig, side) {
+  const score = spNum(sig && sig.score), vr = spNum(sig && sig.volume_ratio);
+  const r1 = spNum(sig && sig.rsi1), r2 = spNum(sig && sig.rsi2);
+  let diff = spNum(sig && sig.rsi_diff);
+  if (diff == null && r1 != null && r2 != null) diff = Math.abs(r1 - r2);
+  let dist = spNum(sig && sig.distance_bars);
+  if (!(dist > 0) && sig && Number(sig.time1) > 0 && Number(sig.time2) > Number(sig.time1)) {
+    const sec = SP_TF_SEC[String(sig.timeframe || '').toUpperCase()];
+    if (sec) dist = Math.round((Number(sig.time2) - Number(sig.time1)) / sec);
+  }
+  const zone = r2 == null || !side ? null : (side === 'SELL' ? r2 : 100 - r2);
+  const d1 = spD1Trend();
+  let d1s = null, d1t = '—';
+  if (d1) {
+    d1t = d1 === 'UP' ? '▲' : d1 === 'DOWN' ? '▼' : '–';
+    d1s = !side || d1 === 'FLAT' ? 0.5 : (((side === 'BUY' && d1 === 'UP') || (side === 'SELL' && d1 === 'DOWN')) ? 0.9 : 0.25);
+  }
+  return [
+    { name: 'Điểm', s: score == null ? null : spClamp(score / 100), t: score == null ? '—' : score.toFixed(0) },
+    { name: 'Lệch RSI', s: diff == null ? null : spClamp(diff / 15), t: diff == null ? '—' : diff.toFixed(1) },
+    { name: 'Volume', s: vr == null ? null : spClamp((vr - 0.8) / 1.2), t: vr == null ? '—' : vr.toFixed(1) + 'x' },
+    { name: 'K.cách', s: dist == null ? null : (dist >= 8 && dist <= 30 ? 1 : dist >= 5 && dist <= 40 ? 0.6 : 0.3), t: dist == null ? '—' : String(dist) },
+    { name: 'Vùng RSI', s: zone == null ? null : spClamp((zone - 45) / 30), t: zone == null ? '—' : zone.toFixed(0) },
+    { name: 'D1', s: d1s, t: d1t },
+    { name: 'Tin', s: spNews == null ? null : (spNews.blocked ? 0.05 : 1), t: spNews == null ? '—' : (spNews.blocked ? 'Chặn' : 'OK') },
+  ];
+}
+
+function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0) {
+  // Hình dáng và nhịp chân dùng cùng bộ khớp với nhện bò trên tơ SL/TP.
+  const k = r / 5.2;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(heading);
+  ctx.scale(k, k);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = color; ctx.lineWidth = 0.85;
+  const legX = [2.4, 0.9, -0.7, -2.2], legB = [-0.75, -0.3, 0.2, 0.65];
+  for (let sideIndex = 0; sideIndex < 2; sideIndex++) {
+    const side = sideIndex === 0 ? 1 : -1;
+    for (let i = 0; i < 4; i++) {
+      const sw = Math.sin(phase + i * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * 0.48;
+      const a = Math.PI / 2 + legB[i] + sw;
+      const hx = legX[i], hy = side * 1.8;
+      const mx = hx + 4.2 * Math.cos(a), my = hy + side * 4.2 * Math.sin(a);
+      const a2 = a + 0.75;
+      const fx = mx + 3.8 * Math.cos(a2), fy = my + side * 3.8 * Math.sin(a2);
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(mx, my); ctx.lineTo(fx, fy); ctx.stroke();
+    }
+  }
+  ctx.fillStyle = color; ctx.strokeStyle = '#ecfeff'; ctx.lineWidth = 0.7;
+  ctx.beginPath(); ctx.ellipse(-1.9, 0, 3.3, 2.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(2.7, 0, 2.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.ellipse(3.6, -0.95, 0.8, 0.8, 0, 0, Math.PI * 2); ctx.ellipse(3.6, 0.95, 0.8, 0.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+let spRadarRaf = 0, spRadarCanvas = null, spRadarNodes = [], spRadarSide = null;
+let spRadarPulseAt = 0, spRadarLastRTKey = '';
+// Trạng thái dùng chung giữa nhện radar và nhện bắn tơ; không tạo RAF/timer mới.
+let spiderSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
+let spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
+function spStopRadarAnimation() {
+  if (spRadarRaf) cancelAnimationFrame(spRadarRaf);
+  spRadarRaf = 0;
+}
+function spStartRadarAnimation(canvas, nodes, side) {
+  spRadarCanvas = canvas; spRadarNodes = nodes; spRadarSide = side;
+  if (!canvas || !canvas.clientWidth) return;
+  spDrawRadar(canvas, nodes, side, performance.now());
+  if (spRadarRaf || document.hidden || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  const tick = now => {
+    spRadarRaf = 0;
+    const panel = $('spiderScanner');
+    if (!panel || panel.hidden || spTab !== 'radar' || document.hidden ||
+        !canvas.isConnected || !panel.querySelector('.sp-pane.on .sp-radar') ||
+        (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    spDrawRadar(canvas, spRadarNodes, spRadarSide, now);
+    spRadarRaf = requestAnimationFrame(tick);
+  };
+  spRadarRaf = requestAnimationFrame(tick);
+}
+function spDrawRadar(canvas, nodes, side, now = performance.now()) {
+  if (!canvas || !canvas.clientWidth) return;
+  const signature = nodes.map(nd => nd.name + ':' + (nd.s == null ? '-' : nd.s.toFixed(3)) + ':' + nd.t).join('|');
+  if (canvas.dataset.spSignature !== signature) {
+    canvas.dataset.spSignature = signature;
+    canvas._spChangedAt = now;
+  }
+  const changeAge = now - (canvas._spChangedAt || now);
+  const w = canvas.clientWidth, h = canvas.clientHeight || 150;
+  const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const n = nodes.length, cx = w / 2, cy = h / 2 + 2, R = Math.min(w / 2 - 34, h / 2 - 22);
+  const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
+  const pt = (i, f) => [cx + Math.cos(ang(i)) * R * f, cy + Math.sin(ang(i)) * R * f];
+  ctx.lineWidth = 1;
+  [0.33, 0.66, 1].forEach(f => {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) { const [x, y] = pt(i, f); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.closePath(); ctx.strokeStyle = 'rgba(120,200,190,.22)'; ctx.stroke();
+  });
+  for (let i = 0; i < n; i++) { const [x, y] = pt(i, 1); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.strokeStyle = 'rgba(120,200,190,.2)'; ctx.stroke(); }
+  // Tia quét radar quay liên tục quanh mạng nhện.
+  const sweep = (now / 1900) % (Math.PI * 2) - Math.PI / 2;
+  ctx.save();
+  // Chỉ giữ vùng quét hình quạt, không vẽ tia vàng sắc chạy quanh radar.
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, sweep - 0.36, sweep); ctx.closePath();
+  ctx.fillStyle = 'rgba(255,176,72,.16)'; ctx.fill();
+  ctx.restore();
+  const pulseAge = now - spRadarPulseAt;
+  if (spRadarPulseAt > 0 && pulseAge >= 0 && pulseAge < 1250) {
+    const p = pulseAge / 1250;
+    ctx.beginPath(); ctx.arc(cx, cy, 5 + p * (R - 5), 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(74,222,190,' + ((1 - p) * .62).toFixed(3) + ')';
+    ctx.lineWidth = 1.6; ctx.stroke();
+  }
+  const known = nodes.some(nd => nd.s != null);
+  const main = side === 'SELL' ? '240,107,126' : '39,201,149';
+  if (known) {
+    ctx.beginPath();
+    nodes.forEach((nd, i) => { const [x, y] = pt(i, nd.s == null ? 0.06 : Math.max(0.06, nd.s)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.closePath(); ctx.fillStyle = 'rgba(' + main + ',.2)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(' + main + ',.9)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  let weakest = -1, low = 2;
+  nodes.forEach((nd, i) => { if (nd.s != null && nd.s < low) { low = nd.s; weakest = i; } });
+  ctx.font = '700 9px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+  nodes.forEach((nd, i) => {
+    const [x, y] = pt(i, nd.s == null ? 0.06 : Math.max(0.06, nd.s));
+    const pulse = (Math.sin(now / 360 + i * 1.7) + 1) / 2;
+    ctx.beginPath(); ctx.arc(x, y, 5 + pulse * 2.2, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(110,255,222,' + (0.12 + pulse * 0.22) + ')'; ctx.lineWidth = 1; ctx.stroke();
+    if (changeAge >= 0 && changeAge < 1100) {
+      const flash = 1 - changeAge / 1100;
+      ctx.beginPath(); ctx.arc(x, y, 4 + (1 - flash) * 13, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,239,166,' + (flash * 0.8) + ')'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x, y, 3.2 + pulse * 0.8, 0, Math.PI * 2); ctx.fillStyle = spColor(nd.s); ctx.fill();
+    const lx = cx + Math.cos(ang(i)) * (R + 13), ly = cy + Math.sin(ang(i)) * (R + 13);
+    ctx.textAlign = Math.abs(Math.cos(ang(i))) < 0.25 ? 'center' : Math.cos(ang(i)) > 0 ? 'left' : 'right';
+    const lxx = Math.abs(Math.cos(ang(i))) < 0.25 ? lx : lx + (Math.cos(ang(i)) > 0 ? -4 : 4);
+    ctx.fillStyle = '#8aa3b9'; ctx.fillText(nd.name, lxx, ly - 5);
+    ctx.fillStyle = spColor(nd.s); ctx.fillText(nd.t, lxx, ly + 5);
+  });
+  // Nhện bò trên chính các đoạn thẳng nối các đỉnh tín hiệu (Tin → Giá → RSI...).
+  // Không bò theo vòng lưới cố định; vị trí luôn bám theo giá trị radar hiện tại.
+  if (n >= 2) {
+    const vertices = nodes.map((nd, i) => pt(i, nd.s == null ? 0.06 : Math.max(0.06, nd.s)));
+    // Nhện Radar tuần tra chậm, độc lập tốc độ với nhện trên chart.
+    // Liên kết chỉ đổi màu/nhãn, không kéo Radar chạy nhanh theo tiến trình chart.
+    const radarLink = spiderTradeSharedLink.active ? spiderTradeSharedLink : spiderSharedLink;
+    const linkMatches = radarLink.active
+      && String($('symbol').value || '').toUpperCase() === radarLink.symbol;
+    const crawl = (now / 14500) % n;
+    const edge = Math.floor(crawl), along = crawl - edge;
+    const [ax, ay] = vertices[edge];
+    const [bx, by] = vertices[(edge + 1) % n];
+    const sx = ax + (bx - ax) * along;
+    const sy = ay + (by - ay) * along;
+    const heading = Math.atan2(by - ay, bx - ax);
+    const linkedColor = linkMatches
+      ? (radarLink.phase === 'danger' ? '#fb8796' : radarLink.phase === 'carry' ? '#ffe08a' : '#8debd1')
+      : '#ffc16b';
+    spDrawMiniSpider(ctx, sx, sy, 3.8, linkedColor, now / 150, heading + Math.sin(now / 650) * 0.10);
+    // Giữ nhãn +H/+L cho cả tuần tra; chỉ chế độ tuần tra không có hiệu ứng phóng tơ. 
+    const showPreyTag = linkMatches && radarLink.prey;
+    if (showPreyTag) {
+      ctx.save();
+      ctx.font = '800 9px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffe39a';
+      ctx.fillText(radarLink.prey, sx + 8, sy - 7);
+      ctx.restore();
+    }
+  }
+  if (!known) {
+    ctx.fillStyle = '#6f8498'; ctx.textAlign = 'center'; ctx.font = '600 10px system-ui, sans-serif';
+    ctx.fillText('Chưa có tín hiệu', cx, cy);
+  }
+}
+
+function spTodayResults() {
+  const rows = (Array.isArray(tradeHistoryRows) ? tradeHistoryRows : [])
+    .filter(p => Number(p.closed_at) > 0 && isTodaySignal({ signal_time: Number(p.closed_at) }))
+    .sort((a, b) => Number(b.closed_at) - Number(a.closed_at));
+  return rows.map(p => ({ profit: Number(p.profit) || 0, symbol: p.symbol }));
+}
+
+function spMood(latest, checks, results, other, openPositions) {
+  const now = Date.now() / 1000;
+  const positions = Array.isArray(openPositions) ? openPositions : [];
+  if (positions.length) {
+    const net = positions.reduce((sum, p) => sum + (Number.isFinite(Number(p.profit)) ? Number(p.profit) : 0), 0);
+    const p = positions[0];
+    const side = String(p.type || p.direction || p.side || '').toUpperCase();
+    const isBuy = side === 'BUY' || side === 'POSITION_TYPE_BUY' || side === '0' || Number(p.type) === 0;
+    const isSell = side === 'SELL' || side === 'POSITION_TYPE_SELL' || side === '1' || Number(p.type) === 1;
+    const entry = Number(p.entry), sl = Number(p.sl), tp = Number(p.tp);
+    const price = Number(latestMarketPrice);
+    const protectedSL = entry > 0 && sl > 0 && (isBuy ? sl >= entry : isSell ? sl <= entry : false);
+    let tpProgress = null;
+    if ((isBuy || isSell) && entry > 0 && tp > 0 && price > 0 && tp !== entry) {
+      tpProgress = isBuy ? (price - entry) / (tp - entry) : (entry - price) / (entry - tp);
+    }
+    const countText = positions.length > 1 ? positions.length + ' lệnh đang chạy' : 'Lệnh đang chạy';
+    if (tpProgress != null && tpProgress >= 0.85)
+      return { k: 'happy', state: 'SẮP CHẠM TP', text: 'Nhện áp sát mục tiêu, đang canh chốt lời' };
+    if (protectedSL)
+      return { k: 'happy', state: 'ĐANG BẢO VỆ', text: countText + ' · Nhện đã kéo tơ bảo vệ vốn' };
+    if (net > 0)
+      return { k: 'happy', state: 'ĐANG CÓ LỜI', text: countText + ' · Nhện đang cố gắng giữ đà lợi nhuận +' + net.toFixed(2) + ' USD' };
+    if (net < 0)
+      return { k: 'sad', state: 'ĐANG ÂM', text: countText + ' · Nhện đang căng tơ phòng thủ ' + net.toFixed(2) + ' USD' };
+    return { k: 'prey', state: 'ĐANG THEO DÕI', text: countText + ' · Nhện bám sát biến động, chờ cơ hội' };
+  }
+  if (spNews && spNews.blocked) return { k: 'alert', state: 'CẢNH BÁO', text: 'Tin tức đang chặn, nhện giữ tơ lại' };
+  if (checks.outOfHours) return { k: 'sleep', state: 'NGỦ', text: 'Ngoài giờ giao dịch, nhện nghỉ một nhịp…' };
+  if (latest && String(latest.signal_type || '').toUpperCase() === 'RT') {
+    const age = now - (Number(latest.signal_time) - brokerOffsetSec);
+    if (age >= -60 && age < 300) return { k: 'prey', state: 'BẮT MỒI', text: 'Tín hiệu realtime vừa xuất hiện, nhện đang giăng tơ!' };
+  }
+  if (other) {
+    const sd = spSideOf(other), sc = spNum(other.score);
+    return { k: 'prey', state: 'MÃ KHÁC', link: other, text: String(other.symbol || '') + ' vừa có tín hiệu ' + (sd === 'BUY' ? '▲' : '▼') + (sc == null ? '' : ' ' + sc.toFixed(0)) + ', chạm để xem' };
+  }
+  if (results.length) {
+    if (results[0].profit > 0) return { k: 'happy', state: 'VỪA THẮNG', text: 'Nhiệm vụ trước đã xong, nhện đang tuần tra tiếp' };
+    if (results[0].profit < 0) return { k: 'sad', state: 'VỪA THUA', text: 'Nhện vừa khép lại một lệnh, đang tìm nhịp mới' };
+  }
+  return latest ? { k: '', state: 'CHỜ XÁC NHẬN', text: 'Nhện đã thấy tín hiệu, đang chờ nến xác nhận' } : { k: '', state: 'ĐANG TUẦN TRA', text: 'Chưa có lệnh, nhện đang tuần tra tìm tín hiệu…' };
+}
+
+function spCollectToday(signals) {
+  (Array.isArray(signals) ? signals : []).forEach(s => {
+    if (!s || !(Number(s.time1) > 0) || !isTodaySignal(s)) return;
+    spPool.set(signalKey(s), s);
+  });
+  if (spPool.size > 200) [...spPool.keys()].slice(0, spPool.size - 120).forEach(k => spPool.delete(k));
+}
+function spDivergenceChatLines() {
+  const unique = new Map();
+  [...spPool.values(), ...(Array.isArray(spList) ? spList : []), ...(Array.isArray(rtSignals) ? rtSignals : [])]
+    .forEach(s => {
+      const t = Number(s && (s.signal_time || s.time2));
+      if (!(t > 0) || !s.symbol) return;
+      unique.set(signalKey(s), s);
+    });
+  const rows = [...unique.values()];
+  const todayStart = (() => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone:'Asia/Ho_Chi_Minh', year:'numeric', month:'2-digit', day:'2-digit'
+    }).formatToParts(new Date());
+    const get = type => Number(parts.find(p => p.type === type)?.value || 0);
+    return Date.UTC(get('year'), get('month') - 1, get('day')) / 1000 - 7 * 3600;
+  })();
+  const todayRows = rows.filter(s => {
+    const t = Number(s.signal_time || s.time2) - brokerOffsetSec;
+    return t >= todayStart;
+  });
+  const todayText = todayRows.length
+    ? 'Hôm nay đã ghi nhận ' + todayRows.length + ' tín hiệu phân kỳ'
+    : 'Hôm nay chưa có tín hiệu phân kỳ mới';
+  const d1 = spD1Trend();
+  const trendText = !d1 ? 'Xu hướng D1 đang chờ đủ dữ liệu nến'
+    : d1 === 'UP' ? 'Xu hướng ngày đang nghiêng tăng'
+    : d1 === 'DOWN' ? 'Xu hướng ngày đang nghiêng giảm'
+    : 'Xu hướng ngày hiện đi ngang, chưa rõ hướng';
+  return [trendText, todayText];
+}
+function spRealtimeChatLines(signal) {
+  if (!signal || String(signal.signal_type || '').toUpperCase() !== 'RT') return [];
+  const age = Date.now()/1000 - (Number(signal.signal_time) - brokerOffsetSec);
+  if (!(age >= -60 && age < 300)) return [];
+  const side = spSideOf(signal);
+  const direction = side === 'BUY' ? 'BUY' : side === 'SELL' ? 'SELL' : 'hai chiều';
+  const kind = String(signal.divergence || 'phân kỳ').replace(/_/g, ' ').toLowerCase();
+  const lines = [
+    'Vừa phát hiện ' + kind + ' ' + direction + ' trên ' + String(signal.symbol || '').toUpperCase() + ' ' + String(signal.timeframe || '')
+  ];
+  const score = spNum(signal.score);
+  if (score != null) lines.push('Độ mạnh tín hiệu ' + score.toFixed(0) + '/100 · ' + (score >= 75 ? 'khá nổi bật' : score >= 55 ? 'mức trung bình' : 'cần thận trọng'));
+  const r1 = spNum(signal.rsi1), r2 = spNum(signal.rsi2);
+  const diff = spNum(signal.rsi_diff) ?? (r1 != null && r2 != null ? Math.abs(r1-r2) : null);
+  if (diff != null) lines.push('Hai đỉnh/đáy RSI lệch nhau ' + diff.toFixed(1) + ' điểm');
+  const vr = spNum(signal.volume_ratio);
+  if (vr != null) lines.push('Khối lượng đạt ' + vr.toFixed(1) + ' lần mức tham chiếu');
+  const dist = spNum(signal.distance_bars);
+  if (dist != null && dist > 0) lines.push('Hai pivot cách nhau ' + dist.toFixed(0) + ' nến');
+  const d1 = spD1Trend();
+  if (d1 && side) {
+    const aligned = (side === 'BUY' && d1 === 'UP') || (side === 'SELL' && d1 === 'DOWN');
+    lines.push(d1 === 'FLAT' ? 'D1 đang đi ngang · tín hiệu chưa có xu hướng ngày hỗ trợ' :
+      aligned ? 'Tín hiệu đang cùng hướng xu hướng D1' : 'Lưu ý: tín hiệu đang ngược xu hướng D1');
+  }
+  return lines;
+}
+
+function spiderPlusRender(panel, latest, list) {
+  if (!panel || !panel.querySelector('.sp-body')) return;
+  spRefreshNewsStateFromSettings();
+  const side = spSideOf(latest);
+  const checks = spChecks(side);
+  const results = spTodayResults();
+  // Tín hiệu RT mới (dưới 5 phút) của mã khác mã đang mở
+  const curSym = String($('symbol').value || '').toUpperCase();
+  const nowSec = Date.now() / 1000;
+  const tsOf = s => Number(s.signal_time || s.time2) || 0;
+  let other = null;
+  spPool.forEach(s => {
+    if (String(s.symbol || '').toUpperCase() === curSym || !spSideOf(s) || String(s.signal_type || '').toUpperCase() !== 'RT') return;
+    const age = nowSec - (Number(s.signal_time) - brokerOffsetSec);
+    if (age >= -60 && age < 300 && (!other || tsOf(s) > tsOf(other))) other = s;
+  });
+  const openForMood = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
+    .filter(p => String(p.symbol || '').toUpperCase() === curSym);
+  const mood = spMood(latest, checks, results, other, openForMood);
+
+  panel.className = panel.className.replace(/\bsp-m-\S+/g, '').trim();
+  if (mood.k) panel.classList.add('sp-m-' + mood.k);
+  panel.classList.toggle('sp-collapsed', spCollapsed);
+  if (spTab !== 'radar' || panel.hidden) spStopRadarAnimation();
+  spSpiderChat(panel, mood);
+  const toggle = panel.querySelector('.sp-min-toggle');
+  toggle.textContent = spCollapsed ? '+' : '−';
+  toggle.setAttribute('aria-expanded', String(!spCollapsed));
+
+  const dirEl = panel.querySelector('.sp-dir');
+  dirEl.textContent = side === 'BUY' ? '▲ BUY' : side === 'SELL' ? '▼ SELL' : '—';
+  dirEl.classList.toggle('sell', side === 'SELL');
+  const currentSymbol = String($('symbol').value || '').toUpperCase();
+  const displaySymbol = latest ? String(latest.symbol || currentSymbol) : currentSymbol;
+  const displayTf = latest ? String(latest.timeframe || '—') : '';
+  const openForSymbol = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
+    .filter(p => String(p.symbol || '').toUpperCase() === currentSymbol && Number.isFinite(Number(p.profit)));
+  const totalSymbolProfit = openForSymbol.reduce((sum, p) => sum + Number(p.profit), 0);
+  const hasOpenProfit = openForSymbol.length > 0;
+  const profitSuffix = hasOpenProfit ? ' ' + (totalSymbolProfit > 0 ? '+' : '') + totalSymbolProfit.toFixed(2) + ' USD' : '';
+  const symEl = panel.querySelector('.sp-sym');
+  symEl.textContent = displaySymbol + (displayTf ? ' · ' + displayTf : '') + profitSuffix;
+  symEl.classList.toggle('profit', hasOpenProfit && totalSymbolProfit >= 0);
+  symEl.classList.toggle('loss', hasOpenProfit && totalSymbolProfit < 0);
+  panel.querySelector('.sp-type').textContent = latest ? String(latest.signal_type || '—') : '—';
+
+  const score = spNum(latest && latest.score);
+  const badge = panel.querySelector('.sp-badge');
+  const showOtherBadge = !!(other && (!latest || signalKey(other) !== signalKey(latest)));
+  if (showOtherBadge) {
+    const osd = spSideOf(other), osc = spNum(other.score);
+    badge.textContent = String(other.symbol || '') + ' ' + (osd === 'BUY' ? '▲' : '▼') + (osc == null ? '' : ' ' + osc.toFixed(0));
+    badge.dataset.k = signalKey(other);
+  } else {
+    badge.textContent = latest && String(latest.symbol || '').toUpperCase() !== currentSymbol
+      ? '' : (side ? (side === 'BUY' ? '▲ ' : '▼ ') + (score == null ? '' : score.toFixed(0)) : '');
+    delete badge.dataset.k;
+  }
+  badge.classList.toggle('other', showOtherBadge);
+  badge.classList.toggle('sp-act', showOtherBadge);
+  badge.classList.toggle('sell', !showOtherBadge && side === 'SELL');
+
+  panel.querySelectorAll('.sp-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === spTab));
+  panel.querySelectorAll('.sp-pane').forEach(p => p.classList.toggle('on', p.dataset.pane === spTab));
+
+  // Gauge điểm so với ngưỡng STRONG
+  const thr = spNum(latest && latest.strong_threshold);
+  const fill = panel.querySelector('.sp-gauge-fill'), mark = panel.querySelector('.sp-gauge-mark');
+  fill.style.width = (score == null ? 0 : spClamp(score / 100) * 100) + '%';
+  fill.classList.toggle('strong', score != null && thr != null && thr > 0 && score >= thr);
+  mark.style.display = thr > 0 ? 'block' : 'none';
+  if (thr > 0) mark.style.left = spClamp(thr / 100) * 100 + '%';
+  panel.querySelector('.sp-g-left').textContent = score == null ? '0/100' : score.toFixed(0) + '/100 · ' + String(latest.strength || '').toUpperCase();
+  panel.querySelector('.sp-g-right').textContent = thr > 0 ? 'Ngưỡng STRONG ' + thr.toFixed(0) : '';
+
+  if (spTab === 'radar') {
+    spStartRadarAnimation(panel.querySelector('.sp-radar'), spNodes(latest, side), side);
+  } else {
+    spStopRadarAnimation();
+  }
+
+  // Checklist
+  if (spTab === 'check') {
+    panel.querySelector('.sp-checks').innerHTML = checks.items.map(it =>
+      '<div class="sp-chk ' + (it.state === 'unk' ? '' : it.state) + '"><i></i><b>' + esc(it.label) + '</b><span>' + esc(it.text) + '</span></div>').join('');
+    const v = panel.querySelector('.sp-verdict');
+    v.textContent = checks.verdict; v.className = 'sp-verdict ' + checks.vcls;
+  }
+
+  // Timeline + kết quả hôm nay
+  if (spTab === 'today') {
+    const sym = String($('symbol').value || '').toUpperCase();
+    const dots = [...spPool.values()].filter(s => String(s.symbol || '').toUpperCase() === sym)
+      .sort((a, b) => Number(a.signal_time || a.time2) - Number(b.signal_time || b.time2)).slice(-14);
+    const line = panel.querySelector('.sp-line');
+    line.innerHTML = dots.length ? dots.map((s, i) => {
+      const sell = spSideOf(s) === 'SELL', rt = String(s.signal_type || '').toUpperCase() === 'RT';
+      const t = new Date((Number(s.signal_time || s.time2) - brokerOffsetSec) * 1000).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
+      if (rt) return '<span class="sp-dot sell-' + (sell ? '1' : '0') + ' ' + (sell ? 'sell ' : '') + 'rt" aria-label="' + esc((sell ? 'SELL ' : 'BUY ') + s.symbol + ' ' + t) + '"><em></em><small>' + t + '</small></span>';
+      return '<span class="sp-dot ' + (sell ? 'sell ' : '') + 'hist" aria-label="' + esc((sell ? 'SELL ' : 'BUY ') + s.symbol + ' ' + t) + '"><em></em><small>' + t + '</small></span>';
+    }).join('') : '<span class="sp-sum">Chưa có tín hiệu hôm nay cho mã này</span>';
+    panel.querySelector('.sp-sum-sig').textContent = dots.length ? dots.length + ' tín hiệu hôm nay' : '';
+    const wins = results.filter(r => r.profit > 0).length, losses = results.filter(r => r.profit < 0).length;
+    const net = results.reduce((a, r) => a + r.profit, 0);
+    panel.querySelector('.sp-res').innerHTML = results.slice(0, 16).reverse().map(r => '<i class="' + (r.profit < 0 ? 'l' : '') + '" title="' + esc(r.symbol || '') + '"></i>').join('');
+    panel.querySelector('.sp-sum-res').textContent = results.length
+      ? 'Hôm nay: ' + wins + ' thắng · ' + losses + ' thua · ' + (net > 0 ? '+' : '') + net.toFixed(2) : 'Hôm nay chưa có lệnh đóng';
+  }
+  if (spTab === 'scan') spRenderScan(panel, checks);
+  spDrawTradeSilk();
+}
+
+// Tab Quét mã: tín hiệu mới nhất hôm nay của từng mã
+function spRenderScan(panel, curChecks) {
+  const cur = String($('symbol').value || '').toUpperCase();
+  const ts = s => Number(s.signal_time || s.time2) || 0;
+  const rank = s => (String(s.signal_type || '').toUpperCase() === 'RT' ? 1 : 0);
+  const best = new Map();
+  spPool.forEach(s => {
+    if (!spSideOf(s)) return;
+    const k = String(s.symbol || '').toUpperCase();
+    const o = best.get(k);
+    if (!o || rank(s) > rank(o) || (rank(s) === rank(o) && ts(s) > ts(o))) best.set(k, s);
+  });
+  const allSyms = [...$('symbol').options].map(o => String(o.value || o.text).toUpperCase());
+  const rows = [...best.entries()].map(([sym, s]) => {
+    const side = spSideOf(s), score = spNum(s.score);
+    const ck = sym === cur ? curChecks : spChecks(side);
+    let vd, cls;
+    if (sym === cur) { vd = ck.verdict.replace('CHƯA CÓ TÍN HIỆU CHO MÃ NÀY', '—'); cls = ck.vcls; }
+    else if (ck.items.slice(0, 3).some(x => x.state === 'bad')) { vd = 'NÊN CHỜ'; cls = 'bad'; }
+    else { vd = 'MỞ MÃ ĐỂ DÒ'; cls = ''; }
+    return { sym, s, side, score, vd, cls };
+  }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, 8);
+  const list = panel.querySelector('.sp-scanlist');
+  list.innerHTML = rows.length ? rows.map(r => {
+    const t = new Date((ts(r.s) - brokerOffsetSec) * 1000).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
+    return '<button type="button" class="sp-row sp-act' + (r.sym === cur ? ' cur' : '') + '" data-k="' + esc(signalKey(r.s)) + '" aria-label="' + esc(r.sym + ' ' + r.side) + '">'
+      + '<span class="d ' + (r.side === 'BUY' ? 'buy' : 'sell') + '">' + (r.side === 'BUY' ? '▲' : '▼') + '</span>'
+      + '<span class="s">' + esc(r.sym) + '</span><span class="tf">' + esc(String(r.s.timeframe || '')) + ' · ' + t + '</span>'
+      + '<span class="sc" style="color:' + spColor(r.score == null ? null : r.score / 100) + '">' + (r.score == null ? '—' : r.score.toFixed(0)) + '</span>'
+      + '<i class="vd ' + r.cls + '" title="' + esc(r.vd) + '"></i></button>';
+  }).join('') : '<span class="sp-sum">Chưa có tín hiệu nào hôm nay</span>';
+  const none = allSyms.filter(x => !best.has(x)).length;
+  panel.querySelector('.sp-sum-scan').textContent = rows.length
+    ? rows.length + ' mã có tín hiệu' + (none > 0 ? ' · ' + none + ' mã chưa có' : '') + ' · chạm để mở · chấm xám: mở mã để dò đủ' : '';
+}
+
+function spiderPlusRefresh() {
+  const panel = $('spiderScanner');
+  if (!panel || panel.hidden) return;
+  spiderPlusRender(panel, spLatest, spList);
+}
+
+function spiderPlusUpdate(panel, signals) {
+  const list = Array.isArray(signals) ? signals.filter(Boolean) : [];
+  spCollectToday(list);
+  spList = list;
+  const ts = s => { const n = Number(s && (s.signal_time ?? s.time2)); return Number.isFinite(n) ? n : 0; };
+  const rank = s => (String(s.signal_type || '').toUpperCase() === 'RT' ? 1 : 0);
+  const sorter = (a, b) => (rank(b) - rank(a)) || (ts(b) - ts(a));
+  const sym = String($('symbol').value || '').toUpperCase();
+  const all = [...spPool.values(), ...list].filter(s => spSideOf(s));
+  const mine = all.filter(s => String(s.symbol || '').toUpperCase() === sym).sort(sorter);
+  const nowSec = Date.now() / 1000;
+  // Chỉ RT còn mới của symbol khác mới được quyền đưa panel rời symbol hiện tại.
+  const otherRealtime = all.filter(s => {
+    if (String(s.symbol || '').toUpperCase() === sym) return false;
+    if (String(s.signal_type || '').toUpperCase() !== 'RT') return false;
+    const age = nowSec - (Number(s.signal_time || s.time2) - brokerOffsetSec);
+    return age >= -60 && age < 300;
+  }).sort(sorter);
+  // Không fallback sang HIST của symbol khác: nếu không có RT khác mã,
+  // panel tiếp tục hiển thị tín hiệu của symbol đang mở.
+  spLatest = otherRealtime[0] || mine[0] || null;
+  const newestRT = all.filter(s => {
+    if (String(s.signal_type || '').toUpperCase() !== 'RT' || !spSideOf(s)) return false;
+    const age = nowSec - (Number(s.signal_time || s.time2) - brokerOffsetSec);
+    return age >= -60 && age < 300;
+  }).sort(sorter)[0];
+  if (newestRT) {
+    const rtKey = signalKey(newestRT);
+    if (rtKey && rtKey !== spRadarLastRTKey) {
+      spRadarLastRTKey = rtKey;
+      spRadarPulseAt = performance.now();
+      panel.classList.remove('sp-rt-pulse');
+      void panel.offsetWidth;
+      panel.classList.add('sp-rt-pulse');
+      setTimeout(() => panel.classList.remove('sp-rt-pulse'), 1250);
+    }
+  }
+  spiderPlusRender(panel, spLatest, list);
+}
+
+async function spPollNews() {
+  if (!apiAccessGranted) return;
+  // Chỉ đồng bộ cấu hình Settings (/api/settings); tuyệt đối không đọc /api/news/feed hoặc ForexFactory.
+  await syncEaSettings();
+  spRefreshNewsStateFromSettings();
+  spiderPlusRefresh();
+}
+
+// Ô giá trị SL/TP được neo vào thang giá bên phải, tại đúng tọa độ mức giá.
+function appendSpiderAxisLabel(group, x, y, key, value, scaleWidth, ticket) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const width = Math.max(30, Math.min(58, scaleWidth - 2));
+  const height = 16;
+  const box = document.createElementNS(ns, 'g');
+  box.setAttribute('class', 'st-axis-label st-' + key);
+  box.setAttribute('data-ticket', String(ticket));
+  box.setAttribute('data-key', key);
+  box.setAttribute('transform', 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ')');
+  const motion = document.createElementNS(ns, 'g');
+  motion.setAttribute('class', 'st-axis-hit-motion');
+  const rect = document.createElementNS(ns, 'rect');
+  rect.setAttribute('x', (-width / 2).toFixed(1));
+  rect.setAttribute('y', (-height / 2).toFixed(1));
+  rect.setAttribute('width', width.toFixed(1));
+  rect.setAttribute('height', height);
+  rect.setAttribute('rx', '3');
+  motion.appendChild(rect);
+  const text = document.createElementNS(ns, 'text');
+  text.setAttribute('text-anchor', 'middle');
+  text.setAttribute('y', '3');
+  text.setAttribute('textLength', Math.max(22, width - 5).toFixed(1));
+  text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+  text.textContent = value;
+  motion.appendChild(text);
+  box.appendChild(motion);
+  group.appendChild(box);
+}
+
+// Trạng thái lệnh gọn trong modal; chỉ đọc dữ liệu vị thế đang có, không tác động giao dịch.
+// ===== Tơ nhện từ entry tới SL / TP của lệnh đang mở =====
+function spDrawTradeSilk() {
+  const stage = document.querySelector('.chart-stage');
+  const panel = $('spiderScanner');
+  const old = $('spiderTradeFx');
+  const sym = String($('symbol').value || '').toUpperCase();
+  const pos = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
+    .filter(p => String(p.symbol || '').toUpperCase() === sym && Number(p.entry) > 0 && (Number(p.sl) > 0 || Number(p.tp) > 0));
+  if (!stage || !panel || panel.hidden || !pos.length) {
+    if (old) old.remove();
+    spGeo = [];
+    spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
+    spCrawlStop();
+    return;
+  }
+  let svg = old;
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'spiderTradeFx'; svg.setAttribute('aria-hidden', 'true');
+    stage.appendChild(svg);
+    // Bắt pointerdown ở capture phase để chart không nhận thao tác trên tơ nhện và bật crosshair.
+    svg.addEventListener('pointerdown', event => {
+      const hit = event.target.closest && event.target.closest('.st-hit');
+      if (hit) {
+        event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
+        const hitTicket = hit.dataset.ticket || '';
+        const hitKey = hit.dataset.key || '';
+        const sameSelection = svg.dataset.selectedTicket === hitTicket && svg.dataset.selectedKey === hitKey;
+        svg.querySelectorAll('.st-hit').forEach(node => node.classList.remove('st-selected'));
+        if (sameSelection) {
+          svg.dataset.selectedTicket = '';
+          svg.dataset.selectedKey = '';
+        } else {
+          hit.classList.add('st-selected');
+          svg.dataset.selectedTicket = hitTicket;
+          svg.dataset.selectedKey = hitKey;
+        }
+        return;
+      }
+      const spider = event.target.closest && event.target.closest('.st-spider');
+      if (!spider || realSltpLocked || activeRealDragItem) return;
+      const ticketId = spider.dataset.ticket || '';
+      const symNow = String($('symbol').value || '').toUpperCase();
+      const p = (Array.isArray(chartOpenPositions) ? chartOpenPositions : []).find(item => String(item.symbol || '').toUpperCase() === symNow && String(item.ticket ?? item.id ?? '') === ticketId);
+      if (!p) return;
+      // Kéo nhện: dùng mức tơ đang chọn, mặc định SL (hoặc TP nếu lệnh không có SL).
+      let key = svg.dataset.selectedTicket === ticketId ? svg.dataset.selectedKey : '';
+      if (!['sl', 'tp'].includes(key)) key = Number(p.sl) > 0 ? 'sl' : 'tp';
+      svg.dataset.selectedTicket = ticketId; svg.dataset.selectedKey = key;
+      const price = Number(p[key]);
+      if (!(price > 0)) return;
+      const payload = { kind: 'position', data: p };
+      let line = realLineEls.find(item => item.key === key && item.el.dataset.ticket === ticketId)?.el;
+      if (!line) {
+        line = document.createElement('div');
+        line.className = 'real-line pos-' + key;
+        line.innerHTML = '<span class="rl-tag"></span><span class="rl-price"></span>';
+      }
+      event.preventDefault(); event.stopPropagation();
+      activeRealDragItem = {
+        el: line, captureEl: spider, payload, key, ticketId,
+        startPrice: price, currentPrice: price,
+        startX: event.clientX, startY: event.clientY, moved: false,
+      };
+      try { spider.setPointerCapture(event.pointerId); } catch (_) {}
+    }, true);
+  }
+  if (activeRealDragItem && activeRealDragItem.captureEl && activeRealDragItem.captureEl.isConnected) return;
+  const stageRect = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
+  const ox = host.left - stageRect.left, oy = host.top - stageRect.top;
+  const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
+  const xr = ox + host.width - psw - 10;
+  const px = Number(latestMarketPrice) > 0 ? Number(latestMarketPrice) : null;
+  let html = '';
+  const geo = [];
+  pos.forEach(p => {
+    const ticket = String(p.ticket ?? p.id ?? '');
+    const entry = Number(p.entry), yE = candleSeries.priceToCoordinate(entry);
+    if (!Number.isFinite(yE)) return;
+    let xE = priceChart.timeScale().timeToCoordinate(Number(p.opened_at));
+    xE = Number.isFinite(xE) ? ox + Math.min(Math.max(xE, 112), host.width - psw - 60) : ox + 112;
+    const y0 = oy + yE;
+    [['SL', 'sl', Number(p.sl)], ['TP', 'tp', Number(p.tp)]].forEach(([name, key, lvl]) => {
+      if (!(lvl > 0)) return;
+      const yl = candleSeries.priceToCoordinate(lvl);
+      if (!Number.isFinite(yl)) return;
+      const y1 = oy + yl, mx = (xE + xr) / 2, my = (y0 + y1) / 2 + 6;
+      const dist = Math.abs(entry - lvl);
+      const near = px != null && dist > 0 && Math.abs(px - lvl) / dist < 0.2;
+      const d = 'M' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + xr.toFixed(1) + ' ' + y1.toFixed(1);
+      const money = levelMoney({ kind: 'position', data: p }, lvl);
+      const moneyText = money === null ? '' : (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
+      const profit = Number(p.profit);
+      const profitText = Number.isFinite(profit) ? (profit > 0.004 ? '+' : profit < -0.004 ? '−' : '') + Math.abs(profit).toFixed(2) : '';
+      geo.push({ ticket, key, xE, y0, mx, my, xr, y1, entry, lvl, moneyText, profitText });
+      const axisText = name + (moneyText ? ' ' + moneyText : '');
+      html += '<path class="st-line' + (near ? ' st-near' : '') + '" d="' + d + '"/>'
+        + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
+        + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g></g>';
+    });
+    html += '<g class="st-spider" data-ticket="' + ticket + '" transform="translate(' + xE.toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><g transform="scale(1.3)"><path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/></g></g>';
+  });
+  svg.innerHTML = html;
+  spGeo = geo;
+  spCrawlStart();
+}
+// ===== Nhện bò sống động trên tơ SL/TP =====
+let spGeo = [];
+const spCrawl = { svg: null, map: new Map(), raf: 0, last: 0 };
+const spBez = (g, t) => { const u = 1 - t; return { x: u * u * g.xE + 2 * u * t * g.mx + t * t * g.xr, y: u * u * g.y0 + 2 * u * t * g.my + t * t * g.y1 }; };
+const spBezAng = (g, t) => Math.atan2(2 * (1 - t) * (g.my - g.y0) + 2 * t * (g.y1 - g.my), 2 * (1 - t) * (g.mx - g.xE) + 2 * t * (g.xr - g.mx));
+const SP_LEG_X = [2.4, 0.9, -0.7, -2.2], SP_LEG_B = [-0.75, -0.3, 0.2, 0.65];
+
+function spCrawlStop() {
+  if (spCrawl.raf) cancelAnimationFrame(spCrawl.raf);
+  spCrawl.raf = 0;
+  if (spCrawl.svg) { spCrawl.svg.remove(); spCrawl.svg = null; }
+  spCrawl.map.clear();
+}
+function spCrawlStart() {
+  if (spCrawl.raf || !spGeo.length) return;
+  // Vẫn hiển thị nhện SL/TP; giảm chuyển động bằng tốc độ tick thay vì ẩn hẳn.
+  spCrawl.last = performance.now();
+  spCrawl.raf = requestAnimationFrame(spCrawlTick);
+}
+function spCrawlMake(svg, ticket) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const trail = mk('path', { class: 'cw-trail' });
+  const silk = mk('path', { class: 'cw-shot' });
+  const silkAnchor = mk('path', { class: 'cw-anchor' });
+  const silkGrip = mk('circle', { class: 'cw-grip', r: '1.8' });
+  const g = mk('g', {});
+  const legs = [];
+  for (let i = 0; i < 8; i++) { const l = mk('path', { class: 'cw-leg' }); g.appendChild(l); legs.push(l); }
+  const abd = mk('ellipse', { cx: -1.9, cy: 0, rx: 3.3, ry: 2.6 });
+  const head = mk('circle', { cx: 2.7, cy: 0, r: 2.1 });
+  const e1 = mk('ellipse', { cx: 3.6, cy: -0.95, rx: 0.8, ry: 0.8, fill: '#fff' });
+  const e2 = mk('ellipse', { cx: 3.6, cy: 0.95, rx: 0.8, ry: 0.8, fill: '#fff' });
+  const hint = mk('text', { class: 'cw-hint', 'text-anchor': 'middle', y: -9 });
+  [abd, head, e1, e2].forEach(n => g.appendChild(n));
+  svg.appendChild(trail); svg.appendChild(g); svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip); svg.appendChild(hint);
+  return { trail, silk, silkAnchor, silkGrip, g, legs, abd, head, e1, e2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1 };
+}
+function spCrawlTick(now) {
+  spCrawl.raf = 0;
+  const stage = document.querySelector('.chart-stage');
+  const panel = $('spiderScanner');
+  if (!stage || !panel || panel.hidden || !spGeo.length) { spCrawlStop(); return; }
+  spCrawl.raf = requestAnimationFrame(spCrawlTick);
+  if (document.hidden || now - spCrawl.last < 33) return;
+  const dt = Math.min(0.1, (now - spCrawl.last) / 1000);
+  spCrawl.last = now;
+  let svg = spCrawl.svg;
+  if (!svg || !svg.isConnected) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'spiderCrawlFx'; svg.setAttribute('aria-hidden', 'true');
+    stage.appendChild(svg); spCrawl.svg = svg; spCrawl.map.clear();
+  }
+  svg.style.display = activeRealDragItem ? 'none' : '';
+  if (activeRealDragItem) return;
+  const px = Number(latestMarketPrice) > 0 ? Number(latestMarketPrice) : null;
+  const byTicket = new Map();
+  spGeo.forEach(g => { if (!byTicket.has(g.ticket)) byTicket.set(g.ticket, []); byTicket.get(g.ticket).push(g); });
+  if (!byTicket.size) spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
+  for (const [ticket, list] of byTicket) {
+    let c = spCrawl.map.get(ticket);
+    if (!c) { c = spCrawlMake(svg, ticket); spCrawl.map.set(ticket, c); }
+    // Bình thường chọn tơ theo hướng giá: lời -> TP, lỗ -> SL.
+    // Nếu trailing SL đã vượt Entry khiến SL và TP cùng phía, chọn đường gần Entry (mức 0) nhất.
+    let best = list[0], bestRaw = -Infinity;
+    const sameSide = list.length > 1 && list.every(g =>
+      Math.sign(g.lvl - g.entry) === Math.sign(list[0].lvl - list[0].entry)
+    );
+    if (sameSide) {
+      best = list.slice().sort((a, b) =>
+        Math.abs(a.lvl - a.entry) - Math.abs(b.lvl - b.entry)
+        || (a.key === c.key ? -1 : b.key === c.key ? 1 : 0)
+      )[0];
+      bestRaw = px == null ? 0 : (px - best.entry) / (best.lvl - best.entry);
+    } else {
+      list.forEach(g => {
+        const raw = px == null ? (g.key === 'tp' ? 0 : -1) : (px - g.entry) / (g.lvl - g.entry);
+        if (raw > bestRaw) { bestRaw = raw; best = g; }
+      });
+    }
+    const prog = spClamp(bestRaw, 0, 1);
+    let g = list.find(x => x.key === c.key) || best;
+    let target = 0.05 + 0.85 * prog + 0.012 * Math.sin(now / 900 + c.seed);
+    if (c.key && c.key !== best.key && c.t > 0.08) target = 0.04;      // quay về gốc rồi mới sang sợi khác
+    else { c.key = best.key; g = best; }
+    const diff = target - c.t;
+    const moving = Math.abs(diff) > 0.006;
+    // Đồng bộ trạng thái con nhện bò trên tơ SL/TP sang Radar, không tạo animation mới.
+    if (ticket === String(byTicket.keys().next().value || '')) {
+      spiderTradeSharedLink = {
+        active:true,
+        symbol:String($('symbol').value || '').toUpperCase(),
+        phase:best.key === 'sl' && prog > 0.7 ? 'danger' : (moving ? 'carry' : 'idle'),
+        progress:spClamp(c.t, 0, 1),
+        prey:best.key === 'sl' ? '-SL' : '+TP'
+      };
+    }
+    if (moving) { c.dir = diff > 0 ? 1 : -1; c.t += Math.sign(diff) * Math.min(Math.abs(diff), (0.05 + Math.abs(diff) * 1.4) * dt); }
+    c.phase += dt * (moving ? 16 : 2.2 + 1.5 * Math.sin(now / 1300 + c.seed));
+    const pt = spBez(g, c.t);
+    const tan = spBezAng(g, c.t) + (c.dir < 0 ? Math.PI : 0);
+    let da = tan - c.ang; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+    c.ang += da * Math.min(1, dt * 8);
+    const isSl = g.key === 'sl', danger = isSl && prog > 0.7, joy = !isSl && prog > 0.7;
+    const col = danger ? '#fb7185' : joy ? '#fde68a' : isSl && prog > 0.05 ? '#fda4af' : '#5eead4';
+    let jx = 0, jy = 0;
+    if (danger) { jx = (Math.random() - .5) * 1.6; jy = (Math.random() - .5) * 1.6; }
+    if (joy) jy = -Math.abs(Math.sin(now / 180)) * 2.2;
+    const breathe = 1 + 0.05 * Math.sin(now / 420 + c.seed);
+    c.g.setAttribute('transform', 'translate(' + (pt.x + jx).toFixed(1) + ' ' + (pt.y + jy).toFixed(1) + ') rotate(' + (c.ang * 180 / Math.PI).toFixed(1) + ') scale(' + (1.15 * breathe).toFixed(3) + ')');
+    const amp = moving ? 0.5 : 0.12;
+    c.legs.forEach((l, i) => {
+      const side = i < 4 ? 1 : -1, k = i % 4;
+      const sw = Math.sin(c.phase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * amp;
+      const a = Math.PI / 2 + SP_LEG_B[k] + sw;
+      const hx = SP_LEG_X[k], hy = side * 1.8;
+      const kx = hx + 4.2 * Math.cos(a), ky = hy + side * 4.2 * Math.sin(a);
+      const a2 = a + 0.75;
+      const fx = kx + 3.8 * Math.cos(a2), fy = ky + side * 3.8 * Math.sin(a2);
+      l.setAttribute('d', 'M' + hx + ' ' + hy + ' L' + kx.toFixed(2) + ' ' + ky.toFixed(2) + ' L' + fx.toFixed(2) + ' ' + fy.toFixed(2));
+      l.setAttribute('stroke', col);
+    });
+    c.abd.setAttribute('fill', col); c.abd.setAttribute('stroke', '#ecfeff'); c.abd.setAttribute('stroke-width', '0.7');
+    c.head.setAttribute('fill', col); c.head.setAttribute('stroke', '#ecfeff'); c.head.setAttribute('stroke-width', '0.7');
+    c.nextBlink -= dt * 1000;
+    if (c.nextBlink <= 0) { c.blink = 0.14; c.nextBlink = 2500 + Math.random() * 3500; }
+    if (c.blink > 0) c.blink -= dt;
+    const ry = c.blink > 0 ? 0.12 : (danger ? 1.1 : 0.8);
+    c.e1.setAttribute('ry', ry); c.e2.setAttribute('ry', ry);
+    // tơ đã bò qua
+    let dstr = 'M' + g.xE.toFixed(1) + ' ' + g.y0.toFixed(1);
+    const n = Math.max(3, Math.ceil(c.t * 14));
+    for (let i = 1; i <= n; i++) { const q = spBez(g, c.t * i / n); dstr += ' L' + q.x.toFixed(1) + ' ' + q.y.toFixed(1); }
+    c.trail.setAttribute('d', dstr); c.trail.setAttribute('stroke', col);
+    // Nhện thỉnh thoảng phóng một nhánh tơ ngắn về phía trước rồi thu lại.
+    c.silkWait -= dt;
+    if (c.silkAge < 0 && c.silkWait <= 0) { c.silkAge = 0; c.silkWait = 5.2 + Math.random() * 2.5; }
+    if (c.silkAge >= 0) {
+      c.silkAge += dt;
+      const age = c.silkAge;
+      const reach = age < 0.82 ? age / 0.82 : age < 1.30 ? 1 : Math.max(0, 1 - (age - 1.30) / 0.74);
+      // Phóng tơ thẳng từ vị trí nhện tới đúng đầu mút SL/TP.
+      const sx = pt.x + Math.cos(c.ang) * 3.2, sy = pt.y + Math.sin(c.ang) * 3.2;
+      const endX = g.xr, endY = g.y1;
+      const ex = sx + (endX - sx) * reach, ey = sy + (endY - sy) * reach;
+      c.silk.setAttribute('d', 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' L' + ex.toFixed(1) + ' ' + ey.toFixed(1));
+      c.silk.style.stroke = col;
+      c.silk.style.opacity = (reach > 0 ? 0.38 + reach * 0.22 : 0).toFixed(2);
+      c.silk.style.strokeWidth = danger ? '0.85px' : '0.7px';
+      // Tơ chạm đích thì xoè các móc neo nhỏ, ôm lấy mép vùng SL/TP như tơ bám.
+      const anchorOn = Math.max(0, Math.min(1, (reach - 0.82) / 0.18));
+      const ux = (endX - sx) / Math.max(1, Math.hypot(endX - sx, endY - sy));
+      const uy = (endY - sy) / Math.max(1, Math.hypot(endX - sx, endY - sy));
+      const px = -uy, py = ux, spread = 4.2 * anchorOn, back = 2.4 * anchorOn;
+      const ax = endX, ay = endY;
+      const anchorD = 'M' + (ax - ux * back).toFixed(1) + ' ' + (ay - uy * back).toFixed(1)
+        + ' L' + (ax + px * spread).toFixed(1) + ' ' + (ay + py * spread).toFixed(1)
+        + ' M' + ax.toFixed(1) + ' ' + ay.toFixed(1)
+        + ' L' + (ax - px * spread).toFixed(1) + ' ' + (ay - py * spread).toFixed(1)
+        + ' M' + (ax - ux * back * .7).toFixed(1) + ' ' + (ay - uy * back * .7).toFixed(1)
+        + ' L' + (ax + px * spread * .55 - ux * 2).toFixed(1) + ' ' + (ay + py * spread * .55 - uy * 2).toFixed(1);
+      c.silkAnchor.setAttribute('d', anchorD);
+      c.silkAnchor.style.stroke = col;
+      c.silkAnchor.style.opacity = (anchorOn * .9).toFixed(2);
+      c.silkGrip.setAttribute('cx', ax.toFixed(1)); c.silkGrip.setAttribute('cy', ay.toFixed(1));
+      c.silkGrip.style.stroke = col;
+      c.silkGrip.style.opacity = (anchorOn * .85).toFixed(2);
+      c.silkGrip.setAttribute('r', (1.2 + anchorOn * 1.1).toFixed(1));
+      if (age > 2.04) { c.silkAge = -1; c.silk.setAttribute('d', ''); c.silk.style.opacity = '0'; c.silkAnchor.setAttribute('d', ''); c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
+    } else { c.silk.style.opacity = '0'; c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
+    c.hint.setAttribute('x', (pt.x + jx).toFixed(1)); c.hint.setAttribute('y', (pt.y + jy - 10).toFixed(1));
+    c.hint.style.fill = col;
+    c.hint.textContent = g.profitText || '';
+  }
+  // dọn nhện của lệnh đã đóng
+  for (const [ticket, c] of spCrawl.map) {
+    if (!byTicket.has(ticket)) { c.trail.remove(); c.silk.remove(); c.silkAnchor.remove(); c.silkGrip.remove(); c.g.remove(); c.hint.remove(); spCrawl.map.delete(ticket); }
+  }
+}
+
+function spiderPlusClick(event, panel) {
+  const btn = event.target.closest('.sp-act');
+  if (!btn || !panel.contains(btn)) return false;
+  event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
+  if (btn.classList.contains('sp-min-toggle')) {
+    spCollapsed = !spCollapsed;
+    if (spCollapsed) { spTab = 'radar'; spStore.set(SP_LS.tab, spTab); }
+    spStore.set(SP_LS.collapsed, spCollapsed ? '1' : '0');
+  } else if (btn.classList.contains('sp-tab')) {
+    spTab = btn.dataset.tab; spStore.set(SP_LS.tab, spTab);
+  } else if (btn.classList.contains('sp-row') || btn.classList.contains('sp-link') || btn.classList.contains('sp-badge')) {
+    const s = spPool.get(btn.dataset.k);
+    if (s && typeof openSignalChart === 'function') void openSignalChart(s);
+    return true;
+  }
+  spiderPlusRender(panel, spLatest, spList);
+  return true;
+}
+
+let spInited = false;
+function spiderPlusInit() {
+  if (spInited) return;
+  spInited = true;
+  void spPollNews();
+  setInterval(spPollNews, 60000);
+  setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spDrawTradeSilk(); }, 500);
+  setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spiderPlusRefresh(); }, 15000);
+  window.addEventListener('resize', () => spiderPlusRefresh());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) spStopRadarAnimation();
+    else spiderPlusRefresh();
+  });
+}
+
+function ensureSpiderScanner() {
+  // Gắn panel vào chart-stage (bao gồm cả nến và RSI), không giới hạn trong priceChart.
+  const host = document.querySelector('.chart-stage');
+  if (!host || $('spiderScanner')) return $('spiderScanner');
+  const panel = document.createElement('section');
+  panel.id = 'spiderScanner';
+  panel.setAttribute('aria-label', 'Spider scanner - dữ liệu phân kỳ');
+  panel.innerHTML = spiderSkeleton();
+  host.appendChild(panel);
+  const chartSymbolSelect = $('symbol');
+  const spiderSymbolSelect = panel.querySelector('.sp-symbol-picker');
+  const syncSpiderSymbolOptions = () => {
+    if (!chartSymbolSelect || !spiderSymbolSelect) return;
+    const current = chartSymbolSelect.value;
+    spiderSymbolSelect.innerHTML = Array.from(chartSymbolSelect.options).map(option =>
+      '<option value="' + String(option.value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '">' +
+      String(option.textContent || option.value).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</option>'
+    ).join('');
+    spiderSymbolSelect.value = current;
+  };
+  syncSpiderSymbolOptions();
+  if (chartSymbolSelect) {
+    chartSymbolSelect.addEventListener('change', syncSpiderSymbolOptions);
+    spiderSymbolSelect.addEventListener('change', () => {
+      if (chartSymbolSelect.value === spiderSymbolSelect.value) return;
+      chartSymbolSelect.value = spiderSymbolSelect.value;
+      chartSymbolSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+  spiderSymbolSelect.addEventListener('pointerdown', event => event.stopPropagation());
+  spiderSymbolSelect.addEventListener('click', event => event.stopPropagation());
+  // Điều hướng symbol ngay trong panel nhện; dùng delegation vì phần thân panel được render lại.
+  panel.addEventListener('click', event => {
+    const stepButton = event.target.closest('.sp-symbol-step');
+    if (!stepButton) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    const options = Array.from(spiderSymbolSelect.options).filter(option => !option.disabled && option.value !== '');
+    if (!options.length) return;
+    const current = options.findIndex(option => option.value === spiderSymbolSelect.value);
+    const direction = Number(stepButton.dataset.symbolStep) < 0 ? -1 : 1;
+    const next = (Math.max(0, current) + direction + options.length) % options.length;
+    spiderSymbolSelect.value = options[next].value;
+    spiderSymbolSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  }, true);
+  // Bắt click ở cấp panel để nút D1 vẫn hoạt động dù nội dung Spider
+  // được thay bằng innerHTML mỗi lần nhận tín hiệu mới.
+  panel.addEventListener('click', async event => {
+    const toggle = event.target.closest('.sp-view-toggle');
+    if (!toggle) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    chartOverlayMode = 'D1';
+    panel.hidden = true;
+    clearSpiderWebFx();
+    d1Panel.hidden = false;
+    drawD1Panel();
+    await syncD1Option();
+    drawD1Panel();
+  }, true);
+  // Nút/tab/chấm của Spider+ cũng phải bắt click ở pha capture vì panel chặn click phía dưới.
+  panel.addEventListener('click', event => { spiderPlusClick(event, panel); }, true);
+  installSpiderPanelDrag(panel, host);
+  positionSpiderScanner();
+  spiderPlusInit();
+  return panel;
+}
+function installSpiderPanelDrag(panel, host) {
+  if (!panel || panel.dataset.dragReady === '1') return;
+  panel.dataset.dragReady = '1';
+  let drag = null;
+  const stopChartEvent = event => {
+    event.stopPropagation();
+    if (event.cancelable) event.preventDefault();
+  };
+  panel.addEventListener('pointerdown', event => {
+    // Nút D1 tự chặn pointerdown ở chính nó để vẫn nhận được click.
+    if (event.target.closest('.sp-view-toggle,.sp-act,.sp-symbol-picker')) return;
+    if (event.button > 0) return;
+    stopChartEvent(event);
+    const panelRect = panel.getBoundingClientRect();
+    const hostRect = host.getBoundingClientRect();
+    drag = {
+      pointerId: event.pointerId,
+      offsetX: event.clientX - panelRect.left,
+      offsetY: event.clientY - panelRect.top,
+      hostRect,
+      width: panelRect.width,
+      height: panelRect.height
+    };
+    panel.classList.add('sp-dragging');
+    panel.style.left = (panelRect.left - hostRect.left) + 'px';
+    panel.style.top = (panelRect.top - hostRect.top) + 'px';
+    panel.style.bottom = 'auto';
+    panel.style.right = 'auto';
+    panel.dataset.userPositioned = '1';
+    try { panel.setPointerCapture(event.pointerId); } catch (_) {}
+  }, true);
+  // Chặn pointerdown của nút ở pha bubble: target vẫn nhận pointer/click,
+  // nhưng chart cha không nhận được thao tác chạm nút.
+  panel.addEventListener('pointerdown', event => {
+    if (event.target.closest('.sp-view-toggle,.sp-act')) event.stopPropagation();
+  });
+  panel.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    stopChartEvent(event);
+    const maxLeft = Math.max(0, drag.hostRect.width - drag.width);
+    const maxTop = Math.max(0, drag.hostRect.height - drag.height);
+    const left = Math.min(maxLeft, Math.max(0, event.clientX - drag.hostRect.left - drag.offsetX));
+    const top = Math.min(maxTop, Math.max(0, event.clientY - drag.hostRect.top - drag.offsetY));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  }, true);
+  const finishDrag = event => {
+    if (!drag || (event.pointerId != null && event.pointerId !== drag.pointerId)) return;
+    stopChartEvent(event);
+    const pointerId = drag.pointerId;
+    drag = null;
+    panel.classList.remove('sp-dragging');
+    try { if (panel.hasPointerCapture(pointerId)) panel.releasePointerCapture(pointerId); } catch (_) {}
+  };
+  panel.addEventListener('pointerup', finishDrag, true);
+  panel.addEventListener('pointercancel', finishDrag, true);
+  panel.addEventListener('lostpointercapture', finishDrag, true);
+  ['click','dblclick','wheel'].forEach(type => panel.addEventListener(type, event => event.stopPropagation(), true));
+}
+
+function positionSpiderScanner() {
+  const panel = $('spiderScanner');
+  const stage = document.querySelector('.chart-stage');
+  const chart = $('priceChart');
+  if (!panel || !stage || !chart) return;
+  if (panel.dataset.userPositioned === '1') return;
+  // Mặc định ghim Spider ở góc trái bên trên chart-stage; người dùng vẫn kéo được.
+  panel.style.left = '8px';
+  panel.style.right = 'auto';
+  panel.style.top = '8px';
+  panel.style.bottom = 'auto';
+}
+function updateSpiderScanner(signals) {
+  const panel = ensureSpiderScanner();
+  if (!panel) return;
+  panel.hidden = chartOverlayMode === 'D1' && $('tf').value !== 'D1';
+  positionSpiderScanner();
+  spiderPlusUpdate(panel, signals);
+}
+
+let spiderFxSeen = new Set();
+let spiderFxPrimed = false;
+let spiderFxFrame = 0;
+// Đồng hồ animation chỉ chạy khi trang đang hiển thị; thời gian ở nền không làm nhện tua nhanh.
+let spiderFxHiddenAt = document.hidden ? performance.now() : 0;
+let spiderFxHiddenTotal = 0;
+document.addEventListener('visibilitychange', () => {
+  const now = performance.now();
+  if (document.hidden) {
+    if (!spiderFxHiddenAt) spiderFxHiddenAt = now;
+  } else if (spiderFxHiddenAt) {
+    spiderFxHiddenTotal += Math.max(0, now - spiderFxHiddenAt);
+    spiderFxHiddenAt = 0;
+  }
+});
+function spiderFxActiveTime(now = performance.now()) {
+  return now - spiderFxHiddenTotal - (spiderFxHiddenAt ? Math.max(0, now - spiderFxHiddenAt) : 0);
+}
+let spiderFxLastSignal = null;
+let spiderFxLastBars = null;
+let spiderFxLastRsi = null;
+// Lưu dấu tối đa 4 cặp pivot đã được phát; chỉ là lớp hiển thị, không tạo tín hiệu mới.
+let spiderFxMemories = [];
+function stopSpiderSignalAnimation() {
+  // Dừng animation cũ ngay khi RSI không còn cặp phân kỳ được renderer xác nhận.
+  if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
+  spiderFxFrame = 0;
+  spiderFxQueue = [];
+  spiderFxQueueRunning = false;
+  spiderFxLastSignal = null;
+  spiderFxLastBars = null;
+  spiderFxLastRsi = null;
+  spiderSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
+  spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
+  $('spiderWebFx')?.remove();
+  spiderFxMode = 'idle';
+  spiderPatrolBars = null;
+}
+function resetSpiderForSymbolChange() {
+  // Mỗi lần đổi symbol, xoá toàn bộ trạng thái hiển thị của mã trước
+  // để panel bắt đầu đọc dữ liệu mới từ đầu, không giữ tín hiệu cũ.
+  stopSpiderSignalAnimation();
+  spiderFxMemories = [];
+  spiderFxSeen = new Set();
+  spiderFxPrimed = false;
+  spLatest = null;
+  spList = [];
+  const panel = $('spiderScanner');
+  if (panel) {
+    spStopRadarAnimation();
+    spiderPlusRender(panel, null, []);
+  }
+}
+function clearSpiderWebFx() {
+  // Hiệu ứng tơ là lớp phủ bền: đổi panel/D1 không được xoá hay huỷ animation.
+  // Chỉ cập nhật cặp pivot mới khi có tín hiệu hợp lệ.
+}
+function restartSpiderSignalAnimation() {
+  if (spiderFxFrame || !spiderFxLastSignal || !spiderFxLastBars) return;
+  requestAnimationFrame(() => animateSpiderSignalCarry(spiderFxLastSignal, spiderFxLastBars, spiderFxLastRsi || []));
+}
+
+let spiderFxMode = 'idle';
+let spiderPatrolBars = null;
+let spiderPatrolSymbol = '';
+function startSpiderZigZagPatrol(bars) {
+  if (!Array.isArray(bars) || bars.length < 12) {
+    stopSpiderSignalAnimation();
+    return;
+  }
+  const symbol = String($('symbol')?.value || '').toUpperCase();
+  if (spiderFxFrame && spiderFxMode === 'patrol' && spiderPatrolSymbol === symbol) {
+    spiderPatrolBars = bars;
+    return;
+  }
+  stopSpiderSignalAnimation();
+  spiderPatrolBars = bars;
+  spiderFxMode = 'patrol';
+  spiderPatrolSymbol = symbol;
+  const stage = document.querySelector('.chart-stage');
+  if (!stage) return;
+  let svg = $('spiderWebFx');
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'spiderWebFx';
+    svg.setAttribute('aria-hidden', 'true');
+    stage.appendChild(svg);
+  }
+
+  // Dấu mồi chỉ xuất hiện khi nhện chạm pivot; không vẽ tơ trong chế độ tuần tra.
+  const preyGlow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  preyGlow.setAttribute('class', 'sp-pivot-anchor');
+  preyGlow.setAttribute('r', '8');
+  const preyCore = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  preyCore.setAttribute('r', '3.2');
+  preyCore.setAttribute('fill', '#fff1a8');
+  preyCore.setAttribute('stroke', '#d99a32');
+  preyCore.setAttribute('stroke-width', '1.2');
+  const preyTag = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  preyTag.setAttribute('class', 'sp-prey-tag');
+  const tagBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  tagBg.setAttribute('x', '0'); tagBg.setAttribute('y', '-9');
+  tagBg.setAttribute('width', '23'); tagBg.setAttribute('height', '15');
+  tagBg.setAttribute('rx', '5');
+  tagBg.setAttribute('fill', '#17212b');
+  tagBg.setAttribute('stroke', '#ffd166');
+  tagBg.setAttribute('stroke-width', '1');
+  const tagText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  tagText.setAttribute('x', '11.5'); tagText.setAttribute('y', '2');
+  tagText.setAttribute('text-anchor', 'middle');
+  tagText.setAttribute('font-size', '9');
+  tagText.setAttribute('font-weight', '800');
+  tagText.setAttribute('fill', '#ffe39a');
+  preyTag.append(tagBg, tagText);
+
+  // Sơ đồ ZigZag mảnh, tối màu; sẽ được vẽ dần khi đi và xoá dần khi quay về.
+  const patrolTrail = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  patrolTrail.setAttribute('fill','none');
+  patrolTrail.setAttribute('stroke','#e6a044');
+  patrolTrail.setAttribute('stroke-width','1.65');
+  patrolTrail.setAttribute('stroke-linecap','round');
+  patrolTrail.setAttribute('stroke-linejoin','round');
+  patrolTrail.setAttribute('opacity','0.72');
+
+  const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  spider.setAttribute('class', 'sp-shot-spider');
+  spider.innerHTML = '<ellipse class="sp-shot-abdomen" cx="-1.9" cy="0" rx="3.3" ry="2.6"/>'
+    + '<circle class="sp-shot-body" cx="2.7" cy="0" r="2.1"/>'
+    + '<ellipse cx="3.6" cy="-.95" rx=".8" ry=".8" fill="#fff"/>'
+    + '<ellipse cx="3.6" cy=".95" rx=".8" ry=".8" fill="#fff"/>'
+    + '<g class="sp-shot-pupils"><circle cx="3.8" cy="-.95" r=".3" fill="#123"/><circle cx="3.8" cy=".95" r=".3" fill="#123"/></g>';
+  const legs = [];
+  for (let i = 0; i < 8; i++) {
+    const leg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    leg.setAttribute('class', 'sp-shot-legs');
+    spider.insertBefore(leg, spider.firstChild);
+    legs.push(leg);
+  }
+  svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
+  svg.replaceChildren(patrolTrail, preyGlow, preyCore, preyTag, spider);
+
+  let lastPaintAt = 0;
+  let patrolPauseStarted = 0;
+  let patrolHoldUntil = 0;
+  let patrolClockAt = spiderFxActiveTime();
+  let route = [];
+  let routeKey = '';
+  let routeLength = 0;
+  let segmentStarts = [];
+  let routeStarted = spiderFxActiveTime();
+  const rebuildRoute = () => {
+    const data = spiderPatrolBars;
+    if (!Array.isArray(data) || data.length < 12) return;
+    // Chỉ dùng các pivot ZigZag đã xác nhận, không lấy high/low nến đang chạy làm mồi.
+    const nextRoute = buildSpiderZigZagPivots(data).slice(-8)
+      .map(p => ({time:p.time, price:p.price, type:p.type}));
+    if (nextRoute.length < 2) return;
+    const key = nextRoute.map(p => [p.time,p.price,p.type].join(':')).join('|');
+    if (key !== routeKey) {
+      routeKey = key;
+      route = nextRoute;
+      routeStarted = spiderFxActiveTime();
+    }
+    segmentStarts = [];
+    routeLength = 0;
+    const stageRect = stage.getBoundingClientRect();
+    const priceRect = $('priceChart').getBoundingClientRect();
+    const ox = priceRect.left-stageRect.left, oy = priceRect.top-stageRect.top;
+    const coords = route.map(p => ({
+      x: ox + priceChart.timeScale().timeToCoordinate(p.time),
+      y: oy + candleSeries.priceToCoordinate(p.price)
+    }));
+    // Nối pivot cuối cùng tới giá đóng cửa của cây nến hiện tại.
+    const currentBar = data[data.length - 1];
+    if (currentBar && Number.isFinite(Number(currentBar.close))) {
+      coords.push({
+        x: ox + priceChart.timeScale().timeToCoordinate(Number(currentBar.time)),
+        y: oy + candleSeries.priceToCoordinate(Number(currentBar.close))
+      });
+    }
+    for (let i=1;i<coords.length;i++) {
+      const a=coords[i-1], b=coords[i];
+      const d=Math.hypot(b.x-a.x,b.y-a.y);
+      segmentStarts.push(routeLength);
+      routeLength += Number.isFinite(d) ? d : 0;
+    }
+    route._coords = coords;
+  };
+  const pointAtDistance = (coords, distance) => {
+    for (let i=1;i<coords.length;i++) {
+      const a=coords[i-1], b=coords[i];
+      const start=segmentStarts[i-1]||0;
+      const len=Math.hypot(b.x-a.x,b.y-a.y);
+      if (distance<=start+len || i===coords.length-1) {
+        const t=len>0?Math.max(0,Math.min(1,(distance-start)/len)):1;
+        return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,
+          angle:Math.atan2(b.y-a.y,b.x-a.x)};
+      }
+    }
+    return {x:coords[0].x,y:coords[0].y,angle:0};
+  };
+  rebuildRoute();
+  const tick = now => {
+    if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
+    const motionNow = spiderFxActiveTime(now);
+
+    // Đóng băng tiến trình bò, nhưng vẫn cập nhật tọa độ theo chart mỗi frame.
+    // Nhờ vậy nhện và đường ZigZag luôn neo vào đúng nến/mức giá khi kéo thang giá.
+    const chartBeingDragged = typeof isChartPointerDown !== 'undefined' && isChartPointerDown;
+    if (chartBeingDragged) {
+      if (!patrolPauseStarted) patrolPauseStarted = motionNow;
+    } else if (patrolPauseStarted) {
+      patrolPauseStarted = 0;
+      patrolHoldUntil = motionNow + 280;
+    }
+    const freezePatrolClock = chartBeingDragged || motionNow < patrolHoldUntil;
+    if (freezePatrolClock) routeStarted += Math.max(0, motionNow - patrolClockAt);
+    patrolClockAt = motionNow;
+
+    // Trong lúc kéo/zoom, cập nhật đường và tọa độ ở mọi frame để ZigZag
+    // bám sát vị trí mới của nến; trạng thái bò vẫn được đóng băng.
+    if (!chartBeingDragged && !freezePatrolClock && now-lastPaintAt < 33) {
+      spiderFxFrame=requestAnimationFrame(tick);
+      return;
+    }
+    lastPaintAt=now;
+    rebuildRoute();
+    const coords = route._coords || [];
+    if (coords.length >= 2 && routeLength > 0) {
+      const width=Math.max(1,stage.clientWidth), height=Math.max(1,stage.clientHeight);
+      svg.setAttribute('viewBox','0 0 '+width+' '+height);
+      svg.setAttribute('width',width); svg.setAttribute('height',height);
+
+      // Đi theo ZigZag tới nến hiện tại, sau đó quay ngược đúng tuyến cũ.
+      // Nhện luôn hiện; mỗi lần chạm pivot trên cả hai chiều đều phát sáng và cập nhật mồi.
+      const waypointCount = Math.min(route.length, coords.length - 1);
+      if (waypointCount >= 1) {
+        const contactMs = 360;
+        const endIndex = coords.length - 1;
+        const path = [];
+        for (let i = 0; i <= endIndex; i++) path.push(i);
+        for (let i = endIndex - 1; i >= 0; i--) path.push(i);
+
+        const phases = [];
+        let cycleMs = 0;
+        for (let k = 1; k < path.length; k++) {
+          const fromIndex = path[k-1], toIndex = path[k];
+          const from = coords[fromIndex], to = coords[toIndex];
+          const d = Math.hypot(to.x-from.x,to.y-from.y);
+          const travel = Math.max(700, d/24*1000);
+          phases.push({kind:'move',fromIndex,toIndex,duration:travel});
+          cycleMs += travel;
+          if (toIndex < waypointCount) {
+            phases.push({kind:'touch',pivotIndex:toIndex,duration:contactMs});
+            cycleMs += contactMs;
+          }
+        }
+        // Dừng ngắn tại điểm xuất phát rồi lặp lại, không ẩn hoặc tạo lại nhện.
+        phases.push({kind:'pause',pivotIndex:0,duration:520});
+        cycleMs += 520;
+
+        let phaseTime = (motionNow-routeStarted) % cycleMs;
+        let currentPhase = phases[phases.length-1];
+        for (const phase of phases) {
+          if (phaseTime < phase.duration) { currentPhase=phase; break; }
+          phaseTime -= phase.duration;
+        }
+
+        let pos, angle=0, moving=false, touching=false, carriedPivotIndex=0;
+        // Xác định pivot gần nhất đã được chạm trước pha hiện tại.
+        for (const phase of phases) {
+          if (phase === currentPhase) break;
+          if (phase.kind === 'touch' || phase.kind === 'pause') carriedPivotIndex=phase.pivotIndex;
+        }
+        if (currentPhase.kind === 'move') {
+          const from=coords[currentPhase.fromIndex], to=coords[currentPhase.toIndex];
+          const t=Math.max(0,Math.min(1,phaseTime/currentPhase.duration));
+          pos={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t};
+          angle=Math.atan2(to.y-from.y,to.x-from.x);
+          moving=true;
+        } else {
+          touching=currentPhase.kind==='touch';
+          carriedPivotIndex=currentPhase.pivotIndex;
+          const p=coords[carriedPivotIndex];
+          pos={x:p.x,y:p.y};
+          if (carriedPivotIndex>0) {
+            const prev=coords[carriedPivotIndex-1];
+            angle=Math.atan2(p.y-prev.y,p.x-prev.x);
+          } else {
+            const next=coords[1];
+            angle=Math.atan2(next.y-p.y,next.x-p.x);
+          }
+        }
+
+        // Đường đi chỉ hiện phía sau nhện: kéo dài khi đi tới, thu ngắn khi quay về.
+        let trailPoints = [];
+        if (currentPhase.kind === 'move' && currentPhase.fromIndex < currentPhase.toIndex) {
+          for (let i=0;i<=currentPhase.fromIndex;i++) trailPoints.push(coords[i]);
+          trailPoints.push(pos);
+        } else if (currentPhase.kind === 'move' && currentPhase.fromIndex > currentPhase.toIndex) {
+          for (let i=0;i<=currentPhase.toIndex;i++) trailPoints.push(coords[i]);
+          trailPoints.push(pos);
+        } else {
+          for (let i=0;i<=Math.min(carriedPivotIndex,coords.length-1);i++) trailPoints.push(coords[i]);
+        }
+        if (currentPhase.kind === 'pause' && currentPhase.pivotIndex === 0) trailPoints = [];
+        patrolTrail.setAttribute('d',trailPoints.length>1
+          ? trailPoints.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)).join(' ')
+          : '');
+
+        const pivot=route[Math.min(carriedPivotIndex,route.length-1)];
+        const prey=pivot?.type==='H'?'+H':'+L';
+        const targetPoint=coords[Math.min(carriedPivotIndex,coords.length-1)];
+        spider.setAttribute('transform','translate('+(pos.x+Math.sin(now/120)*.2)+' '+(pos.y+Math.cos(now/140)*.2)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
+        const legPhase=motionNow/(moving?90:150);
+        legs.forEach((leg,i)=>{
+          const side=i<4?1:-1,k=i%4;
+          const sw=Math.sin(legPhase+k*Math.PI/2+(side>0?Math.PI:0))*(moving?.5:.18);
+          const a=Math.PI/2+[-.75,-.3,.2,.65][k]+sw;
+          const hx=[2.4,.9,-.7,-2.2][k],hy=side*1.8;
+          const mx=hx+4.2*Math.cos(a),my=hy+side*4.2*Math.sin(a);
+          const a2=a+.75,fx=mx+3.8*Math.cos(a2),fy=my+side*3.8*Math.sin(a2);
+          leg.setAttribute('d','M'+hx+' '+hy+' L'+mx.toFixed(2)+' '+my.toFixed(2)+' L'+fx.toFixed(2)+' '+fy.toFixed(2));
+        });
+
+        preyGlow.setAttribute('cx',targetPoint.x);
+        preyGlow.setAttribute('cy',targetPoint.y);
+        preyCore.setAttribute('cx',targetPoint.x);
+        preyCore.setAttribute('cy',targetPoint.y);
+        preyGlow.style.opacity=touching?'1':'0';
+        preyCore.style.opacity=touching?'1':'0';
+        preyGlow.classList.toggle('sp-anchor-hit',touching);
+        tagText.textContent=prey;
+        preyTag.setAttribute('transform','translate('+(pos.x+7)+' '+(pos.y-10)+')');
+        preyTag.style.opacity='1';
+        spiderSharedLink={
+          active:true,symbol,phase:touching?'target':'carry',
+          progress:carriedPivotIndex/(Math.max(1,waypointCount-1)),
+          prey
+        };
+      }
+    }
+    spiderFxFrame=requestAnimationFrame(tick);
+  };
+  spiderFxFrame=requestAnimationFrame(tick);
+}
+
+function buildSpiderZigZagPivots(bars) {
+  if (!Array.isArray(bars) || bars.length < 12) return [];
+  const depth = 4, backstep = 3;
+  let atrSum = 0, atrCount = 0;
+  for (let i = 1; i < bars.length; i++) {
+    const h = Number(bars[i]?.high), l = Number(bars[i]?.low), pc = Number(bars[i-1]?.close);
+    if (![h,l,pc].every(Number.isFinite)) continue;
+    atrSum += Math.max(h-l, Math.abs(h-pc), Math.abs(l-pc));
+    atrCount++;
+  }
+  const atr = atrCount ? atrSum / atrCount : 0;
+  const lastClose = Math.abs(Number(bars[bars.length-1]?.close) || 0);
+  const deviation = Math.max(atr * 0.85, lastClose * 0.00008);
+  const candidates = [];
+  for (let i = depth; i < bars.length - depth; i++) {
+    const high = Number(bars[i]?.high), low = Number(bars[i]?.low);
+    if (!(high > 0) || !(low > 0)) continue;
+    let isHigh = true, isLow = true;
+    for (let k = i-depth; k <= i+depth; k++) {
+      if (k === i) continue;
+      if (Number(bars[k]?.high) > high) isHigh = false;
+      if (Number(bars[k]?.low) < low) isLow = false;
+      if (!isHigh && !isLow) break;
+    }
+    if (isHigh && isLow) {
+      const close = Number(bars[i]?.close);
+      if (Number.isFinite(close) && Math.abs(high-close) >= Math.abs(close-low)) isLow = false;
+      else isHigh = false;
+    }
+    if (isHigh) candidates.push({ index:i, time:Number(bars[i].time), price:high, type:'H' });
+    else if (isLow) candidates.push({ index:i, time:Number(bars[i].time), price:low, type:'L' });
+  }
+  const pivots = [];
+  for (const point of candidates) {
+    const last = pivots[pivots.length-1];
+    if (!last) { pivots.push(point); continue; }
+    if (point.type === last.type) {
+      if ((point.type === 'H' && point.price > last.price) || (point.type === 'L' && point.price < last.price)) pivots[pivots.length-1] = point;
+      continue;
+    }
+    if (point.index - last.index < backstep || Math.abs(point.price-last.price) < deviation) continue;
+    pivots.push(point);
+  }
+  return pivots;
+}
+
+function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repeat = true) {
+  spiderFxLastSignal = signal;
+  spiderFxLastBars = bars;
+  spiderFxLastRsi = rsiData;
+  const panel = $('spiderScanner');
+  const stage = document.querySelector('.chart-stage');
+  const t1 = Number(signal?.time1), t2 = Number(signal?.time2);
+  const p1Value = Number(signal?.price1), p2Value = Number(signal?.price2);
+  const isBull = String(signal?.direction || '').toUpperCase() === 'BUY';
+  if (!stage || !(t1 > 0) || !(t2 > t1) ||
+      ![p1Value, p2Value].every(v => Number.isFinite(v) && v > 0)) {
+    if (typeof onComplete === 'function') onComplete();
+    return;
+  }
+
+  // Dùng đúng hai pivot giá mà đường phân kỳ trên chart nến đang sử dụng.
+  const snapped1 = snapPriceTime(t1, p1Value, isBull, bars);
+  const snapped2 = snapPriceTime(t2, p2Value, isBull, bars);
+  const pivot1Time = snapped2 > snapped1 ? snapped1 : nearestTime(t1, bars);
+  const pivot2Time = snapped2 > snapped1 ? snapped2 : nearestTime(t2, bars);
+  if (!(pivot2Time > pivot1Time)) { if (typeof onComplete === 'function') onComplete(); return; }
+
+  const getPivotPoints = () => {
+    // Tính lại tọa độ mỗi frame để nhện neo theo nến khi pan/zoom/kéo thang giá.
+    const x1 = priceChart.timeScale().timeToCoordinate(pivot1Time);
+    const y1 = candleSeries.priceToCoordinate(p1Value);
+    const x2 = priceChart.timeScale().timeToCoordinate(pivot2Time);
+    const y2 = candleSeries.priceToCoordinate(p2Value);
+    if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
+    const stageRect = stage.getBoundingClientRect();
+    const priceRect = $('priceChart').getBoundingClientRect();
+    return {
+      p1: { x: priceRect.left - stageRect.left + x1, y: priceRect.top - stageRect.top + y1 },
+      p2: { x: priceRect.left - stageRect.left + x2, y: priceRect.top - stageRect.top + y2 },
+      width: Math.max(1, stage.clientWidth),
+      height: Math.max(1, stage.clientHeight)
+    };
+  };
+  const initial = getPivotPoints();
+  if (!initial) { if (typeof onComplete === 'function') onComplete(); return; }
+
+  let svg = $('spiderWebFx');
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'spiderWebFx';
+    svg.setAttribute('aria-hidden', 'true');
+    stage.appendChild(svg);
+  }
+  if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
+  svg.classList.remove('sp-fx-fade');
+  svg.classList.toggle('sp-sell', !isBull);
+  const isRealtime = String(signal.signal_type || '').toUpperCase() === 'RT';
+  svg.classList.toggle('sp-realtime', isRealtime);
+
+  const silk = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  silk.setAttribute('class', 'sp-silk-shot');
+  const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  anchor.setAttribute('class', 'sp-pivot-anchor');
+  anchor.setAttribute('r', '4');
+  const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  spider.setAttribute('class', 'sp-shot-spider');
+  spider.innerHTML = '<ellipse class="sp-shot-abdomen" cx="-1.9" cy="0" rx="3.3" ry="2.6"/>'
+    + '<circle class="sp-shot-body" cx="2.7" cy="0" r="2.1"/>'
+    + '<ellipse cx="3.6" cy="-.95" rx=".8" ry=".8" fill="#fff"/>'
+    + '<ellipse cx="3.6" cy=".95" rx=".8" ry=".8" fill="#fff"/>'
+    + '<g class="sp-shot-pupils"><circle cx="3.8" cy="-.95" r=".3" fill="#123"/><circle cx="3.8" cy=".95" r=".3" fill="#123"/></g>';
+  const shotLegs = [];
+  for (let i = 0; i < 8; i++) {
+    const leg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    leg.setAttribute('class', 'sp-shot-legs');
+    spider.insertBefore(leg, spider.firstChild); shotLegs.push(leg);
+  }
+  const zigzagPivots = buildSpiderZigZagPivots(bars);
+  const memoryGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  memoryGroup.setAttribute('class', 'sp-memory-group');
+  // Tạo sẵn tối đa 4 đường ký ức, tái sử dụng mỗi frame thay vì tạo/xóa DOM liên tục.
+  const memoryPaths = Array.from({length:4}, () => {
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('class','sp-memory-silk');
+    memoryGroup.appendChild(path);
+    return path;
+  });
+  const spinner = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  spinner.setAttribute('class', 'sp-silk-flash');
+  spinner.setAttribute('r', '2');
+  const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  pulse.setAttribute('class', 'sp-confirm-pulse');
+  pulse.setAttribute('r', '5');
+
+  // Đánh dấu pivot ZigZag mà nhện vừa chạm và nhãn con mồi +H / +L.
+  const preyGlow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  preyGlow.setAttribute('r', '9');
+  preyGlow.setAttribute('fill', 'none');
+  preyGlow.setAttribute('stroke', '#ffd166');
+  preyGlow.setAttribute('stroke-width', '2');
+  preyGlow.setAttribute('class', 'sp-prey-glow');
+  const preyCore = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  preyCore.setAttribute('r', '3.2');
+  preyCore.setAttribute('fill', '#fff1a8');
+  preyCore.setAttribute('stroke', '#d99a32');
+  preyCore.setAttribute('stroke-width', '1.2');
+  const preyTag = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  preyTag.setAttribute('class', 'sp-prey-tag');
+  const preyTagBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  preyTagBg.setAttribute('x', '0'); preyTagBg.setAttribute('y', '-9');
+  preyTagBg.setAttribute('width', '23'); preyTagBg.setAttribute('height', '15');
+  preyTagBg.setAttribute('rx', '5');
+  preyTagBg.setAttribute('fill', '#17212b');
+  preyTagBg.setAttribute('stroke', '#ffd166');
+  preyTagBg.setAttribute('stroke-width', '1');
+  const preyTagText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  preyTagText.setAttribute('x', '11.5'); preyTagText.setAttribute('y', '2');
+  preyTagText.setAttribute('text-anchor', 'middle');
+  preyTagText.setAttribute('font-size', '9');
+  preyTagText.setAttribute('font-weight', '800');
+  preyTagText.setAttribute('fill', '#ffe39a');
+  preyTag.append(preyTagBg, preyTagText);
+  svg.replaceChildren(memoryGroup, silk, preyGlow, preyCore, anchor, spider, preyTag, spinner, pulse);
+
+  const initialLength = Math.hypot(initial.p2.x - initial.p1.x, initial.p2.y - initial.p1.y);
+  if (initialLength < 4) { if (typeof onComplete === 'function') onComplete(); return; }
+  const score = Number(signal?.score);
+  const strength = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) / 100 : 0.5;
+  const duration = Math.min(1650, Math.max(720, initialLength * (3.45 - strength * 0.9)));
+  const observe = 850;
+  // Chọn điểm xuất phát theo kích thước nến tại P1 để nhện không che thân nến.
+  const pivotBarIndex = bars.reduce((best, b, i) => Math.abs(Number(b.time) - pivot1Time) < Math.abs(Number(bars[best]?.time) - pivot1Time) ? i : best, 0);
+  const pivotBar = bars[pivotBarIndex];
+  const p1x = priceChart.timeScale().timeToCoordinate(pivot1Time);
+  const p2x = priceChart.timeScale().timeToCoordinate(pivot2Time);
+  const candleStep = Math.max(7, Number.isFinite(p1x) && Number.isFinite(p2x) ? Math.abs(p2x-p1x) / Math.max(1, Math.abs(bars.findIndex(b => Number(b.time) === pivot2Time)-pivotBarIndex)) : 8);
+  const highY = pivotBar ? candleSeries.priceToCoordinate(Number(pivotBar.high)) : null;
+  const lowY = pivotBar ? candleSeries.priceToCoordinate(Number(pivotBar.low)) : null;
+  const candleHeight = Number.isFinite(highY) && Number.isFinite(lowY) ? Math.max(7, Math.abs(lowY-highY)) : candleStep;
+  // Nhện chỉ tuần tra tới pivot ZigZag đã xác nhận, không chọn high/low nến ngẫu nhiên.
+  const makeRoamPath = () => {
+    const stageRect = stage.getBoundingClientRect();
+    const priceRect = $('priceChart').getBoundingClientRect();
+    const ox = priceRect.left - stageRect.left;
+    const oy = priceRect.top - stageRect.top;
+    const minGap = 5;
+    const maxGap = Math.min(60, Math.max(12, Math.floor(bars.length * 0.3)));
+    const candidates = zigzagPivots.filter(p => {
+      const gap = Math.abs(p.index - pivotBarIndex);
+      if (gap < minGap || gap > maxGap) return false;
+      const x = priceChart.timeScale().timeToCoordinate(p.time);
+      const y = candleSeries.priceToCoordinate(p.price);
+      return Number.isFinite(x) && Number.isFinite(y)
+        && ox + x >= 5 && ox + x <= stage.clientWidth - 5
+        && oy + y >= 5 && oy + y <= stage.clientHeight - 5;
+    });
+    if (!candidates.length) {
+      const nearest = zigzagPivots.filter(p => Math.abs(p.index-pivotBarIndex) >= 3)
+        .sort((a,b) => Math.abs(a.index-pivotBarIndex)-Math.abs(b.index-pivotBarIndex))[0];
+      if (!nearest) return { offset:{x:0,y:0}, bend:0, target:null };
+      const x = priceChart.timeScale().timeToCoordinate(nearest.time);
+      const y = candleSeries.priceToCoordinate(nearest.price);
+      return { offset:{x:ox+x-initial.p1.x,y:oy+y-initial.p1.y}, bend:0, target:nearest };
+    }
+    const target = candidates[Math.floor(Math.random() * candidates.length)];
+    const x = priceChart.timeScale().timeToCoordinate(target.time);
+    const y = candleSeries.priceToCoordinate(target.price);
+    const offset = { x:ox+x-initial.p1.x, y:oy+y-initial.p1.y };
+    const bend = (Math.random() < 0.5 ? -1 : 1) * Math.min(candleStep * 2.2, Math.hypot(offset.x,offset.y) * 0.18);
+    return { offset, bend, target };
+  };
+  let roamPath = makeRoamPath();
+  let roamCycle = 0;
+  // Nhện bò chậm, có cảm giác tuần tra thay vì lướt nhanh giữa hai điểm.
+  const crawl = Math.max(1800, Math.min(3200, 1750 + candleStep * 24));
+  const retreat = 2100;
+  const returnToPivot = 2300;
+  const repeatCycle = retreat + returnToPivot + duration;
+  const firstCycle = observe + crawl + duration;
+  const started = spiderFxActiveTime();
+  let lastPaintAt = 0;
+  const tick = now => {
+    if (!svg.isConnected) {
+      spiderFxFrame = 0;
+      return;
+    }
+    // Giới hạn animation 30 FPS: giảm tải CPU trên điện thoại, không tạo thêm timer.
+    if (now - lastPaintAt < 33) {
+      spiderFxFrame = requestAnimationFrame(tick);
+      return;
+    }
+    lastPaintAt = now;
+    const points = getPivotPoints();
+    if (points) {
+      const { p1, p2, width, height } = points;
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const length = Math.hypot(dx, dy);
+      if (length >= 4) {
+        svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+        svg.setAttribute('width', width);
+        svg.setAttribute('height', height);
+        const ux = dx / length, uy = dy / length;
+        const elapsed = spiderFxActiveTime(now) - started;
+        const repeating = elapsed >= firstCycle;
+        const cycleIndex = repeating ? Math.floor((elapsed - firstCycle) / repeatCycle) + 1 : 0;
+        if (cycleIndex !== roamCycle) {
+          roamCycle = cycleIndex;
+          roamPath = makeRoamPath();
+        }
+        // Lấy lại tọa độ pivot đích ở MỖI frame để nhện kết thúc đúng trên đỉnh/đáy,
+        // kể cả khi chart pan/zoom hoặc thang giá thay đổi trong lúc animation chạy.
+        const stageRectTarget = stage.getBoundingClientRect();
+        const priceRectTarget = $('priceChart').getBoundingClientRect();
+        const targetX = roamPath.target ? priceChart.timeScale().timeToCoordinate(roamPath.target.time) : null;
+        const targetY = roamPath.target ? candleSeries.priceToCoordinate(roamPath.target.price) : null;
+        const roamOffset = Number.isFinite(targetX) && Number.isFinite(targetY)
+          ? { x:priceRectTarget.left-stageRectTarget.left+targetX-p1.x,
+              y:priceRectTarget.top-stageRectTarget.top+targetY-p1.y }
+          : { x:0, y:0 };
+        const loopPhase = repeating ? (elapsed - firstCycle) % repeatCycle : 0;
+        const phase = repeating ? firstCycle + loopPhase : elapsed;
+        const observing = !repeating && phase < observe;
+        const crawling = !repeating && phase >= observe && phase < observe + crawl;
+        const fireStart = observe + crawl;
+        const initialFiring = !repeating && phase >= fireStart && phase < firstCycle;
+        const retreating = repeating && loopPhase < retreat;
+        const returning = repeating && loopPhase >= retreat && loopPhase < retreat + returnToPivot;
+        const firing = initialFiring || (repeating && loopPhase >= retreat + returnToPivot);
+        const progress = repeating
+          ? (loopPhase < retreat + returnToPivot ? 1 : Math.min(1, (loopPhase - retreat - returnToPivot) / duration))
+          : (phase < fireStart ? 0 : Math.min(1, (phase - fireStart) / duration));
+        const crawlProgress = crawling ? Math.max(0, Math.min(1, (phase - observe) / crawl)) : (observing ? 0 : 1);
+        let offsetFactor = observing ? 1 : (crawling ? 1 - crawlProgress : 0);
+        if (retreating) offsetFactor = Math.max(0, Math.min(1, loopPhase / retreat));
+        if (returning) offsetFactor = 1 - Math.max(0, Math.min(1, (loopPhase - retreat) / returnToPivot));
+        // Quỹ đạo cong ngẫu nhiên: mỗi vòng có hướng, khoảng cách và độ uốn khác nhau.
+        const pathProgress = crawling ? crawlProgress : (retreating ? loopPhase / retreat : (returning ? 1 - (loopPhase - retreat) / returnToPivot : 0));
+        const bendAmount = (crawling || retreating || returning) ? Math.sin(Math.max(0, Math.min(1, pathProgress)) * Math.PI) * roamPath.bend : 0;
+        const roamLength = Math.hypot(roamOffset.x, roamOffset.y) || 1;
+        const perpX = -roamOffset.y / roamLength, perpY = roamOffset.x / roamLength;
+        const spiderX = p1.x + roamOffset.x * offsetFactor + perpX * bendAmount;
+        const spiderY = p1.y + roamOffset.y * offsetFactor + perpY * bendAmount;
+        // Các sợi tơ mờ ghi nhớ tối đa 4 cặp pivot đã phát trước đó.
+        const stageRectNow = stage.getBoundingClientRect();
+        const priceRectNow = $('priceChart').getBoundingClientRect();
+        const priceOx = priceRectNow.left - stageRectNow.left;
+        const priceOy = priceRectNow.top - stageRectNow.top;
+        const memories = spiderFxMemories.slice(-4);
+        for (let index = 0; index < memoryPaths.length; index++) {
+          const path = memoryPaths[index];
+          const mem = memories[index];
+          if (!mem) {
+            path.setAttribute('d', '');
+            path.style.opacity = '0';
+            continue;
+          }
+          const mx1 = priceChart.timeScale().timeToCoordinate(mem.time1);
+          const my1 = candleSeries.priceToCoordinate(mem.price1);
+          const mx2 = priceChart.timeScale().timeToCoordinate(mem.time2);
+          const my2 = candleSeries.priceToCoordinate(mem.price2);
+          if (![mx1,my1,mx2,my2].every(Number.isFinite)) {
+            path.setAttribute('d', '');
+            path.style.opacity = '0';
+            continue;
+          }
+          path.setAttribute('d','M '+(priceOx+mx1)+' '+(priceOy+my1)+' L '+(priceOx+mx2)+' '+(priceOy+my2));
+          path.style.opacity = String(0.07 + (index + 1) * 0.025);
+        }
+        const startX = p1.x + ux * 5, startY = p1.y + uy * 5;
+        const tipX = p1.x + ux * (5 + (length - 5) * progress);
+        const tipY = p1.y + uy * (5 + (length - 5) * progress);
+        // Chỉ bắn tơ sau khi nhện đã bò từ điểm ngẫu nhiên quay về P1.
+        silk.setAttribute('d', firing || phase >= fireStart + duration ? 'M ' + startX + ' ' + startY + ' L ' + tipX + ' ' + tipY : '');
+        silk.style.strokeWidth = isRealtime ? '3.1' : '2.5';
+        silk.style.strokeDasharray = firing ? (isRealtime ? '9 3' : '5 2') : 'none';
+        silk.style.opacity = observing || crawling ? '0' : '1';
+        anchor.setAttribute('cx', p2.x);
+        anchor.setAttribute('cy', p2.y);
+        spinner.setAttribute('cx', tipX);
+        spinner.setAttribute('cy', tipY);
+        spinner.style.opacity = firing ? String(1 - progress * .25) : '0';
+        anchor.style.opacity = phase >= fireStart + duration ? '1' : '.28';
+        const pulseAge = phase - fireStart - duration;
+        pulse.setAttribute('cx', p2.x); pulse.setAttribute('cy', p2.y);
+        pulse.setAttribute('r', String(6 + Math.max(0, pulseAge) / 17));
+        pulse.style.strokeWidth = isRealtime ? '2.4' : '1.8';
+        pulse.style.opacity = pulseAge >= 0 && pulseAge < 520 ? String(0.95 * (1 - pulseAge / 520)) : '0';
+        // Nhện quan sát pivot trước, sau đó bắn tơ; chân và đầu luôn chuyển động.
+        const moving = observing || crawling || retreating || returning;
+        const legPhase = now / (moving ? 75 : 105);
+        const baseAngle = Math.atan2(dy, dx);
+        // Quan sát: xoay rõ về phía pivot 2 và nhích quanh P1; bắn tơ: thân hướng theo sợi tơ.
+        const faceTargetX = retreating ? p1.x + roamOffset.x : p1.x;
+        const faceTargetY = retreating ? p1.y + roamOffset.y : p1.y;
+        const turn = moving ? Math.atan2(faceTargetY - spiderY, faceTargetX - spiderX) - baseAngle : Math.sin(now / 310) * 0.22;
+        const scoutX = observing ? Math.cos(now / 330) * 1.2 : 0;
+        const scoutY = observing ? Math.sin(now / 330) * 1.2 : 0;
+        const moveProgress = crawling ? crawlProgress : (retreating ? loopPhase / retreat : (returning ? (loopPhase-retreat) / returnToPivot : 0));
+        const bob = moving ? Math.sin(moveProgress * Math.PI * 10) * 1.1 : 0;
+        const displayX = spiderX + (observing ? roamOffset.x * 0 + scoutX : 0);
+        const displayY = spiderY + (observing ? scoutY : bob);
+        // Đồng bộ nhện Radar theo đúng tiến trình của nhện trên biểu đồ.
+        const linkProgress = crawling ? (1 - crawlProgress) / 1
+          : retreating ? Math.max(0, Math.min(1, loopPhase / retreat))
+          : returning ? 1 - Math.max(0, Math.min(1, (loopPhase - retreat) / returnToPivot))
+          : observing ? 1 : 0;
+        spiderSharedLink = {
+          active: !!roamPath.target && Number.isFinite(targetX) && Number.isFinite(targetY),
+          symbol: String(signal.symbol || '').toUpperCase(),
+          phase: observing ? 'target' : crawling || returning ? 'carry' : retreating ? 'approach' : firing ? 'web' : 'idle',
+          progress: linkProgress,
+          prey: roamPath.target ? (roamPath.target.type === 'H' ? '+H' : '+L') : ''
+        };
+        const targetStageX = priceOx + (Number.isFinite(targetX) ? targetX : 0);
+        const targetStageY = priceOy + (Number.isFinite(targetY) ? targetY : 0);
+        const hasTarget = !!roamPath.target && Number.isFinite(targetX) && Number.isFinite(targetY);
+        const targetIsHigh = roamPath.target?.type === 'H';
+        const targetLabel = targetIsHigh ? '+H' : '+L';
+        // Vòng sáng xuất hiện khi nhện chạm pivot; nhãn đi theo nhện suốt hành trình mang mồi về P1.
+        preyGlow.setAttribute('cx', targetStageX);
+        preyGlow.setAttribute('cy', targetStageY);
+        preyCore.setAttribute('cx', targetStageX);
+        preyCore.setAttribute('cy', targetStageY);
+        // Chỉ bật highlight ở đoạn cuối khi nhện thực sự bò tới pivot ZHigh/ZLow.
+        const touchingTarget = retreating && loopPhase >= retreat - 220;
+        preyGlow.style.opacity = hasTarget && touchingTarget ? '1' : '0';
+        preyCore.style.opacity = hasTarget && touchingTarget ? '1' : '0';
+        preyTagText.textContent = targetLabel;
+        preyTag.setAttribute('transform', 'translate(' + (displayX + 7) + ' ' + (displayY - 10) + ')');
+        preyTag.style.opacity = hasTarget && (crawling || returning) ? '1' : '0';
+        spider.setAttribute('transform', 'translate(' + (displayX + Math.sin(now / 95) * .35) + ' ' + (displayY + Math.cos(now / 110) * .3) + ') rotate(' + ((baseAngle + turn) * 180 / Math.PI) + ') scale(' + (observing ? '1.12' : (crawling ? '1.02' : '.94')) + ')');
+        shotLegs.forEach((leg, i) => {
+          const side = i < 4 ? 1 : -1, k = i % 4;
+          const sw = Math.sin(legPhase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * (observing ? 0.72 : 0.5);
+          const a = Math.PI / 2 + [-0.75, -0.3, 0.2, 0.65][k] + sw;
+          const hx = [2.4, 0.9, -0.7, -2.2][k], hy = side * 1.8;
+          const mx = hx + 4.2 * Math.cos(a), my = hy + side * 4.2 * Math.sin(a);
+          const a2 = a + 0.75;
+          const fx = mx + 3.8 * Math.cos(a2), fy = my + side * 3.8 * Math.sin(a2);
+          leg.setAttribute('d', 'M' + hx + ' ' + hy + ' L' + mx.toFixed(2) + ' ' + my.toFixed(2) + ' L' + fx.toFixed(2) + ' ' + fy.toFixed(2));
+        });
+      }
+    }
+    if (!repeat && spiderFxActiveTime(now) - started >= firstCycle) {
+      spiderFxFrame = 0;
+      spiderSharedLink = { active:false, symbol:String(signal.symbol || '').toUpperCase(), phase:'idle', progress:0, prey:'' };
+      const memKey = [signal.symbol || '', signal.timeframe || '', pivot1Time, pivot2Time].join('|');
+      if (!spiderFxMemories.some(m => m.key === memKey)) {
+        spiderFxMemories.push({ key: memKey, time1: pivot1Time, time2: pivot2Time, price1: p1Value, price2: p2Value });
+        if (spiderFxMemories.length > 4) spiderFxMemories.shift();
+      }
+      if (typeof onComplete === 'function') onComplete();
+      return;
+    }
+    spiderFxFrame = requestAnimationFrame(tick);
+  };
+  spiderFxFrame = requestAnimationFrame(tick);
+}
+let spiderFxQueue = [];
+let spiderFxQueueRunning = false;
+function runSpiderSignalQueue() {
+  if (spiderFxQueueRunning || !spiderFxQueue.length) return;
+  spiderFxQueueRunning = true;
+  const next = () => {
+    const item = spiderFxQueue.shift();
+    if (!item) {
+      spiderFxQueueRunning = false;
+      return;
+    }
+    const isLast = spiderFxQueue.length === 0;
+    animateSpiderSignalCarry(item.signal, item.bars, item.rsiData, () => {
+      if (isLast) {
+        spiderFxQueueRunning = false;
+        // Giữ cặp mới nhất bắn lặp liên tục sau khi toàn bộ cặp đã chạy qua.
+        animateSpiderSignalCarry(item.signal, item.bars, item.rsiData, null, true);
+      } else {
+        next();
+      }
+    }, false);
+  };
+  next();
+}
+function queueSpiderSignalAnimation(signals, bars, rsiData) {
+  const activeSymbol = String($('symbol').value || '').toUpperCase();
+  const candidates = (Array.isArray(signals) ? signals : []).filter(signal =>
+    signal && String(signal.symbol || activeSymbol).toUpperCase() === activeSymbol &&
+    Number(signal.time1) > 0 && Number(signal.time2) > Number(signal.time1) &&
+    Number.isFinite(Number(signal.rsi1)) && Number.isFinite(Number(signal.rsi2)) &&
+    Number(signal.rsi1) >= 0 && Number(signal.rsi1) <= 100 &&
+    Number(signal.rsi2) >= 0 && Number(signal.rsi2) <= 100 &&
+    Number(signal.price1) > 0 && Number(signal.price2) > 0
+  );
+  // Một cặp pivot là một sự kiện duy nhất; thay đổi RT/HIST hay direction
+  // không được phép làm animation bắn lại từ cùng P1.
+  const keyOf = signal => [
+    signal.symbol || $('symbol').value, signal.timeframe || $('tf').value,
+    Number(signal.time1), Number(signal.time2)
+  ].join('|');
+  let fresh;
+  if (!spiderFxPrimed) {
+    spiderFxPrimed = true;
+    fresh = candidates.filter(signal => !spiderFxSeen.has(keyOf(signal)));
+  } else {
+    fresh = candidates.filter(signal => !spiderFxSeen.has(keyOf(signal)));
+  }
+  candidates.forEach(signal => spiderFxSeen.add(keyOf(signal)));
+  if (!fresh.length) return;
+  fresh.sort((a, b) => {
+    const time = signal => Number(signal.signal_time || signal.time2 || 0);
+    const rt = signal => String(signal.signal_type || '').toUpperCase() === 'RT' ? 1 : 0;
+    return (time(a) - time(b)) || (rt(a) - rt(b));
+  });
+  // Mỗi cặp pivot đều được phát một lượt; RT nằm cuối để được ưu tiên,
+  // sau đó cặp mới nhất tiếp tục bắn lặp liên tục.
+  fresh.forEach(signal => spiderFxQueue.push({signal, bars, rsiData}));
+  runSpiderSignalQueue();
+  if (spiderFxSeen.size > 500) spiderFxSeen = new Set([...spiderFxSeen].slice(-250));
+}
