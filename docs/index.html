@@ -4536,6 +4536,15 @@ function startSpiderZigZagPatrol(bars) {
   tagText.setAttribute('fill', '#ffe39a');
   preyTag.append(tagBg, tagText);
 
+  // Sơ đồ ZigZag mảnh, tối màu; sẽ được vẽ dần khi đi và xoá dần khi quay về.
+  const patrolTrail = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  patrolTrail.setAttribute('fill','none');
+  patrolTrail.setAttribute('stroke','#66717e');
+  patrolTrail.setAttribute('stroke-width','1.25');
+  patrolTrail.setAttribute('stroke-linecap','round');
+  patrolTrail.setAttribute('stroke-linejoin','round');
+  patrolTrail.setAttribute('opacity','0.34');
+
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
   spider.innerHTML = '<ellipse class="sp-shot-abdomen" cx="-1.9" cy="0" rx="3.3" ry="2.6"/>'
@@ -4551,7 +4560,7 @@ function startSpiderZigZagPatrol(bars) {
     legs.push(leg);
   }
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
-  svg.replaceChildren(preyGlow, preyCore, preyTag, spider);
+  svg.replaceChildren(patrolTrail, preyGlow, preyCore, preyTag, spider);
 
   let lastPaintAt = 0;
   let route = [];
@@ -4682,6 +4691,22 @@ function startSpiderZigZagPatrol(bars) {
             angle=Math.atan2(next.y-p.y,next.x-p.x);
           }
         }
+
+        // Đường đi chỉ hiện phía sau nhện: kéo dài khi đi tới, thu ngắn khi quay về.
+        let trailPoints = [];
+        if (currentPhase.kind === 'move' && currentPhase.fromIndex < currentPhase.toIndex) {
+          for (let i=0;i<=currentPhase.fromIndex;i++) trailPoints.push(coords[i]);
+          trailPoints.push(pos);
+        } else if (currentPhase.kind === 'move' && currentPhase.fromIndex > currentPhase.toIndex) {
+          for (let i=0;i<=currentPhase.toIndex;i++) trailPoints.push(coords[i]);
+          trailPoints.push(pos);
+        } else {
+          for (let i=0;i<=Math.min(carriedPivotIndex,coords.length-1);i++) trailPoints.push(coords[i]);
+        }
+        if (currentPhase.kind === 'pause' && currentPhase.pivotIndex === 0) trailPoints = [];
+        patrolTrail.setAttribute('d',trailPoints.length>1
+          ? trailPoints.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)).join(' ')
+          : '');
 
         const pivot=route[Math.min(carriedPivotIndex,route.length-1)];
         const prey=pivot?.type==='H'?'+H':'+L';
