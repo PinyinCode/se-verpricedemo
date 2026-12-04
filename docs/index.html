@@ -3575,33 +3575,84 @@ function spQuietMarketChatLines() {
 function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
-  spRefreshNewsStateFromSettings();
-  const session = spMarketSessionLine(), news = spNewsLine(), divergence = spDivergenceChatLines();
-  let greeting = null, weekend = null, tradeLines = [], quietLines = [];
-  try { greeting = spGreetingLine(); } catch (e) { console.warn('Spider greeting:', e); }
-  try { weekend = spWeekendLine(); } catch (e) { console.warn('Spider weekend:', e); }
-  try { tradeLines = spTradeChatLines(); } catch (e) { console.warn('Spider trade chat:', e); }
-  if (!tradeLines.length) {
-    try { quietLines = spQuietMarketChatLines(); } catch (e) { console.warn('Spider quiet chat:', e); }
+
+  // Đọc từng nguồn độc lập trước khi tạo hàng đợi; nguồn lỗi/thiếu dữ liệu bị bỏ qua.
+  const readSection = (name, reader, validate) => {
+    try {
+      const value = reader();
+      return validate(value) ? value : null;
+    } catch (e) {
+      console.warn('Spider chat bỏ qua mục ' + name + ':', e);
+      return null;
+    }
+  };
+  const validLines = value => Array.isArray(value) ? value.filter(x => typeof x === 'string' && x.trim()) : [];
+  const settingsReady = typeof eaState !== 'undefined' && eaState.settings &&
+    Object.prototype.hasOwnProperty.call(eaState.settings, 'news_events_json');
+
+  const greeting = readSection('greeting', spGreetingLine, x => x && typeof x.text === 'string' && x.text.trim() && typeof x.state === 'string');
+  const weekend = readSection('weekend', spWeekendLine, x => x && typeof x.text === 'string' && x.text.trim() && typeof x.state === 'string');
+  const hasTradeSnapshot = Array.isArray(chartOpenPositions) && Array.isArray(chartPendingOrders);
+  const tradeLines = hasTradeSnapshot
+    ? (readSection('trades', spTradeChatLines, Array.isArray) || []).filter(x => typeof x === 'string' && x.trim())
+    : [];
+
+  let quietLines = [];
+  const hasQuietSnapshot = d1PanelCandles && Array.isArray(d1PanelCandles) &&
+    d1PanelCandles.length >= 2 && typeof spPool !== 'undefined' && spPool instanceof Map;
+  if (!tradeLines.length && hasQuietSnapshot) {
+    quietLines = validLines(readSection('market observation', spQuietMarketChatLines, Array.isArray));
+    // Không phát câu thay thế nói rằng dữ liệu D1 còn thiếu.
+    quietLines = quietLines.filter(x => !/chờ thêm dữ liệu D1|chưa có dữ liệu/i.test(x));
   }
-  const activeRt = [latest, latestRealtimeSignal, ...(Array.isArray(rtSignals) ? rtSignals : [])]
-    .filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
+
+  let session = null;
+  if (Array.isArray(SP_SESSION_CONFIG) && SP_SESSION_CONFIG.length) {
+    session = readSection('session', spMarketSessionLine, x => x && typeof x.text === 'string' && x.text.trim());
+  }
+
+  let news = null;
+  if (settingsReady) {
+    news = readSection('news', spNewsLine, x => x && typeof x.text === 'string' && x.text.trim());
+    if (news) {
+      try { spRefreshNewsStateFromSettings(); } catch (e) { console.warn('Spider chat bỏ qua cập nhật trạng thái tin:', e); }
+    }
+  }
+
+  let divergence = [];
+  const hasSignalSnapshot = typeof spPool !== 'undefined' && spPool instanceof Map &&
+    Array.isArray(spList) && Array.isArray(rtSignals);
+  if (hasSignalSnapshot) {
+    divergence = validLines(readSection('divergence', spDivergenceChatLines, Array.isArray))
+      .filter(x => !/đang chờ đủ dữ liệu nến/i.test(x));
+  }
+
+  let activeRt = null;
+  try {
+    const candidates = [latest, latestRealtimeSignal, ...(Array.isArray(rtSignals) ? rtSignals : [])];
+    activeRt = candidates.filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
+      String(s.symbol || '').trim() && Number(s.signal_time) > 0 &&
       (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) >= -60 &&
       (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) < 300)
-    .sort((a,b) => Number(b.signal_time) - Number(a.signal_time))[0];
-  let realtime = [];
-  try { realtime = spRealtimeChatLines(activeRt); } catch (e) { console.warn('Spider realtime chat:', e); }
+      .sort((a,b) => Number(b.signal_time) - Number(a.signal_time))[0] || null;
+  } catch (e) { console.warn('Spider chat bỏ qua tín hiệu RT:', e); }
+  const realtime = activeRt
+    ? validLines(readSection('realtime signal', () => spRealtimeChatLines(activeRt), Array.isArray))
+    : [];
+
   const messages = [
     ...(greeting ? [{ ...greeting, kind:'greeting' }] : []),
     ...(weekend ? [{ ...weekend, kind:'weekend' }] : []),
-    { state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' },
+    ...(mood && typeof mood.state === 'string' && typeof mood.text === 'string' && mood.text.trim()
+      ? [{ state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' }] : []),
     ...realtime.map(text => ({ state:'TÍN HIỆU RT', text, kind:'realtime' })),
     ...tradeLines.map(text => ({ state:'GIAO DỊCH', text, kind:'trade' })),
     ...quietLines.map(text => ({ state:'NHỆN QUAN SÁT', text, kind:'quiet' })),
     ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
-    { state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' },
-    { state:'LỊCH TIN', text:news.text, kind:'news' }
-  ].filter(x => x.text);
+    ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\\s*/, ''), kind:'session' }] : []),
+    ...(news ? [{ state:'LỊCH TIN', text:news.text, kind:'news' }] : [])
+  ].filter(x => typeof x.state === 'string' && x.state.trim() && typeof x.text === 'string' && x.text.trim());
+
   const signature = messages.map(x => x.state + '|' + x.text).join('||');
   let chat = moodEl._spiderChat;
   if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, char:0, phase:'typing', timer:0 };
@@ -3611,10 +3662,15 @@ function spSpiderChat(panel, mood) {
     chat.timer = 0; moodEl.textContent = '';
   }
   moodEl.classList.remove('sp-act','sp-link'); delete moodEl.dataset.k; moodEl.removeAttribute('role');
+  if (!chat.messages.length) {
+    if (chat.timer) clearTimeout(chat.timer);
+    chat.timer = 0; stateEl.textContent = ''; moodEl.textContent = '';
+    return;
+  }
   const step = () => {
     if (!moodEl.isConnected) { chat.timer = 0; return; }
     const item = chat.messages[chat.index % chat.messages.length];
-    if (!item) return;
+    if (!item) { chat.timer = 0; return; }
     stateEl.textContent = item.state;
     if (chat.phase === 'typing') {
       chat.char = Math.min(item.text.length, chat.char + 1);
