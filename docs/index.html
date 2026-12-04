@@ -4581,21 +4581,26 @@ function startSpiderZigZagPatrol(bars) {
       const travelMs=Math.max(4200,routeLength/22*1000);
       const pauseMs=650;
       const elapsed=now-routeStarted;
-      const cycleMs=travelMs+pauseMs*coords.length;
-      let phase=elapsed%cycleMs;
-      let distance=0, targetIndex=1;
-      if (phase < travelMs) {
-        distance=routeLength*(phase/travelMs);
-        for(let i=1;i<coords.length;i++){
-          const segEnd=(segmentStarts[i-1]||0)+Math.hypot(coords[i].x-coords[i-1].x,coords[i].y-coords[i-1].y);
-          if(distance<=segEnd || i===coords.length-1){targetIndex=i;break;}
-        }
-      } else {
-        targetIndex=Math.min(coords.length-1,Math.floor((phase-travelMs)/pauseMs));
-        distance=targetIndex===0?0:(segmentStarts[targetIndex-1]||0)+Math.hypot(coords[targetIndex].x-coords[targetIndex-1].x,coords[targetIndex].y-coords[targetIndex-1].y);
+      // Chạy qua các pivot tới nến hiện tại, sau đó bò ngược về pivot đầu;
+      // lặp chu kỳ hai chiều, không nhảy tức thời về điểm xuất phát.
+      const legPauseCount=Math.max(0,coords.length-1);
+      const oneWayMs=travelMs+pauseMs*legPauseCount;
+      const cycleMs=oneWayMs*2;
+      const phase=elapsed%cycleMs;
+      const forward=phase<oneWayMs;
+      const legPhase=forward?phase:phase-oneWayMs;
+      const movingPhase=legPhase<travelMs;
+      const progress=movingPhase
+        ? legPhase/travelMs
+        : Math.max(0,Math.min(1,Math.floor((legPhase-travelMs)/pauseMs)/legPauseCount));
+      const distance=routeLength*(forward?progress:1-progress);
+      let targetIndex=forward?coords.length-1:0;
+      for(let i=1;i<coords.length;i++){
+        const segEnd=(segmentStarts[i-1]||0)+Math.hypot(coords[i].x-coords[i-1].x,coords[i].y-coords[i-1].y);
+        if(distance<=segEnd || i===coords.length-1){targetIndex=forward?i:i-1;break;}
       }
       let x=coords[0].x,y=coords[0].y,angle=0;
-      if(phase<travelMs){
+      if(movingPhase){
         for(let idx=1;idx<coords.length;idx++){
           const start=segmentStarts[idx-1]||0;
           const len=Math.hypot(coords[idx].x-coords[idx-1].x,coords[idx].y-coords[idx-1].y);
@@ -4603,16 +4608,18 @@ function startSpiderZigZagPatrol(bars) {
             const t=len>0?Math.max(0,Math.min(1,(distance-start)/len)):1;
             x=coords[idx-1].x+(coords[idx].x-coords[idx-1].x)*t;
             y=coords[idx-1].y+(coords[idx].y-coords[idx-1].y)*t;
-            angle=Math.atan2(coords[idx].y-coords[idx-1].y,coords[idx].x-coords[idx-1].x);
+            angle=Math.atan2(coords[idx].y-coords[idx-1].y,coords[idx].x-coords[idx-1].x)+(forward?0:Math.PI);
             break;
           }
         }
       } else {
-        x=coords[targetIndex].x; y=coords[targetIndex].y;
-        const prev=coords[Math.max(0,targetIndex-1)];
-        angle=Math.atan2(y-prev.y,x-prev.x);
+        const pauseIndex=Math.min(legPauseCount,Math.floor((legPhase-travelMs)/pauseMs));
+        const pointIndex=forward?Math.min(coords.length-1,pauseIndex+1):Math.max(0,coords.length-2-pauseIndex);
+        x=coords[pointIndex].x; y=coords[pointIndex].y;
+        const next=coords[forward?Math.max(0,pointIndex-1):Math.min(coords.length-1,pointIndex+1)];
+        angle=Math.atan2(next.y-y,next.x-x);
       }
-      const moving=phase<travelMs;
+      const moving=movingPhase;
       const legPhase=now/(moving?90:150);
       spider.setAttribute('transform','translate('+(x+Math.sin(now/120)*.25)+' '+(y+Math.cos(now/140)*.25)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
       legs.forEach((leg,i)=>{
