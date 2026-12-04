@@ -3577,15 +3577,20 @@ function spSpiderChat(panel, mood) {
   if (!stateEl || !moodEl) return;
   spRefreshNewsStateFromSettings();
   const session = spMarketSessionLine(), news = spNewsLine(), divergence = spDivergenceChatLines();
-  const greeting = spGreetingLine(), weekend = spWeekendLine();
-  const tradeLines = spTradeChatLines();
-  const quietLines = tradeLines.length ? [] : spQuietMarketChatLines();
+  let greeting = null, weekend = null, tradeLines = [], quietLines = [];
+  try { greeting = spGreetingLine(); } catch (e) { console.warn('Spider greeting:', e); }
+  try { weekend = spWeekendLine(); } catch (e) { console.warn('Spider weekend:', e); }
+  try { tradeLines = spTradeChatLines(); } catch (e) { console.warn('Spider trade chat:', e); }
+  if (!tradeLines.length) {
+    try { quietLines = spQuietMarketChatLines(); } catch (e) { console.warn('Spider quiet chat:', e); }
+  }
   const activeRt = [latest, latestRealtimeSignal, ...(Array.isArray(rtSignals) ? rtSignals : [])]
     .filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
       (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) >= -60 &&
       (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) < 300)
     .sort((a,b) => Number(b.signal_time) - Number(a.signal_time))[0];
-  const realtime = spRealtimeChatLines(activeRt);
+  let realtime = [];
+  try { realtime = spRealtimeChatLines(activeRt); } catch (e) { console.warn('Spider realtime chat:', e); }
   const messages = [
     ...(greeting ? [{ ...greeting, kind:'greeting' }] : []),
     ...(weekend ? [{ ...weekend, kind:'weekend' }] : []),
