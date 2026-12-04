@@ -3507,12 +3507,79 @@ function spRefreshNewsStateFromSettings() {
   const line = spNewsLine();
   spNews = { blocked:line.state === 'bad', reason:line.state === 'bad' ? line.text : '', detail:line.text };
 }
+function spTradeChatLines() {
+  const positions = Array.isArray(chartOpenPositions) ? chartOpenPositions : [];
+  const pending = Array.isArray(chartPendingOrders) ? chartPendingOrders : [];
+  const lines = [];
+  if (positions.length) {
+    const net = positions.reduce((sum, p) => sum + (Number.isFinite(Number(p.profit)) ? Number(p.profit) : 0), 0);
+    const symbols = [...new Set(positions.map(p => String(p.symbol || '').toUpperCase()).filter(Boolean))];
+    const buys = positions.filter(p => {
+      const d = String(p.type || p.direction || p.side || '').toUpperCase();
+      return d === 'BUY' || d === 'POSITION_TYPE_BUY' || d === '0' || Number(p.type) === 0;
+    }).length;
+    const sells = positions.filter(p => {
+      const d = String(p.type || p.direction || p.side || '').toUpperCase();
+      return d === 'SELL' || d === 'POSITION_TYPE_SELL' || d === '1' || Number(p.type) === 1;
+    }).length;
+    lines.push('Nhện đang chăm ' + positions.length + ' vị thế trên ' + symbols.slice(0, 4).join(', ') + (symbols.length > 4 ? ' và các mã khác' : '') + '.');
+    lines.push('Sổ lệnh hiện ' + (net > 0 ? 'đang xanh +' : net < 0 ? 'đang đỏ ' : 'đang cân bằng ') + net.toFixed(2) + ' USD · BUY ' + buys + ' / SELL ' + sells + '.');
+    const best = [...positions].sort((a,b) => (Number(b.profit)||0) - (Number(a.profit)||0))[0];
+    if (best) lines.push('Con nhện đang để mắt tới ' + String(best.symbol || 'vị thế') + ' · P/L ' + ((Number(best.profit)||0) > 0 ? '+' : '') + (Number(best.profit)||0).toFixed(2) + ' USD.');
+    const protectedCount = positions.filter(p => {
+      const d = String(p.type || p.direction || p.side || '').toUpperCase();
+      const buy = d === 'BUY' || d === 'POSITION_TYPE_BUY' || d === '0' || Number(p.type) === 0;
+      const sell = d === 'SELL' || d === 'POSITION_TYPE_SELL' || d === '1' || Number(p.type) === 1;
+      const entry = Number(p.entry), sl = Number(p.sl);
+      return entry > 0 && sl > 0 && ((buy && sl >= entry) || (sell && sl <= entry));
+    }).length;
+    if (protectedCount) lines.push(protectedCount + ' vị thế đã có SL ở vùng bảo vệ entry · nhện vẫn tiếp tục theo dõi.');
+    if (pending.length) lines.push('Ngoài vị thế đang chạy, còn ' + pending.length + ' lệnh chờ đang nằm trên lưới.');
+    return lines;
+  }
+  if (pending.length) {
+    const symbols = [...new Set(pending.map(p => String(p.symbol || '').toUpperCase()).filter(Boolean))];
+    return [
+      'Chưa có vị thế khớp, nhưng ' + pending.length + ' lệnh chờ vẫn đang đợi trên ' + symbols.slice(0,4).join(', ') + '.',
+      'Nhện đang canh các mức giá chờ · chưa có lệnh nào khớp thì chưa có P/L thả nổi.'
+    ];
+  }
+  return [];
+}
+function spQuietMarketChatLines() {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', weekday:'long', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(now);
+  const get = k => parts.find(p => p.type === k)?.value || '';
+  const weekday = get('weekday'), hour = Number(get('hour')), minute = get('minute');
+  const symbol = String($('symbol')?.value || 'mã đang xem').toUpperCase();
+  const d1 = spD1Trend();
+  const count = spPool.size;
+  const lines = [];
+  if (hour >= 0 && hour < 4) lines.push('Đêm đã sâu rồi · nhện vẫn kiên nhẫn quan sát, không phải chuyển động nào cũng đáng giăng tơ.');
+  else if (hour >= 10 && hour < 12) lines.push('Buổi sáng đang trôi qua · nhện rà lại nhịp giá trước khi thị trường sôi động hơn.');
+  else if (hour >= 12 && hour < 14) lines.push('Đến giờ nghỉ trưa · nhện tranh thủ đọc lại dấu chân giá trên biểu đồ.');
+  else if (hour >= 17 && hour < 20) lines.push('Buổi tối bắt đầu · dòng tiền Âu-Mỹ có thể làm nhịp thị trường đổi khác.');
+  else if (hour >= 20 || hour < 1) lines.push('Phiên Mỹ đang là tâm điểm · nhện chú ý biến động, nhưng không vội kết luận.');
+  else lines.push('Nhện đang tuần tra ' + symbol + ' · chờ giá để lại dấu chân rõ ràng hơn.');
+  lines.push(d1 === 'UP' ? 'Khung ngày đang nghiêng lên · nhện ghi nhận xu hướng, vẫn cần giá xác nhận ở khung nhỏ.'
+    : d1 === 'DOWN' ? 'Khung ngày đang nghiêng xuống · nhện ghi nhận áp lực giảm, chưa tự suy diễn điểm vào.'
+    : d1 === 'FLAT' ? 'D1 đang khá phẳng · thị trường có vẻ đang kể câu chuyện giằng co.'
+    : 'Nhện đang chờ thêm dữ liệu D1 để đọc bức tranh lớn.');
+  lines.push(count ? 'Hôm nay nhện đã lưu ' + count + ' dấu hiệu phân kỳ · đang phân loại tín hiệu mới và tín hiệu cũ.'
+    : 'Tấm lưới hôm nay còn yên ắng · nhện đang dò pivot, vùng giá và nhịp RSI.');
+  lines.push('Mỗi cây nến là một manh mối · nhện không cần đoán trước, chỉ cần đọc đúng điều giá đang thể hiện.');
+  lines.push('Không có lệnh cũng là một trạng thái bình thường · nhện vẫn có việc: quan sát, ghi nhớ và chờ xác nhận.');
+  if (weekday === 'Friday' && hour >= 20) lines.push('Thứ Sáu về cuối ngày · nhện kiểm tra lịch cuối tuần trước khi thị trường đóng cửa.');
+  return lines;
+}
 function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
   spRefreshNewsStateFromSettings();
   const session = spMarketSessionLine(), news = spNewsLine(), divergence = spDivergenceChatLines();
   const greeting = spGreetingLine(), weekend = spWeekendLine();
+  const tradeLines = spTradeChatLines();
+  const quietLines = tradeLines.length ? [] : spQuietMarketChatLines();
   const activeRt = [latest, latestRealtimeSignal, ...(Array.isArray(rtSignals) ? rtSignals : [])]
     .filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
       (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) >= -60 &&
@@ -3524,6 +3591,8 @@ function spSpiderChat(panel, mood) {
     ...(weekend ? [{ ...weekend, kind:'weekend' }] : []),
     { state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' },
     ...realtime.map(text => ({ state:'TÍN HIỆU RT', text, kind:'realtime' })),
+    ...tradeLines.map(text => ({ state:'GIAO DỊCH', text, kind:'trade' })),
+    ...quietLines.map(text => ({ state:'NHỆN QUAN SÁT', text, kind:'quiet' })),
     ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
     { state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' },
     { state:'LỊCH TIN', text:news.text, kind:'news' }
