@@ -1227,8 +1227,8 @@ function spDrawTradeSilk() {
       const profitText = Number.isFinite(profit) ? (profit > 0.004 ? '+' : profit < -0.004 ? '−' : '') + Math.abs(profit).toFixed(2) : '';
       geo.push({ ticket, key, xE, y0, mx, my, xr, y1, entry, lvl, moneyText, profitText });
       const axisText = name + (moneyText ? ' ' + moneyText : '');
-      html += '<path class="st-line' + (near ? ' st-near' : '') + '" d="' + d + '"/>'
-        + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
+      html += '<path class="st-line' + (near ? ' st-near' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
+        + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>
         + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g></g>';
     });
     let es = spEntry.get(ticket);
@@ -1443,6 +1443,21 @@ function spCrawlTick(now) {
     const rest = !moving && es.act === 'wave' ? Math.sin(nowT / 140) * 0.35 : 0;
     const bob = !moving ? Math.sin(nowT / 700 + es.seed) * 0.5 : Math.abs(Math.sin(es.phase)) * -0.8;
     node.setAttribute('transform', 'translate(' + (ex + es.dx).toFixed(1) + ' ' + (ey + bob).toFixed(1) + ')');
+    // Hai đầu neo SL/TP cùng bám vào vị trí nhện Entry khi nó tuần tra trên đường Entry.
+    // Đầu còn lại vẫn giữ đúng tọa độ giá SL/TP ở mép thang giá.
+    const anchorX = ex + es.dx, anchorY = ey + bob;
+    for (const anchorGeo of (byTicket.get(ticket) || [])) {
+      anchorGeo.xE = anchorX;
+      anchorGeo.y0 = anchorY;
+      anchorGeo.mx = (anchorX + anchorGeo.xr) / 2;
+      anchorGeo.my = (anchorY + anchorGeo.y1) / 2 + 6;
+      const anchorD = 'M' + anchorX.toFixed(1) + ' ' + anchorY.toFixed(1)
+        + ' Q' + anchorGeo.mx.toFixed(1) + ' ' + anchorGeo.my.toFixed(1)
+        + ' ' + anchorGeo.xr.toFixed(1) + ' ' + anchorGeo.y1.toFixed(1);
+      const selector = '.st-line[data-ticket="' + ticket + '"][data-key="' + anchorGeo.key + '"],'
+        + '.st-hit[data-ticket="' + ticket + '"][data-key="' + anchorGeo.key + '"]';
+      node.ownerSVGElement.querySelectorAll(selector).forEach(path => path.setAttribute('d', anchorD));
+    }
     body.setAttribute('transform', 'rotate(' + (lookAng * Math.sign(es.fx || 1) * 57.3).toFixed(1) + ') scale(' + (1.5 * es.fx * breathe).toFixed(3) + ' ' + (1.5 * breathe).toFixed(3) + ')');
     if (!es.legs || !es.legs[0] || !es.legs[0].isConnected) {
       es.legs = [...body.querySelectorAll('.sp-fem')]; es.tibs = [...body.querySelectorAll('.sp-tibx')];
