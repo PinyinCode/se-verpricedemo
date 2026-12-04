@@ -4565,7 +4565,7 @@ function startSpiderZigZagPatrol(bars) {
   let lastPaintAt = 0;
   let patrolPauseStarted = 0;
   let patrolHoldUntil = 0;
-  let patrolHoldLastAt = 0;
+  let patrolClockAt = performance.now();
   let route = [];
   let routeKey = '';
   let routeLength = 0;
@@ -4626,26 +4626,18 @@ function startSpiderZigZagPatrol(bars) {
   const tick = now => {
     if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
 
-    // Đứng yên khi người dùng đang kéo thang giá/điều chỉnh chart.
-    // Khi thả tay, bù toàn bộ thời gian tạm dừng để nhện tiếp tục đúng vị trí cũ.
-    if (typeof isChartPointerDown !== 'undefined' && isChartPointerDown) {
+    // Đóng băng tiến trình bò, nhưng vẫn cập nhật tọa độ theo chart mỗi frame.
+    // Nhờ vậy nhện và đường ZigZag luôn neo vào đúng nến/mức giá khi kéo thang giá.
+    const chartBeingDragged = typeof isChartPointerDown !== 'undefined' && isChartPointerDown;
+    if (chartBeingDragged) {
       if (!patrolPauseStarted) patrolPauseStarted = now;
-      patrolHoldLastAt = now;
-      spiderFxFrame = requestAnimationFrame(tick);
-      return;
-    }
-    if (patrolPauseStarted) {
-      routeStarted += Math.max(0, now - patrolPauseStarted);
+    } else if (patrolPauseStarted) {
       patrolPauseStarted = 0;
       patrolHoldUntil = now + 280;
-      patrolHoldLastAt = now;
     }
-    if (now < patrolHoldUntil) {
-      routeStarted += Math.max(0, now - patrolHoldLastAt);
-      patrolHoldLastAt = now;
-      spiderFxFrame = requestAnimationFrame(tick);
-      return;
-    }
+    const freezePatrolClock = chartBeingDragged || now < patrolHoldUntil;
+    if (freezePatrolClock) routeStarted += Math.max(0, now - patrolClockAt);
+    patrolClockAt = now;
 
     if (now-lastPaintAt < 33) { spiderFxFrame=requestAnimationFrame(tick); return; }
     lastPaintAt=now;
