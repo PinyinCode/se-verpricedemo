@@ -1227,8 +1227,8 @@ function spDrawTradeSilk() {
       const profitText = Number.isFinite(profit) ? (profit > 0.004 ? '+' : profit < -0.004 ? '−' : '') + Math.abs(profit).toFixed(2) : '';
       geo.push({ ticket, key, xE, y0, mx, my, xr, y1, entry, lvl, moneyText, profitText });
       const axisText = name + (moneyText ? ' ' + moneyText : '');
-      html += '<path class="st-line' + (near ? ' st-near' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
-        + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>
+      html += '<path class="st-line' + (near ? ' st-near' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>''
+        + '<path class="st-hit' + (svg.dataset.selectedTicket === ticket && svg.dataset.selectedKey === key ? ' st-selected' : '') + '" data-ticket="' + ticket + '" data-key="' + key + '" d="' + d + '"/>'
         + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g></g>';
     });
     let es = spEntry.get(ticket);
