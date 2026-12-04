@@ -3890,6 +3890,7 @@ function spDivergenceChatLines() {
 
 function spiderPlusRender(panel, latest, list) {
   if (!panel || !panel.querySelector('.sp-body')) return;
+  spRefreshNewsStateFromSettings();
   const side = spSideOf(latest);
   const checks = spChecks(side);
   const results = spTodayResults();
