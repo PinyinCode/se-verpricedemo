@@ -1532,40 +1532,40 @@ function spCrawlTick(now) {
       }
     });
     const prog = spClamp(bestRaw, 0, 1);
-    let g = list.find(x => x.key === c.key) || best;
-    let target = 0.05 + 0.85 * prog + 0.012 * Math.sin(now / 900 + c.seed);
-    if (c.key && c.key !== best.key && c.t > 0.08) target = 0.04;      // quay về gốc rồi mới sang sợi khác
-    else { c.key = best.key; g = best; }
-    const diff = target - c.t;
-    const moving = Math.abs(diff) > 0.006;
-    // Đồng bộ trạng thái con nhện bò trên tơ SL/TP sang Radar, không tạo animation mới.
+    // Nhện không bò dọc dây. Nó neo tại một tỷ lệ cố định trên sợi tơ,
+    // còn tọa độ điểm neo được tính lại từ đường cong mỗi frame nên đi theo dây Entry kéo.
+    const g = best;
+    c.key = best.key;
+    c.t = 0.5;
+    const moving = false;
+    // Đồng bộ trạng thái với Radar; nhện không còn trạng thái bò qua lại trên dây.
     if (ticket === String(byTicket.keys().next().value || '')) {
       spiderTradeSharedLink = {
         active:true,
         symbol:String($('symbol').value || '').toUpperCase(),
-        phase:best.key === 'sl' && prog > 0.7 ? 'danger' : (moving ? 'carry' : 'idle'),
-        progress:spClamp(c.t, 0, 1),
+        phase:best.key === 'sl' && prog > 0.7 ? 'danger' : 'idle',
+        progress:prog,
         prey:best.key === 'sl' ? '-SL' : '+TP'
       };
     }
-    if (moving) { c.dir = diff > 0 ? 1 : -1; c.t += Math.sign(diff) * Math.min(Math.abs(diff), (0.05 + Math.abs(diff) * 1.4) * dt); }
-    c.phase += dt * (moving ? 16 : 2.2 + 1.5 * Math.sin(now / 1300 + c.seed));
+    c.phase += dt * (2.2 + 1.5 * Math.sin(now / 1300 + c.seed));
     const pt = spBez(g, c.t);
-    const tan = spBezAng(g, c.t) + (c.dir < 0 ? Math.PI : 0);
+    // Xoay nhẹ theo hướng sợi tơ và dao động rất nhỏ; không thay đổi vị trí neo.
+    const tan = spBezAng(g, c.t) + Math.sin(now / 1450 + c.seed) * 0.10;
     let da = tan - c.ang; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
-    c.ang += da * Math.min(1, dt * 8);
+    c.ang += da * Math.min(1, dt * 5);
     const isSl = g.key === 'sl', danger = isSl && prog > 0.7, joy = !isSl && prog > 0.7;
     const col = danger ? '#fb7185' : joy ? '#fde68a' : isSl && prog > 0.05 ? '#fda4af' : '#5eead4';
-    // Nhện SL/TP đứng yên tại tâm đường tơ, không rung hoặc nhún theo trạng thái.
+    // Tâm nhện chỉ thay đổi khi chính sợi tơ đổi hình theo nhện Entry kéo.
     const jx = 0, jy = 0;
     c.g.setAttribute('transform', 'translate(' + (pt.x + jx).toFixed(1) + ' ' + (pt.y + jy).toFixed(1) + ') rotate(' + (c.ang * 180 / Math.PI).toFixed(1) + ') scale(1.15)');
-    const amp = moving ? 0.5 : 0.12;
+    const amp = 0.2;
     c.legs.forEach((l, i) => {
       const side = i < 4 ? 1 : -1, k = i % 4;
       const sw = Math.sin(c.phase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * amp;
       const a = Math.PI / 2 + SP_LEG_B[k] + sw;
       const hx = SP_LEG_X[k], hy = side * 1.6;
-      const lift = moving ? Math.max(0, Math.cos(c.phase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0))) * 0.5 : 0;
+      const lift = Math.max(0, Math.cos(c.phase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0))) * 0.18;
       const mx = hx + 1.6 * Math.cos(a - 0.5), my = hy + side * (1.6 * Math.sin(a - 0.5) + 0.6);
       const kx = mx + 3.4 * Math.cos(a), ky = my + side * 3.4 * Math.sin(a);
       const a2 = a + 0.85 + lift * 0.4;
