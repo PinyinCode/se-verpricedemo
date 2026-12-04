@@ -2599,30 +2599,38 @@ def chart_data(
         else:
             candles = None
     if candles is None:
+        # Cache miss (ví dụ Render vừa restart): nạp lịch sử một lần vào RAM,
+        # kể cả khi trình duyệt đã có IndexedDB và chỉ yêu cầu since_time.
         with db() as conn:
-            sql = (
+            seed_rows = [dict(r) for r in conn.execute(
                 "SELECT candle_time AS time,open,high,low,close,volume,digits,tick_size,tick_value,volume_min,volume_max,volume_step,ask "
-                "FROM candles WHERE symbol=? AND timeframe=? "
-            )
-            params: tuple = (symbol, timeframe)
-            if since_time is not None:
-                sql += "AND candle_time>=? ORDER BY candle_time ASC LIMIT ?"
-                params += (since_time, limit)
-            else:
-                sql += "ORDER BY candle_time DESC LIMIT ?"
-                params += (limit,)
-            candles = [dict(r) for r in conn.execute(sql, params).fetchall()]
-            if since_time is None:
-                candles.reverse()
-            latest_candle = conn.execute(
-                "SELECT candle_time AS time,open,high,low,close,volume,digits,tick_size,tick_value,volume_min,volume_max,volume_step,ask "
-                "FROM candles WHERE symbol=? AND timeframe=? ORDER BY candle_time DESC LIMIT 1",
-                (symbol, timeframe),
-            ).fetchone()
-            latest_candle = dict(latest_candle) if latest_candle else None
+                "FROM candles WHERE symbol=? AND timeframe=? ORDER BY candle_time DESC LIMIT ?",
+                (symbol, timeframe, _CANDLE_CACHE_MAX),
+            ).fetchall()]
+        seed_rows.reverse()
+        latest_candle = dict(seed_rows[-1]) if seed_rows else None
         with _candle_cache_lock:
-            if since_time is None and candles:
-                _candle_cache[cache_key] = [dict(c) for c in candles[-_CANDLE_CACHE_MAX:]]
+            # MT5 có thể vừa cập nhật cache trong lúc đọc SQLite; không ghi đè cache mới hơn.
+            current = _candle_cache.get(cache_key)
+            if current is None:
+                _candle_cache[cache_key] = seed_rows
+                cached = seed_rows
+            else:
+                cached = current
+                latest_candle = dict(cached[-1]) if cached else None
+        if since_time is not None:
+            start_idx = 0
+            lo, hi = 0, len(cached)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if int(cached[mid]["time"]) < since_time:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            start_idx = lo
+            candles = [dict(c) for c in cached[start_idx:start_idx + limit]]
+        else:
+            candles = [dict(c) for c in cached[-limit:]]
     else:
         with _candle_cache_lock:
             latest_candle = dict(cached[-1]) if cached else None
