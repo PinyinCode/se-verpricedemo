@@ -1506,11 +1506,14 @@ function spCrawlTick(now) {
         spring.vx += ax * h; spring.vy += ay * h;
         spring.x += spring.vx * h; spring.y += spring.vy * h;
       }
-      pathGeo.xE = spring.x;
-      pathGeo.y0 = spring.y;
-      // Tốc độ dây kéo làm thân tơ cong nhẹ; khi Entry dừng, độ cong tự xẹp về trạng thái nghỉ.
-      const flexX = spClamp(spring.vx * 0.018, -9, 9);
-      const flexY = spClamp(spring.vy * 0.018, -7, 7);
+      // Đầu đường tơ luôn gắn chính xác vào nhện Entry; không để lò xo làm trôi điểm neo.
+      pathGeo.xE = pathGeo.entryX;
+      pathGeo.y0 = pathGeo.entryY;
+      // Quán tính chỉ làm thân tơ võng/cong nhẹ khi Entry kéo đi, không làm tuột đầu neo.
+      const lagX = spring.x - pathGeo.entryX;
+      const lagY = spring.y - pathGeo.entryY;
+      const flexX = spClamp(lagX * 0.55 + spring.vx * 0.012, -10, 10);
+      const flexY = spClamp(lagY * 0.55 + spring.vy * 0.012, -8, 8);
       pathGeo.mx = (pathGeo.xE + pathGeo.xr) / 2 + flexX;
       pathGeo.my = (pathGeo.y0 + pathGeo.y1) / 2 + 6 + flexY;
       const pathD = 'M' + pathGeo.xE.toFixed(1) + ' ' + pathGeo.y0.toFixed(1)
