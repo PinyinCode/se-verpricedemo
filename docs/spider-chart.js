@@ -1236,11 +1236,13 @@ function spDrawTradeSilk() {
     });
     let es = spEntry.get(ticket);
     if (!es) { es = { dx: 0, tx: 0, fx: 1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
-    es.min = (ox + 10) - xE; es.max = (xr - 34) - xE;
+    // Chừa khoảng an toàn cho vùng bắt chạm, nhưng nhện vẫn áp sát mép trái chart.
+    es.min = (ox + 25) - xE; es.max = (xr - 34) - xE;
     if (es.max < es.min) es.max = es.min;
     if (es.edgeDir == null) es.edgeDir = -1;
     es.dx = Math.min(es.max, Math.max(es.min, es.dx));
     html += '<line x1="' + (xE + es.min).toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + (xE + es.max).toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="rgba(147,197,253,.28)" stroke-width="1" stroke-dasharray="1.5 4" stroke-linecap="round" pointer-events="none"/>'
+      + '<g class="st-dead-end" transform="translate(' + (ox + 8).toFixed(1) + ' ' + y0.toFixed(1) + ')" pointer-events="none"><path d="M0 -13 V13 M-4 -10 L4 -10 M-4 10 L4 10" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" opacity=".58"/><circle r="4" fill="#fbbf24" opacity=".12"/></g>'
       + (svg.dataset.entryGuideTicket === ticket ? '<line class="st-entry-guide" x1="' + ox.toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + (xr - 2).toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="#93c5fd" stroke-width="1.35" stroke-dasharray="6 4" opacity=".95" pointer-events="none"/>' : '');
     const lotV = Number(p.volume ?? p.lots ?? p.lot);
     const isBuyP = /BUY|^0$/i.test(String(p.direction ?? p.type ?? p.side ?? ''));
@@ -1441,7 +1443,11 @@ function spCrawlTick(now) {
     const edgePulse = node.querySelector('.st-edge-alert');
     if (edgePulse) {
       const remain = Math.max(0, (es.edgeAlertUntil || 0) - nowT);
-      edgePulse.setAttribute('opacity', remain > 0 ? (0.35 + 0.55 * Math.sin((720 - remain) / 720 * Math.PI)).toFixed(2) : '0');
+      const active = remain > 0;
+      const progress = active ? 1 - remain / 720 : 0;
+      edgePulse.setAttribute('r', active ? (13 + progress * 17).toFixed(1) : '18');
+      edgePulse.setAttribute('stroke-width', active ? (2.8 - progress * 1.4).toFixed(2) : '2');
+      edgePulse.setAttribute('opacity', active ? (0.9 * (1 - progress)).toFixed(2) : '0');
     }
     // Hai đầu neo SL/TP cùng bám vào vị trí nhện Entry khi nó tuần tra trên đường Entry.
     // Đầu còn lại vẫn giữ đúng tọa độ giá SL/TP ở mép thang giá.
@@ -1567,8 +1573,9 @@ function spCrawlTick(now) {
       c.silkAge += dt;
       const age = c.silkAge;
       const reach = age < 0.82 ? age / 0.82 : age < 1.30 ? 1 : Math.max(0, 1 - (age - 1.30) / 0.74);
-      // Phóng tơ thẳng từ vị trí nhện tới đúng đầu mút SL/TP.
-      const sx = pt.x + Math.cos(c.ang) * 3.2, sy = pt.y + Math.sin(c.ang) * 3.2;
+      // Neo đầu tơ vào tọa độ đầu nhện đã làm mượt, không bám dao động nhịp chân.
+      const sx = (c.linkX ?? pt.x) + Math.cos(c.ang) * 2.6;
+      const sy = (c.linkY ?? pt.y) + Math.sin(c.ang) * 2.6;
       const endX = g.xr, endY = g.y1;
       const ex = sx + (endX - sx) * reach, ey = sy + (endY - sy) * reach;
       c.silk.setAttribute('d', 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' L' + ex.toFixed(1) + ' ' + ey.toFixed(1));
