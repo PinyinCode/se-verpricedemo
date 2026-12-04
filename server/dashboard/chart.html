@@ -1076,7 +1076,7 @@ function activateMarketPreset() {
   calcLot();
 }
 
-const MIN_EXPECTED_CHART_BARS = 500;
+function expectedChartBars(tf) { return tf === 'D1' ? 10 : 500; }
 let chartLoadInFlight = false;
 let chartRetryTimer = null;
 let chartRetryAttempt = 0;
@@ -1084,8 +1084,9 @@ let chartRetryKey = '';
 
 function scheduleChartRetry(symbol, tf) {
   if (chartRetryTimer) return;
+  const expected = expectedChartBars(tf);
   if (chartRetryAttempt >= 6) {
-    $('feedState').textContent = 'Mới nhận ' + (window.chartLoadedBarCount || 0) + '/' + MIN_EXPECTED_CHART_BARS + ' nến · tạm nghỉ rồi tự kiểm tra lại';
+    $('feedState').textContent = 'Mới nhận ' + (window.chartLoadedBarCount || 0) + '/' + expected + ' nến · chờ MT5 tải bù, sẽ kiểm tra lại';
     chartRetryTimer = setTimeout(() => {
       chartRetryTimer = null;
       chartRetryAttempt = 0;
@@ -1094,8 +1095,8 @@ function scheduleChartRetry(symbol, tf) {
     return;
   }
   chartRetryAttempt += 1;
-  const delay = Math.min(12000, 1800 * chartRetryAttempt);
-  $('feedState').textContent = 'Thiếu dữ liệu nến · đang tự tải bù ' + (window.chartLoadedBarCount || 0) + '/' + MIN_EXPECTED_CHART_BARS + ' · lần ' + chartRetryAttempt;
+  const delay = 15000;
+  $('feedState').textContent = 'Thiếu dữ liệu nến · đang tự tải bù ' + (window.chartLoadedBarCount || 0) + '/' + expected + ' · lần ' + chartRetryAttempt;
   chartRetryTimer = setTimeout(() => {
     chartRetryTimer = null;
     void load();
@@ -1186,7 +1187,7 @@ async function load() {
         priceChart.timeScale().setVisibleLogicalRange(oldRange);
       }
       calcLot();
-      if (bars.length >= MIN_EXPECTED_CHART_BARS) {
+      if (bars.length >= expectedChartBars(tf)) {
         chartRetryAttempt = 0;
         $('feedState').textContent = bars.length + ' nến · dữ liệu đã đủ · cập nhật ' + new Date().toLocaleTimeString();
       } else {
