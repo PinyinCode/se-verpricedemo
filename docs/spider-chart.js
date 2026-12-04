@@ -1251,7 +1251,10 @@ function spDrawTradeSilk() {
     const isBuyP = /BUY|^0$/i.test(String(p.direction ?? p.type ?? p.side ?? ''));
     const lotTag = Number.isFinite(lotV) && lotV > 0
       ? '<text class="st-lot" y="-17" text-anchor="middle" pointer-events="none" style="font:800 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.95);stroke-width:3px;fill:' + (isBuyP ? '#86efac' : '#fda4af') + '">' + (isBuyP ? '▲ ' : '▼ ') + lotV.toFixed(2) + '</text>' : '';
-    html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-sp-body" transform="scale(1.5)"' + '>' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#bfdbfe', abdFill: '#60a5fa', headFill: '#93c5fd' })) + '</g>' + lotTag + '</g>';
+    const profitV = Number(p.profit);
+    const profitTag = Number.isFinite(profitV)
+      ? '<text class="st-profit" y="-30" text-anchor="middle" pointer-events="none" style="font:900 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.96);stroke-width:3.5px;fill:' + (profitV > 0.004 ? '#86efac' : profitV < -0.004 ? '#fda4af' : '#e2e8f0') + '">' + (profitV > 0.004 ? '+' : profitV < -0.004 ? '−' : '') + Math.abs(profitV).toFixed(2) + '</text>' : '';
+    html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-sp-body" transform="scale(1.5)"' + '>' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#bfdbfe', abdFill: '#60a5fa', headFill: '#93c5fd' })) + '</g>' + profitTag + lotTag + '</g>';
   });
   svg.innerHTML = html;
   spGeo = geo;
