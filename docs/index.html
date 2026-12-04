@@ -3520,6 +3520,7 @@ function renderRsiDivergences(signals, bars) {
 }
 
 let lastBarsSignature = '';
+const serverChartBars = new Map();
 
 // Hash dữ liệu nến thay cho JSON.stringify: không tạo chuỗi JSON lớn mỗi 10 giây.
 function getChartBarsSignature(bars) {
@@ -5294,13 +5295,27 @@ async function load(forceNetwork = false) {
       }
     }
 
+    if (data && Array.isArray(data.candles)) {
+      serverChartBars.set(cacheKey, data.candles.slice(-1000));
+    }
     if (!data) {
-      const res = await apiFetch(API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(tf) + '&limit=1000', { cache: 'no-store' });
+      const priorBars = serverChartBars.get(cacheKey);
+      const since = priorBars && priorBars.length ? Number(priorBars[priorBars.length - 1].time) : null;
+      const url = API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol)
+        + '&timeframe=' + encodeURIComponent(tf) + '&limit=1000'
+        + (since ? '&since_time=' + encodeURIComponent(since) : '');
+      const res = await apiFetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       data = await res.json();
       if (!data || !Array.isArray(data.candles)) {
         throw new Error('Server trả về dữ liệu nến không đúng định dạng');
       }
+      if (since && priorBars) {
+        const merged = new Map(priorBars.map(c => [Number(c.time), c]));
+        data.candles.forEach(c => merged.set(Number(c.time), c));
+        data.candles = [...merged.values()].sort((a, b) => Number(a.time) - Number(b.time)).slice(-1000);
+      }
+      serverChartBars.set(cacheKey, data.candles.slice(-1000));
       if (isUsableChartData(data)) {
         chartCachePrimed.add(cacheKey);
         void writeChartCache(cacheKey, data);
