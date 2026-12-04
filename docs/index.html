@@ -4108,26 +4108,23 @@ function drawSpiderTradePreview(item) {
   const x1 = hostRect.left - stageRect.left + hostRect.width - psw - 10;
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + 6;
   const ns = 'http://www.w3.org/2000/svg';
-  source.classList.add('st-drag-source');
-  // Giữ nguyên DOM của nhện qua mọi pointermove; nếu tạo lại mỗi lần,
-  // CSS animation bị reset liên tục nên chân trông như chỉ chạy sau khi thả.
+  // Chỉ cập nhật đường kéo và nhãn giá; không tạo nhện phụ.
   let group = svg.querySelector('.st-drag-preview');
-  let ghost = group?.querySelector('.st-preview-spider');
   if (!group) {
     group = document.createElementNS(ns, 'g');
     group.setAttribute('class', 'st-drag-preview');
     svg.appendChild(group);
   }
-  [...group.children].forEach(node => { if (node !== ghost) node.remove(); });
-  // Đường căng ngang theo giá đang kéo để đối chiếu với nến (không kèm nhãn giá).
-  const hx0 = hostRect.left - stageRect.left, hx1 = hostRect.left - stageRect.left + hostRect.width - psw;
-  ['st-hline'].forEach(cls => {
-    const ln = document.createElementNS(ns, 'line');
-    ln.setAttribute('class', cls + ' st-' + item.key);
-    ln.setAttribute('x1', hx0.toFixed(1)); ln.setAttribute('x2', hx1.toFixed(1));
-    ln.setAttribute('y1', y1.toFixed(1)); ln.setAttribute('y2', y1.toFixed(1));
-    group.appendChild(ln);
-  });
+  group.replaceChildren();
+  const hx0 = hostRect.left - stageRect.left;
+  const hx1 = hostRect.left - stageRect.left + hostRect.width - psw;
+  const line = document.createElementNS(ns, 'line');
+  line.setAttribute('class', 'st-hline st-' + item.key);
+  line.setAttribute('x1', hx0.toFixed(1));
+  line.setAttribute('x2', hx1.toFixed(1));
+  line.setAttribute('y1', y1.toFixed(1));
+  line.setAttribute('y2', y1.toFixed(1));
+  group.appendChild(line);
   const path = document.createElementNS(ns, 'path');
   path.setAttribute('d', 'M' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + x1.toFixed(1) + ' ' + y1.toFixed(1));
   path.setAttribute('class', 'st-preview-line st-' + item.key);
@@ -4136,32 +4133,6 @@ function drawSpiderTradePreview(item) {
   const moneyText = money === null ? item.key.toUpperCase() : item.key.toUpperCase() + ' ' + (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
   const psCenterX = hostRect.left - stageRect.left + hostRect.width - psw / 2;
   appendSpiderAxisLabel(group, psCenterX, y1, item.key, moneyText, psw, item.ticket);
-  const createGhost = !ghost;
-  if (createGhost) {
-    ghost = document.createElementNS(ns, 'g');
-    ghost.setAttribute('class', 'st-spider st-preview-spider');
-  }
-  // Hướng quay đầu lấy theo chính chiều tay kéo ở lần pointermove gần nhất,
-  // không suy ra từ vị trí SL/TP so với Entry (vì có thể kéo ngược lại).
-  const dragDir = item.dragDirection || Math.sign(y1 - y0) || 1;
-  const faceAngle = dragDir < 0 ? -90 : 90;
-  ghost.setAttribute('transform', 'translate(' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ') rotate(' + faceAngle + ')');
-  let walkStyle = document.getElementById('stPreviewSpiderWalkStyle');
-  if (!walkStyle) {
-    walkStyle = document.createElement('style');
-    walkStyle.id = 'stPreviewSpiderWalkStyle';
-    walkStyle.textContent = '@keyframes stPreviewLegA{0%,100%{transform:rotate(-19deg)}50%{transform:rotate(19deg)}}@keyframes stPreviewLegB{0%,100%{transform:rotate(17deg)}50%{transform:rotate(-17deg)}}.st-preview-spider .sp-fem,.st-preview-spider .sp-tibx{transform-box:fill-box;transform-origin:center;animation:stPreviewLegA .19s ease-in-out infinite}.st-preview-spider .sp-fem:nth-of-type(2n),.st-preview-spider .sp-tibx:nth-of-type(2n){animation-name:stPreviewLegB}.st-preview-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.65)) drop-shadow(0 0 5px rgba(96,165,250,.95)) drop-shadow(0 0 9px rgba(59,130,246,.55))}';
-    document.head.appendChild(walkStyle);
-  }
-  // Chỉ tạo markup một lần. Gán innerHTML trong từng pointermove sẽ huỷ các
-  // path chân cũ và dựng path mới, khiến animation luôn bị reset về frame đầu.
-  if (createGhost) {
-    const markup = typeof spSpiderMarkup === 'function'
-      ? spSpiderMarkup({ legStroke: '#f8fafc', abdFill: '#dbeafe', headFill: '#f8fafc' })
-      : '<path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/>';
-    ghost.innerHTML = '<g transform="scale(1.7)">' + markup + '</g>';
-  }
-  if (!ghost.parentNode) group.appendChild(ghost);
 }
 function updateRealDragAtClientY(clientY) {
   if (!activeRealDragItem) return;
