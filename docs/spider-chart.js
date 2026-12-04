@@ -1500,9 +1500,8 @@ function spCrawlTick(now) {
     c.ang += da * Math.min(1, dt * 8);
     const isSl = g.key === 'sl', danger = isSl && prog > 0.7, joy = !isSl && prog > 0.7;
     const col = danger ? '#fb7185' : joy ? '#fde68a' : isSl && prog > 0.05 ? '#fda4af' : '#5eead4';
-    let jx = 0, jy = 0;
-    if (danger) { jx = (Math.random() - .5) * 1.6; jy = (Math.random() - .5) * 1.6; }
-    if (joy) jy = -Math.abs(Math.sin(now / 180)) * 2.2;
+    // Nhện SL/TP đứng yên tại tâm đường tơ, không rung hoặc nhún theo trạng thái.
+    const jx = 0, jy = 0;
     const breathe = 1 + 0.05 * Math.sin(now / 420 + c.seed);
     c.g.setAttribute('transform', 'translate(' + (pt.x + jx).toFixed(1) + ' ' + (pt.y + jy).toFixed(1) + ') rotate(' + (c.ang * 180 / Math.PI).toFixed(1) + ') scale(' + (1.15 * breathe).toFixed(3) + ')');
     const amp = moving ? 0.5 : 0.12;
