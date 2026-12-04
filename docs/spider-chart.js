@@ -1449,9 +1449,9 @@ function spCrawlTick(now) {
       edgePulse.setAttribute('stroke-width', active ? (2.8 - progress * 1.4).toFixed(2) : '2');
       edgePulse.setAttribute('opacity', active ? (0.9 * (1 - progress)).toFixed(2) : '0');
     }
-    // Tách neo động của nhện Entry khỏi hình học đường bò SL/TP.
-    // Chỉ dây nối Entry -> nhện SL/TP dùng entryX/entryY; xE/y0 của đường bò giữ ổn định.
-    const anchorX = ex + es.dx, anchorY = ey + bob;
+    // Neo đường tơ SL/TP đi theo nhện Entry trên trục Entry, không lấy nhịp nhún thân.
+    // Hình học đường bò sẽ được kéo theo có độ trễ ở tick SL/TP để tránh giật.
+    const anchorX = ex + es.dx, anchorY = ey;
     for (const anchorGeo of (byTicket.get(ticket) || [])) {
       anchorGeo.entryX = anchorX;
       anchorGeo.entryY = anchorY;
@@ -1489,6 +1489,23 @@ function spCrawlTick(now) {
         if (raw > bestRaw) { bestRaw = raw; best = g; }
       });
     }
+    // Kéo mềm điểm đầu của từng đường SL/TP theo nhện Entry.
+    // Không nhảy tọa độ tức thời: đường tơ và nhện SL/TP cùng trượt theo neo.
+    const pathFollowK = 1 - Math.exp(-dt * 5.5);
+    list.forEach(pathGeo => {
+      if (Number.isFinite(pathGeo.entryX) && Number.isFinite(pathGeo.entryY)) {
+        pathGeo.xE += (pathGeo.entryX - pathGeo.xE) * pathFollowK;
+        pathGeo.y0 += (pathGeo.entryY - pathGeo.y0) * pathFollowK;
+        pathGeo.mx = (pathGeo.xE + pathGeo.xr) / 2;
+        pathGeo.my = (pathGeo.y0 + pathGeo.y1) / 2 + 6;
+        const pathD = 'M' + pathGeo.xE.toFixed(1) + ' ' + pathGeo.y0.toFixed(1)
+          + ' Q' + pathGeo.mx.toFixed(1) + ' ' + pathGeo.my.toFixed(1)
+          + ' ' + pathGeo.xr.toFixed(1) + ' ' + pathGeo.y1.toFixed(1);
+        const pathSelector = '.st-line[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"],'
+          + '.st-hit[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"]';
+        svg.querySelectorAll(pathSelector).forEach(path => path.setAttribute('d', pathD));
+      }
+    });
     const prog = spClamp(bestRaw, 0, 1);
     let g = list.find(x => x.key === c.key) || best;
     let target = 0.05 + 0.85 * prog + 0.012 * Math.sin(now / 900 + c.seed);
