@@ -4681,7 +4681,7 @@ function startSpiderZigZagPatrol(bars) {
             angle=Math.atan2(p.y-prev.y,p.x-prev.x);
           }
         }
-        const pivotIndex = Math.min(currentIndex, waypointCount-1);
+        const pivotIndex = Math.min(moving ? currentIndex-1 : currentIndex, waypointCount-1);
         const pivot = route[pivotIndex];
         const prey = pivot?.type === 'H' ? '+H' : '+L';
         const targetPoint = coords[pivotIndex];
