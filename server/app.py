@@ -796,6 +796,72 @@ app.add_middleware(
 )
 # Nén JSON/API responses lớn để giảm băng thông HTTP.
 app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=5)
+
+
+# Bộ đếm traffic chỉ lưu RAM: không ghi DB/log, không lưu query string hay API key.
+# Được đăng ký sau GZipMiddleware để đếm số byte thực tế đã nén gửi ra mạng.
+_traffic_lock = threading.Lock()
+_traffic_started_at = time.time()
+_traffic_totals = {"requests": 0, "response_bytes": 0, "errors": 0}
+_traffic_routes: dict[str, dict] = {}
+
+
+class LightweightTrafficMetricsMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        method = scope.get("method", "GET")
+        track = path.startswith("/api/") and path != "/api/usage/stats"
+        if not track:
+            await self.app(scope, receive, send)
+            return
+
+        started = time.perf_counter()
+        status_code = 500
+        response_bytes = 0
+
+        async def measured_send(message):
+            nonlocal status_code, response_bytes
+            if message["type"] == "http.response.start":
+                status_code = int(message.get("status", 500))
+            elif message["type"] == "http.response.body":
+                response_bytes += len(message.get("body", b""))
+            await send(message)
+
+        try:
+            await self.app(scope, receive, measured_send)
+        finally:
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            route_key = f"{method} {path}"
+            with _traffic_lock:
+                _traffic_totals["requests"] += 1
+                _traffic_totals["response_bytes"] += response_bytes
+                if status_code >= 400:
+                    _traffic_totals["errors"] += 1
+                item = _traffic_routes.get(route_key)
+                if item is None:
+                    # Tránh tăng RAM vô hạn nếu có endpoint động bất thường.
+                    if len(_traffic_routes) >= 100:
+                        route_key = f"{method} /api/_other"
+                        item = _traffic_routes.get(route_key)
+                    if item is None:
+                        item = {"requests": 0, "response_bytes": 0, "errors": 0, "total_ms": 0.0, "last_status": 0}
+                        _traffic_routes[route_key] = item
+                item["requests"] += 1
+                item["response_bytes"] += response_bytes
+                item["total_ms"] += elapsed_ms
+                item["last_status"] = status_code
+                if status_code >= 400:
+                    item["errors"] += 1
+
+
+app.add_middleware(LightweightTrafficMetricsMiddleware)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "dashboard")), name="static")
 
 
@@ -1239,6 +1305,38 @@ def chart_page():
 @app.get("/api/auth/check", dependencies=[Depends(require_key)])
 def auth_check():
     return {"ok": True}
+
+
+@app.get("/api/usage/stats", dependencies=[Depends(require_key)])
+def usage_stats():
+    """Thống kê traffic API trong RAM kể từ lần khởi động gần nhất."""
+    with _traffic_lock:
+        totals = dict(_traffic_totals)
+        routes = [
+            {
+                "endpoint": name,
+                "requests": item["requests"],
+                "response_bytes": item["response_bytes"],
+                "response_kb": round(item["response_bytes"] / 1024, 2),
+                "avg_bytes": round(item["response_bytes"] / item["requests"]) if item["requests"] else 0,
+                "avg_ms": round(item["total_ms"] / item["requests"], 1) if item["requests"] else 0,
+                "errors": item["errors"],
+                "last_status": item["last_status"],
+            }
+            for name, item in _traffic_routes.items()
+        ]
+    routes.sort(key=lambda item: item["response_bytes"], reverse=True)
+    return {
+        "ok": True,
+        "scope": "since_process_start",
+        "uptime_seconds": int(max(0, time.time() - _traffic_started_at)),
+        "totals": {
+            **totals,
+            "response_mb": round(totals["response_bytes"] / (1024 * 1024), 3),
+        },
+        "top_endpoints": routes[:30],
+        "note": "Byte phản hồi HTTP sau GZip; không bao gồm overhead header/TLS. Bộ đếm reset khi server restart.",
+    }
 
 
 @app.get("/api/health")
