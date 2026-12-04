@@ -1519,9 +1519,14 @@ function spCrawlTick(now) {
       const pathD = 'M' + pathGeo.xE.toFixed(1) + ' ' + pathGeo.y0.toFixed(1)
         + ' Q' + pathGeo.mx.toFixed(1) + ' ' + pathGeo.my.toFixed(1)
         + ' ' + pathGeo.xr.toFixed(1) + ' ' + pathGeo.y1.toFixed(1);
-      const pathSelector = '.st-line[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"],'
-        + '.st-hit[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"]';
-      svg.querySelectorAll(pathSelector).forEach(path => path.setAttribute('d', pathD));
+      // Đường SL/TP nằm trong spiderTradeFx, không nằm trong lớp animation spiderCrawlFx.
+      // Cập nhật đúng SVG chứa hai đường nét đứt để điểm đầu luôn bám nhện Entry.
+      const tradeSvg = document.getElementById('spiderTradeFx');
+      if (tradeSvg) {
+        const pathSelector = '.st-line[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"],'
+          + '.st-hit[data-ticket="' + ticket + '"][data-key="' + pathGeo.key + '"]';
+        tradeSvg.querySelectorAll(pathSelector).forEach(path => path.setAttribute('d', pathD));
+      }
     });
     const prog = spClamp(bestRaw, 0, 1);
     let g = list.find(x => x.key === c.key) || best;
