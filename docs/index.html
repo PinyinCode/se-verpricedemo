@@ -4150,7 +4150,7 @@ function drawSpiderTradePreview(item) {
   if (!walkStyle) {
     walkStyle = document.createElement('style');
     walkStyle.id = 'stPreviewSpiderWalkStyle';
-    walkStyle.textContent = '@keyframes stPreviewLegA{0%,100%{transform:rotate(-19deg)}50%{transform:rotate(19deg)}}@keyframes stPreviewLegB{0%,100%{transform:rotate(17deg)}50%{transform:rotate(-17deg)}}.st-preview-spider .sp-fem,.st-preview-spider .sp-tibx{transform-box:fill-box;transform-origin:center;animation:stPreviewLegA .19s ease-in-out infinite}.st-preview-spider .sp-preview-leg:nth-of-type(2n){animation-name:stPreviewLegB}.st-preview-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.65)) drop-shadow(0 0 5px rgba(96,165,250,.95)) drop-shadow(0 0 9px rgba(59,130,246,.55))}';
+    walkStyle.textContent = '@keyframes stPreviewLegA{0%,100%{transform:rotate(-19deg)}50%{transform:rotate(19deg)}}@keyframes stPreviewLegB{0%,100%{transform:rotate(17deg)}50%{transform:rotate(-17deg)}}.st-preview-spider .sp-fem,.st-preview-spider .sp-tibx{transform-box:fill-box;transform-origin:center;animation:stPreviewLegA .19s ease-in-out infinite}.st-preview-spider .sp-fem:nth-of-type(2n),.st-preview-spider .sp-tibx:nth-of-type(2n){animation-name:stPreviewLegB}.st-preview-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.65)) drop-shadow(0 0 5px rgba(96,165,250,.95)) drop-shadow(0 0 9px rgba(59,130,246,.55))}';
     document.head.appendChild(walkStyle);
   }
   // Chỉ tạo markup một lần. Gán innerHTML trong từng pointermove sẽ huỷ các
