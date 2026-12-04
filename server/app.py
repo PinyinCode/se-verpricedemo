@@ -2602,9 +2602,20 @@ def chart_data(
             candles = [dict(r) for r in conn.execute(sql, params).fetchall()]
             if since_time is None:
                 candles.reverse()
+            latest_candle = conn.execute(
+                "SELECT candle_time AS time,open,high,low,close,volume,digits,tick_size,tick_value,volume_min,volume_max,volume_step,ask "
+                "FROM candles WHERE symbol=? AND timeframe=? ORDER BY candle_time DESC LIMIT 1",
+                (symbol, timeframe),
+            ).fetchone()
+            latest_candle = dict(latest_candle) if latest_candle else None
         with _candle_cache_lock:
             if since_time is None and candles:
                 _candle_cache[cache_key] = [dict(c) for c in candles[-_CANDLE_CACHE_MAX:]]
+    else:
+        with _candle_cache_lock:
+            latest_candle = dict(cached[-1]) if cached else None
+
+    with db() as conn:
         signals = [dict(r) for r in conn.execute(
             "SELECT symbol,timeframe,direction,divergence,signal_type,signal_time,price1,price2,rsi1,rsi2,time1,time2,"
             "score,strength,strong_threshold,rsi_diff,volume_ratio,rejection_score,trend_bonus,distance_bars,current_rsi "
@@ -2612,7 +2623,6 @@ def chart_data(
             "ORDER BY signal_time DESC LIMIT 200",
             (symbol, timeframe, _today_signal_cutoff()),
         ).fetchall()]
-        # HIST cũ (trước hôm nay) để chart vẽ đủ 2 phân kỳ gần nhất khi hôm nay chưa đủ
         _cutoff_today = _today_signal_cutoff()
         hist_signals = [dict(r) for r in conn.execute(
             "SELECT symbol,timeframe,direction,divergence,signal_type,signal_time,price1,price2,rsi1,rsi2,time1,time2,"
@@ -2622,20 +2632,14 @@ def chart_data(
             (symbol, timeframe, _cutoff_today, _cutoff_today - HIST_KEEP_DAYS * 86400),
         ).fetchall()]
         ask_val = _get_latest_symbol_ask(conn, symbol, timeframe)
+
     cached_tick = _get_cached_tick(symbol, max_age_sec=30.0)
-    bid_val = (
-        cached_tick["bid"]
-        if (cached_tick and cached_tick.get("bid"))
-        else (candles[-1]["close"] if candles else None)
-    )
+    bid_val = cached_tick["bid"] if (cached_tick and cached_tick.get("bid")) else (latest_candle["close"] if latest_candle else None)
     meta = {
-        "digits": candles[-1]["digits"],
-        "tick_size": candles[-1]["tick_size"],
-        "tick_value": candles[-1]["tick_value"],
-        "volume_min": candles[-1]["volume_min"],
-        "volume_max": candles[-1]["volume_max"],
-        "volume_step": candles[-1]["volume_step"],
-    } if candles else {
+        "digits": latest_candle["digits"], "tick_size": latest_candle["tick_size"],
+        "tick_value": latest_candle["tick_value"], "volume_min": latest_candle["volume_min"],
+        "volume_max": latest_candle["volume_max"], "volume_step": latest_candle["volume_step"],
+    } if latest_candle else {
         "digits": 5, "tick_size": 0.00001, "tick_value": 0,
         "volume_min": 0, "volume_max": 0, "volume_step": 0,
     }
