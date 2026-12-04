@@ -3493,9 +3493,16 @@ function spSpiderChat(panel, mood) {
   if (!stateEl || !moodEl) return;
   spRefreshNewsStateFromSettings();
   const session = spMarketSessionLine(), news = spNewsLine(), divergence = spDivergenceChatLines();
+  const activeRt = [latest, latestRealtimeSignal, ...(Array.isArray(rtSignals) ? rtSignals : [])]
+    .filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
+      (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) >= -60 &&
+      (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) < 300)
+    .sort((a,b) => Number(b.signal_time) - Number(a.signal_time))[0];
+  const realtime = spRealtimeChatLines(activeRt);
   const messages = [
     { state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' },
-    ...divergence.map(text => ({ state:'PHÂN KỲ', text, kind:'divergence' })),
+    ...realtime.map(text => ({ state:'TÍN HIỆU RT', text, kind:'realtime' })),
+    ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
     { state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' },
     { state:'LỊCH TIN', text:news.text, kind:'news' }
   ].filter(x => x.text);
@@ -3866,26 +3873,52 @@ function spDivergenceChatLines() {
       unique.set(signalKey(s), s);
     });
   const rows = [...unique.values()];
-  const dayKey = (offset) => {
-    const d = new Date(Date.now() + offset * 86400000);
-    return new Date(d.getTime()).toLocaleDateString('en-CA', { timeZone:'Asia/Ho_Chi_Minh' });
-  };
-  const keyFor = s => new Date((Number(s.signal_time || s.time2) - brokerOffsetSec) * 1000)
-    .toLocaleDateString('en-CA', { timeZone:'Asia/Ho_Chi_Minh' });
-  const today = dayKey(0), yesterday = dayKey(-1);
-  const todayRows = rows.filter(s => keyFor(s) === today);
-  const yesterdayRows = rows.filter(s => keyFor(s) === yesterday);
+  const todayStart = (() => {
+    const now = new Date();
+    const local = new Date(now.toLocaleString('en-US', { timeZone:'Asia/Ho_Chi_Minh' }));
+    local.setHours(0,0,0,0);
+    return Math.floor((local.getTime() - now.getTime() + Date.now()) / 1000) + Math.floor(Date.now()/1000);
+  })();
+  const todayRows = rows.filter(s => {
+    const t = Number(s.signal_time || s.time2) - brokerOffsetSec;
+    return t >= todayStart;
+  });
   const todayText = todayRows.length
-    ? 'Hôm nay nhện đã phát hiện ' + todayRows.length + ' tín hiệu phân kỳ'
-    : 'Hôm nay chưa ghi nhận tín hiệu phân kỳ mới';
-  const yesterdayText = yesterdayRows.length
-    ? 'Hôm qua có ' + yesterdayRows.length + ' tín hiệu phân kỳ trong dữ liệu đang tải'
-    : 'Dữ liệu hiện tại chưa ghi nhận tín hiệu phân kỳ hôm qua';
-  const latest = rows.sort((a,b) => Number(b.signal_time || b.time2) - Number(a.signal_time || a.time2))[0];
-  const latestText = latest
-    ? 'Gần nhất: ' + String(latest.symbol).toUpperCase() + ' ' + String(latest.timeframe || '') + ' ' + String(latest.divergence || 'phân kỳ') + ' ' + String(latest.direction || '')
-    : 'Nhện vẫn đang dò các đỉnh đáy RSI';
-  return [todayText, yesterdayText, latestText];
+    ? 'Hôm nay đã ghi nhận ' + todayRows.length + ' tín hiệu phân kỳ'
+    : 'Hôm nay chưa có tín hiệu phân kỳ mới';
+  const d1 = spD1Trend();
+  const trendText = !d1 ? 'Xu hướng D1 đang chờ đủ dữ liệu nến'
+    : d1 === 'UP' ? 'Xu hướng ngày đang nghiêng tăng'
+    : d1 === 'DOWN' ? 'Xu hướng ngày đang nghiêng giảm'
+    : 'Xu hướng ngày hiện đi ngang, chưa rõ hướng';
+  return [trendText, todayText];
+}
+function spRealtimeChatLines(signal) {
+  if (!signal || String(signal.signal_type || '').toUpperCase() !== 'RT') return [];
+  const age = Date.now()/1000 - (Number(signal.signal_time) - brokerOffsetSec);
+  if (!(age >= -60 && age < 300)) return [];
+  const side = spSideOf(signal);
+  const direction = side === 'BUY' ? 'BUY' : side === 'SELL' ? 'SELL' : 'hai chiều';
+  const kind = String(signal.divergence || 'phân kỳ').replace(/_/g, ' ').toLowerCase();
+  const lines = [
+    'Vừa phát hiện ' + kind + ' ' + direction + ' trên ' + String(signal.symbol || '').toUpperCase() + ' ' + String(signal.timeframe || '')
+  ];
+  const score = spNum(signal.score);
+  if (score != null) lines.push('Độ mạnh tín hiệu ' + score.toFixed(0) + '/100 · ' + (score >= 75 ? 'khá nổi bật' : score >= 55 ? 'mức trung bình' : 'cần thận trọng'));
+  const r1 = spNum(signal.rsi1), r2 = spNum(signal.rsi2);
+  const diff = spNum(signal.rsi_diff) ?? (r1 != null && r2 != null ? Math.abs(r1-r2) : null);
+  if (diff != null) lines.push('Hai đỉnh/đáy RSI lệch nhau ' + diff.toFixed(1) + ' điểm');
+  const vr = spNum(signal.volume_ratio);
+  if (vr != null) lines.push('Khối lượng đạt ' + vr.toFixed(1) + ' lần mức tham chiếu');
+  const dist = spNum(signal.distance_bars);
+  if (dist != null && dist > 0) lines.push('Hai pivot cách nhau ' + dist.toFixed(0) + ' nến');
+  const d1 = spD1Trend();
+  if (d1 && side) {
+    const aligned = (side === 'BUY' && d1 === 'UP') || (side === 'SELL' && d1 === 'DOWN');
+    lines.push(d1 === 'FLAT' ? 'D1 đang đi ngang · tín hiệu chưa có xu hướng ngày hỗ trợ' :
+      aligned ? 'Tín hiệu đang cùng hướng xu hướng D1' : 'Lưu ý: tín hiệu đang ngược xu hướng D1');
+  }
+  return lines;
 }
 
 function spiderPlusRender(panel, latest, list) {
