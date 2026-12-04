@@ -43,6 +43,9 @@ _GMT7 = timezone(timedelta(hours=7))
 _ticks_lock = threading.Lock()
 _latest_ticks: dict[str, dict] = {}
 _last_candle_prune_ts: dict[tuple[str, str], float] = {}
+_candle_cache_lock = threading.RLock()
+_candle_cache: dict[tuple[str, str], list[dict]] = {}
+_CANDLE_CACHE_MAX = 2000
 
 
 def utc_now() -> str:
@@ -2484,6 +2487,18 @@ def update_candles(payload: CandleBatchIn):
     now_mono = time.monotonic()
     should_prune = (now_mono - _last_candle_prune_ts.get(prune_key, 0.0)) >= 30.0
 
+    with _candle_cache_lock:
+        cache_key = (payload.symbol, payload.timeframe)
+        cached_rows = {int(item["time"]): item for item in _candle_cache.get(cache_key, [])}
+        for row in rows:
+            cached_rows[int(row[2])] = {
+                "time": int(row[2]), "open": row[3], "high": row[4], "low": row[5],
+                "close": row[6], "volume": row[7], "digits": row[8], "tick_size": row[9],
+                "tick_value": row[10], "volume_min": row[11], "volume_max": row[12],
+                "volume_step": row[13], "ask": row[14],
+            }
+        _candle_cache[cache_key] = [cached_rows[t] for t in sorted(cached_rows)[-_CANDLE_CACHE_MAX:]]
+
     with db() as conn:
         conn.executemany(
             "INSERT INTO candles(symbol,timeframe,candle_time,open,high,low,close,volume,digits,tick_size,tick_value,volume_min,volume_max,volume_step,ask) "
@@ -2558,15 +2573,38 @@ def chart_data(
     symbol: str = Query(min_length=3, max_length=32),
     timeframe: Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1"] = Query(default="M15"),
     limit: int = Query(default=500, ge=1, le=2000),
+    since_time: int | None = Query(default=None, ge=0),
 ):
     symbol = symbol.strip().upper()
-    with db() as conn:
-        candles = [dict(r) for r in conn.execute(
-            "SELECT candle_time AS time,open,high,low,close,volume,digits,tick_size,tick_value,volume_min,volume_max,volume_step,ask "
-            "FROM candles WHERE symbol=? AND timeframe=? ORDER BY candle_time DESC LIMIT ?",
-            (symbol, timeframe, limit),
-        ).fetchall()]
-        candles.reverse()
+    cache_key = (symbol, timeframe)
+    with _candle_cache_lock:
+        cached = _candle_cache.get(cache_key)
+        if cached is not None:
+            if since_time is not None:
+                candles = [dict(c) for c in cached if int(c["time"]) >= since_time]
+            else:
+                candles = [dict(c) for c in cached[-limit:]]
+        else:
+            candles = None
+    if candles is None:
+        with db() as conn:
+            sql = (
+                "SELECT candle_time AS time,open,high,low,close,volume,digits,tick_size,tick_value,volume_min,volume_max,volume_step,ask "
+                "FROM candles WHERE symbol=? AND timeframe=? "
+            )
+            params: tuple = (symbol, timeframe)
+            if since_time is not None:
+                sql += "AND candle_time>=? ORDER BY candle_time ASC LIMIT ?"
+                params += (since_time, limit)
+            else:
+                sql += "ORDER BY candle_time DESC LIMIT ?"
+                params += (limit,)
+            candles = [dict(r) for r in conn.execute(sql, params).fetchall()]
+            if since_time is None:
+                candles.reverse()
+        with _candle_cache_lock:
+            if since_time is None and candles:
+                _candle_cache[cache_key] = [dict(c) for c in candles[-_CANDLE_CACHE_MAX:]]
         signals = [dict(r) for r in conn.execute(
             "SELECT symbol,timeframe,direction,divergence,signal_type,signal_time,price1,price2,rsi1,rsi2,time1,time2,"
             "score,strength,strong_threshold,rsi_diff,volume_ratio,rejection_score,trend_bonus,distance_bars,current_rsi "
