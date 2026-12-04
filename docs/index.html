@@ -4489,10 +4489,13 @@ function startSpiderZigZagPatrol(bars) {
     stopSpiderSignalAnimation();
     return;
   }
-  spiderPatrolBars = bars;
   const symbol = String($('symbol')?.value || '').toUpperCase();
-  if (spiderFxFrame && spiderFxMode === 'patrol' && spiderPatrolSymbol === symbol) return;
+  if (spiderFxFrame && spiderFxMode === 'patrol' && spiderPatrolSymbol === symbol) {
+    spiderPatrolBars = bars;
+    return;
+  }
   stopSpiderSignalAnimation();
+  spiderPatrolBars = bars;
   spiderFxMode = 'patrol';
   spiderPatrolSymbol = symbol;
   const stage = document.querySelector('.chart-stage');
@@ -4541,9 +4544,11 @@ function startSpiderZigZagPatrol(bars) {
     if (endPrice > 0) nextRoute.push({time:Number(last.time), price:endPrice, type:endType});
     if (nextRoute.length < 2) return;
     const key = nextRoute.map(p => [p.time,p.price,p.type].join(':')).join('|');
-    if (key === routeKey) return;
-    routeKey = key;
-    route = nextRoute;
+    if (key !== routeKey) {
+      routeKey = key;
+      route = nextRoute;
+      routeStarted = performance.now();
+    }
     segmentStarts = [];
     routeLength = 0;
     const stageRect = stage.getBoundingClientRect();
@@ -4560,7 +4565,6 @@ function startSpiderZigZagPatrol(bars) {
       routeLength += Number.isFinite(d) ? d : 0;
     }
     route._coords = coords;
-    routeStarted = performance.now();
   };
   rebuildRoute();
   const tick = now => {
@@ -5202,6 +5206,7 @@ function renderRsiDivergences(signals, bars) {
     }
   });
   if (spiderRsiSignals.length) {
+    if (spiderFxMode === 'patrol') stopSpiderSignalAnimation();
     spiderFxMode = 'signal';
     queueSpiderSignalAnimation(spiderRsiSignals, bars, rsiData);
   } else {
