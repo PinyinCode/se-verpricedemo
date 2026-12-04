@@ -1366,7 +1366,9 @@ function spCrawlMake(svg, ticket) {
   const sh1 = mk('ellipse', { cx: -2.1, cy: 0, rx: 3.5, ry: 2.7, class: 'sp-sh' });
   const sh2 = mk('circle', { cx: 2.7, cy: 0, r: 2.1, class: 'sp-sh' });
   [abd, sh1, mark, sheen, head, sh2, e1, e2, p1, p2, fang].forEach(n => g.appendChild(n));
-  svg.appendChild(trail); svg.appendChild(g); svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip); svg.appendChild(hint);
+  // Bỏ nhện SL/TP riêng: chỉ giữ các lớp tơ do nhện Entry phóng ra.
+  // Các phần tử hình nhện/trail không được gắn vào SVG nên không còn render.
+  svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip);
   return { trail, silk, silkAnchor, silkGrip, g, legs, tibs, glow, abd, head, e1, e2, p1, p2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1, linkX: null, linkY: null, linkSX: null, linkSY: null, pathSprings: new Map() };
 }
 function spCrawlTick(now) {
@@ -1605,7 +1607,8 @@ function spCrawlTick(now) {
     const dstr = 'M' + c.linkSX.toFixed(1) + ' ' + c.linkSY.toFixed(1)
       + ' Q' + linkMX.toFixed(1) + ' ' + linkMY.toFixed(1)
       + ' ' + c.linkX.toFixed(1) + ' ' + c.linkY.toFixed(1);
-    c.trail.setAttribute('d', dstr); c.trail.setAttribute('stroke', col);
+    // Không render trail/nhện SLTP; giữ điểm neo interno cho animation tương thích.
+    c.trail.setAttribute('d', '');
     // Nhện thỉnh thoảng phóng một nhánh tơ ngắn về phía trước rồi thu lại.
     c.silkWait -= dt;
     if (c.silkAge < 0 && c.silkWait <= 0) { c.silkAge = 0; c.silkWait = 5.2 + Math.random() * 2.5; }
@@ -1613,9 +1616,12 @@ function spCrawlTick(now) {
       c.silkAge += dt;
       const age = c.silkAge;
       const reach = age < 0.82 ? age / 0.82 : age < 1.30 ? 1 : Math.max(0, 1 - (age - 1.30) / 0.74);
-      // Neo đầu tơ vào tọa độ đầu nhện đã làm mượt, không bám dao động nhịp chân.
-      const sx = (c.linkX ?? pt.x) + Math.cos(c.ang) * 2.6;
-      const sy = (c.linkY ?? pt.y) + Math.sin(c.ang) * 2.6;
+      // Nhện Entry là con duy nhất phóng tơ: đầu tơ xuất phát ngay cạnh thân Entry,
+      // không lấy vị trí nhện SL/TP (đã bỏ) hay điểm giữa đường giá.
+      const entryNode = document.querySelector('#spiderTradeFx .st-spider[data-ticket="' + ticket + '"]');
+      const entryDir = (spEntry.get(ticket) && spEntry.get(ticket).fx) || 1;
+      const sx = entryAnchorX + entryDir * 4;
+      const sy = entryAnchorY;
       const endX = g.xr, endY = g.y1;
       const ex = sx + (endX - sx) * reach, ey = sy + (endY - sy) * reach;
       c.silk.setAttribute('d', 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' L' + ex.toFixed(1) + ' ' + ey.toFixed(1));
