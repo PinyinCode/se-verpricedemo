@@ -4108,10 +4108,17 @@ function drawSpiderTradePreview(item) {
   const x1 = hostRect.left - stageRect.left + hostRect.width - psw - 10;
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + 6;
   const ns = 'http://www.w3.org/2000/svg';
-  svg.querySelector('.st-drag-preview')?.remove();
   source.classList.add('st-drag-source');
-  const group = document.createElementNS(ns, 'g');
-  group.setAttribute('class', 'st-drag-preview');
+  // Giữ nguyên DOM của nhện qua mọi pointermove; nếu tạo lại mỗi lần,
+  // CSS animation bị reset liên tục nên chân trông như chỉ chạy sau khi thả.
+  let group = svg.querySelector('.st-drag-preview');
+  let ghost = group?.querySelector('.st-preview-spider');
+  if (!group) {
+    group = document.createElementNS(ns, 'g');
+    group.setAttribute('class', 'st-drag-preview');
+    svg.appendChild(group);
+  }
+  [...group.children].forEach(node => { if (node !== ghost) node.remove(); });
   // Đường căng ngang theo giá đang kéo để đối chiếu với nến (không kèm nhãn giá).
   const hx0 = hostRect.left - stageRect.left, hx1 = hostRect.left - stageRect.left + hostRect.width - psw;
   ['st-hline'].forEach(cls => {
@@ -4129,8 +4136,10 @@ function drawSpiderTradePreview(item) {
   const moneyText = money === null ? item.key.toUpperCase() : item.key.toUpperCase() + ' ' + (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
   const psCenterX = hostRect.left - stageRect.left + hostRect.width - psw / 2;
   appendSpiderAxisLabel(group, psCenterX, y1, item.key, moneyText, psw, item.ticket);
-  const ghost = document.createElementNS(ns, 'g');
-  ghost.setAttribute('class', 'st-spider st-preview-spider');
+  if (!ghost) {
+    ghost = document.createElementNS(ns, 'g');
+    ghost.setAttribute('class', 'st-spider st-preview-spider');
+  }
   // Hướng quay đầu lấy theo chính chiều tay kéo ở lần pointermove gần nhất,
   // không suy ra từ vị trí SL/TP so với Entry (vì có thể kéo ngược lại).
   const dragDir = item.dragDirection || Math.sign(y1 - y0) || 1;
@@ -4146,8 +4155,7 @@ function drawSpiderTradePreview(item) {
   ghost.innerHTML = typeof spSpiderMarkup === 'function'
     ? '<g transform="scale(1.7)">' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#f8fafc', abdFill: '#dbeafe', headFill: '#f8fafc' })) + '</g>'
     : '<path class="st-leg" d="M-3 -1 Q-7 -4 -9 -3 M-3 1 Q-8 2 -9 5 M3 -1 Q7 -4 9 -3 M3 1 Q8 2 9 5"/><circle class="st-body" r="5.2"/>';
-  group.appendChild(ghost);
-  svg.appendChild(group);
+  if (!ghost.parentNode) group.appendChild(ghost);
 }
 function updateRealDragAtClientY(clientY) {
   if (!activeRealDragItem) return;
