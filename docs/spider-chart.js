@@ -1263,6 +1263,25 @@ function spDrawTradeSilk() {
 // ===== Nhện bò sống động trên tơ SL/TP =====
 let spGeo = [];
 const spCrawl = { svg: null, map: new Map(), raf: 0, last: 0 };
+let spCrawlHiddenAt = 0;
+// Bù đồng hồ trạng thái, không bù chuyển động: nhện tiếp tục đúng trạng thái trước khi trang bị ẩn.
+document.addEventListener('visibilitychange', () => {
+  const now = performance.now();
+  if (document.hidden) {
+    if (!spCrawlHiddenAt) spCrawlHiddenAt = now;
+    return;
+  }
+  if (spCrawlHiddenAt) {
+    const pausedFor = Math.max(0, now - spCrawlHiddenAt);
+    spEntry.forEach(es => {
+      if (Number.isFinite(es.until)) es.until += pausedFor;
+      if (Number.isFinite(es.edgeAlertUntil) && es.edgeAlertUntil > 0) es.edgeAlertUntil += pausedFor;
+    });
+    spCrawlHiddenAt = 0;
+  }
+  // Bỏ khoảng thời gian tab nền khỏi bước mô phỏng kế tiếp.
+  spCrawl.last = now;
+});
 const spBez = (g, t) => { const u = 1 - t, mx = g.vmx ?? g.mx, my = g.vmy ?? g.my; return { x: u * u * g.xE + 2 * u * t * mx + t * t * g.xr, y: u * u * g.y0 + 2 * u * t * my + t * t * g.y1 }; };
 const spBezAng = (g, t) => { const mx = g.vmx ?? g.mx, my = g.vmy ?? g.my; return Math.atan2(2 * (1 - t) * (my - g.y0) + 2 * t * (g.y1 - my), 2 * (1 - t) * (mx - g.xE) + 2 * t * (g.xr - mx)); };
 const spVib = { px: 0, e: 0 };   // năng lượng rung theo tốc độ giá
@@ -1694,7 +1713,11 @@ function spiderPlusInit() {
   setInterval(spPollNews, 60000);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spDrawTradeSilk(); }, 500);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spiderPlusRefresh(); }, 15000);
-  window.addEventListener('resize', () => spiderPlusRefresh());
+  window.addEventListener('resize', () => {
+    // Thay đổi kích thước/zoom không được tạo một bước dt lớn cho nhện.
+    spCrawl.last = performance.now();
+    spiderPlusRefresh();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) spStopRadarAnimation();
     else spiderPlusRefresh();
