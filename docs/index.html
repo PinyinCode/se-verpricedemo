@@ -3442,8 +3442,7 @@ function spSessionText(session, now) {
 }
 function spMarketSessionLine() {
   const states = SP_SESSION_CONFIG.map(x => spSessionText(x, new Date()));
-  const active = states.filter(x => x.state === 'ok' || x.text.includes('sắp hết'));
-  const chosen = active.length ? active : states.filter(x => x.state === 'warn');
+  const chosen = states.filter(x => x.state === 'ok' || x.state === 'warn');
   const show = chosen.length ? chosen : states;
   return { text:'Phiên: ' + show.map(x => x.text).join(' · '), state:show.some(x => x.state === 'warn') ? 'warn' : show.some(x => x.state === 'ok') ? 'ok' : '' };
 }
