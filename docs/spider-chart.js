@@ -1502,8 +1502,7 @@ function spCrawlTick(now) {
     const col = danger ? '#fb7185' : joy ? '#fde68a' : isSl && prog > 0.05 ? '#fda4af' : '#5eead4';
     // Nhện SL/TP đứng yên tại tâm đường tơ, không rung hoặc nhún theo trạng thái.
     const jx = 0, jy = 0;
-    const breathe = 1 + 0.05 * Math.sin(now / 420 + c.seed);
-    c.g.setAttribute('transform', 'translate(' + (pt.x + jx).toFixed(1) + ' ' + (pt.y + jy).toFixed(1) + ') rotate(' + (c.ang * 180 / Math.PI).toFixed(1) + ') scale(' + (1.15 * breathe).toFixed(3) + ')');
+    c.g.setAttribute('transform', 'translate(' + (pt.x + jx).toFixed(1) + ' ' + (pt.y + jy).toFixed(1) + ') rotate(' + (c.ang * 180 / Math.PI).toFixed(1) + ') scale(1.15)');
     const amp = moving ? 0.5 : 0.12;
     c.legs.forEach((l, i) => {
       const side = i < 4 ? 1 : -1, k = i % 4;
@@ -1520,7 +1519,7 @@ function spCrawlTick(now) {
       c.tibs[i].setAttribute('d', 'M' + kx.toFixed(2) + ' ' + ky.toFixed(2) + ' L' + fx.toFixed(2) + ' ' + fy.toFixed(2));
     });
     c.abd.style.color = col; c.head.style.color = col; c.glow.style.color = col;
-    c.glow.setAttribute('opacity', (danger ? 0.55 + 0.35 * Math.abs(Math.sin(now / 160)) : joy ? 0.6 : 0.3 + 0.1 * Math.sin(now / 700 + c.seed)).toFixed(2));
+    c.glow.setAttribute('opacity', danger ? '0.65' : joy ? '0.6' : '0.35');
     // đồng tử nhìn theo hướng giá / mục tiêu
     const lk = Math.sin(now / 1900 + c.seed) * 0.25 + (c.dir > 0 ? 0.1 : -0.1);
     c.p1.setAttribute('cy', (-1.0 + lk).toFixed(2)); c.p2.setAttribute('cy', (1.0 + lk).toFixed(2));
