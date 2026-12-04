@@ -4131,7 +4131,9 @@ function drawSpiderTradePreview(item) {
   appendSpiderAxisLabel(group, psCenterX, y1, item.key, moneyText, psw, item.ticket);
   const ghost = document.createElementNS(ns, 'g');
   ghost.setAttribute('class', 'st-spider st-preview-spider');
-  const dragDir = Math.sign(y1 - y0) || (Math.sign(item.currentPrice - item.startPrice) * -1) || 1;
+  // Hướng quay đầu lấy theo chính chiều tay kéo ở lần pointermove gần nhất,
+  // không suy ra từ vị trí SL/TP so với Entry (vì có thể kéo ngược lại).
+  const dragDir = item.dragDirection || Math.sign(y1 - y0) || 1;
   const faceAngle = dragDir < 0 ? -90 : 90;
   ghost.setAttribute('transform', 'translate(' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ') rotate(' + faceAngle + ')');
   let walkStyle = document.getElementById('stPreviewSpiderWalkStyle');
@@ -4152,6 +4154,9 @@ function updateRealDragAtClientY(clientY) {
   const item = activeRealDragItem;
   const rect = $('priceChart').getBoundingClientRect();
   const clampedY = Math.max(0, Math.min(rect.height, clientY - rect.top));
+  const dragDeltaY = item.lastDragY == null ? clientY - item.startY : clientY - item.lastDragY;
+  if (Math.abs(dragDeltaY) > 0.25) item.dragDirection = Math.sign(dragDeltaY);
+  item.lastDragY = clientY;
   item.el.style.top = clampedY + 'px';
 
   const rawPrice = candleSeries.coordinateToPrice(clampedY);
