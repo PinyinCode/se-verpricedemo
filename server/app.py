@@ -2593,7 +2593,16 @@ def chart_data(
         cached = _candle_cache.get(cache_key)
         if cached is not None:
             if since_time is not None:
-                candles = [dict(c) for c in cached if int(c["time"]) >= since_time]
+                # Cache đã sắp xếp theo time: tìm vị trí bắt đầu bằng binary search,
+                # đồng thời giới hạn số nến để payload không phình khi offline lâu.
+                lo, hi = 0, len(cached)
+                while lo < hi:
+                    mid = (lo + hi) // 2
+                    if int(cached[mid]["time"]) < since_time:
+                        lo = mid + 1
+                    else:
+                        hi = mid
+                candles = [dict(c) for c in cached[lo:lo + limit]]
             else:
                 candles = [dict(c) for c in cached[-limit:]]
         else:
