@@ -2487,9 +2487,21 @@ def update_candles(payload: CandleBatchIn):
     now_mono = time.monotonic()
     should_prune = (now_mono - _last_candle_prune_ts.get(prune_key, 0.0)) >= 30.0
 
+    cache_key = (payload.symbol, payload.timeframe)
     with _candle_cache_lock:
-        cache_key = (payload.symbol, payload.timeframe)
-        cached_rows = {int(item["time"]): item for item in _candle_cache.get(cache_key, [])}
+        cache_missing = cache_key not in _candle_cache
+    if cache_missing:
+        with db() as conn:
+            seed_rows = [dict(r) for r in conn.execute(
+                "SELECT candle_time AS time,open,high,low,close,volume,digits,tick_size,tick_value,volume_min,volume_max,volume_step,ask "
+                "FROM candles WHERE symbol=? AND timeframe=? ORDER BY candle_time DESC LIMIT ?",
+                (payload.symbol, payload.timeframe, _CANDLE_CACHE_MAX),
+            ).fetchall()]
+        seed_rows.reverse()
+    else:
+        seed_rows = []
+    with _candle_cache_lock:
+        cached_rows = {int(item["time"]): item for item in (_candle_cache.get(cache_key) or seed_rows)}
         for row in rows:
             cached_rows[int(row[2])] = {
                 "time": int(row[2]), "open": row[3], "high": row[4], "low": row[5],
