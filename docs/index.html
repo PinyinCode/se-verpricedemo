@@ -4581,6 +4581,14 @@ function startSpiderZigZagPatrol(bars) {
       x: ox + priceChart.timeScale().timeToCoordinate(p.time),
       y: oy + candleSeries.priceToCoordinate(p.price)
     }));
+    // Nối pivot cuối cùng tới giá đóng cửa của cây nến hiện tại.
+    const currentBar = data[data.length - 1];
+    if (currentBar && Number.isFinite(Number(currentBar.close))) {
+      coords.push({
+        x: ox + priceChart.timeScale().timeToCoordinate(Number(currentBar.time)),
+        y: oy + candleSeries.priceToCoordinate(Number(currentBar.close))
+      });
+    }
     for (let i=1;i<coords.length;i++) {
       const a=coords[i-1], b=coords[i];
       const d=Math.hypot(b.x-a.x,b.y-a.y);
@@ -4614,41 +4622,71 @@ function startSpiderZigZagPatrol(bars) {
       svg.setAttribute('viewBox','0 0 '+width+' '+height);
       svg.setAttribute('width',width); svg.setAttribute('height',height);
 
-      // Mỗi vòng: bò từ pivot gốc tới một pivot kế tiếp, chạm/bắt mồi,
-      // rồi mang mồi quay lại đúng pivot gốc như chu trình nhện phân kỳ.
-      const targets = [];
-      for(let i=1;i<coords.length;i++) {
-        const targetDistance=(segmentStarts[i-1]||0)+Math.hypot(
-          coords[i].x-coords[i-1].x,coords[i].y-coords[i-1].y);
-        if(targetDistance>0) targets.push({index:i,distance:targetDistance,type:route[i].type});
-      }
-      if(targets.length) {
-        const contactMs=620;
-        const durations=targets.map(t=>{
-          const travel=Math.max(1800,t.distance/22*1000);
-          return {travel,contact:contactMs,carry:travel,total:travel*2+contactMs};
-        });
-        const cycleMs=durations.reduce((sum,d)=>sum+d.total,0);
-        let phaseTime=(now-routeStarted)%cycleMs;
-        let selected=0;
-        for(let i=0;i<durations.length;i++) {
-          if(phaseTime<durations[i].total){selected=i;break;}
-          phaseTime-=durations[i].total;
+      // Bắt mồi tại từng pivot rồi tha dọc ZigZag tới nến hiện tại.
+      // Mỗi pivot được chạm sẽ phát sáng và cập nhật ký hiệu +H/+L.
+      const waypointCount = Math.min(route.length, coords.length - 1);
+      if (waypointCount >= 1) {
+        const contactMs = 360;
+        const travelTimes = [];
+        const contactTimes = [];
+        let cycleMs = 900;
+        for (let i = 0; i < coords.length; i++) {
+          if (i === 0) {
+            travelTimes.push(0);
+          } else {
+            const d = Math.hypot(coords[i].x-coords[i-1].x, coords[i].y-coords[i-1].y);
+            travelTimes.push(Math.max(700, d/24*1000));
+            cycleMs += travelTimes[i];
+          }
+          contactTimes.push(i < waypointCount ? contactMs : 0);
+          cycleMs += contactTimes[i];
         }
-        const target=targets[selected], timing=durations[selected];
-        const outbound=phaseTime<timing.travel;
-        const touching=phaseTime>=timing.travel && phaseTime<timing.travel+timing.contact;
-        const carrying=phaseTime>=timing.travel+timing.contact;
-        let distance=outbound
-          ? target.distance*(phaseTime/timing.travel)
-          : carrying
-            ? target.distance*(1-(phaseTime-timing.travel-timing.contact)/timing.carry)
-            : target.distance;
-        const pos=pointAtDistance(coords,distance);
-        const home=coords[0], targetPoint=coords[target.index];
-        const moving=outbound||carrying;
-        const angle=carrying?pos.angle+Math.PI:pos.angle;
-        spider.setAttribute('transform','translate('+(pos.x+Math.sin(now/120)*.25)+' '+(pos.y+Math.cos(now/140)*.25)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
+        let phaseTime = (now-routeStarted) % cycleMs;
+        let currentIndex = 0;
+        let touching = false;
+        let distanceOnSegment = 0;
+        let segmentDistance = 0;
+        let moving = false;
+        for (let i = 0; i < coords.length; i++) {
+          if (i > 0 && phaseTime < travelTimes[i]) {
+            currentIndex = i;
+            distanceOnSegment = phaseTime / travelTimes[i];
+            segmentDistance = Math.hypot(coords[i].x-coords[i-1].x, coords[i].y-coords[i-1].y);
+            moving = true;
+            break;
+          }
+          if (i > 0) phaseTime -= travelTimes[i];
+          if (i < waypointCount && phaseTime < contactTimes[i]) {
+            currentIndex = i;
+            touching = true;
+            break;
+          }
+          if (i < waypointCount) phaseTime -= contactTimes[i];
+          currentIndex = i;
+        }
+        let pos;
+        let angle = 0;
+        if (moving && currentIndex > 0) {
+          const from = coords[currentIndex-1], to = coords[currentIndex];
+          pos = {
+            x: from.x+(to.x-from.x)*distanceOnSegment,
+            y: from.y+(to.y-from.y)*distanceOnSegment
+          };
+          angle = Math.atan2(to.y-from.y,to.x-from.x);
+        } else {
+          const p = coords[Math.min(currentIndex,coords.length-1)];
+          pos = {x:p.x,y:p.y};
+          if (currentIndex > 0) {
+            const prev=coords[currentIndex-1];
+            angle=Math.atan2(p.y-prev.y,p.x-prev.x);
+          }
+        }
+        const pivotIndex = Math.min(currentIndex, waypointCount-1);
+        const pivot = route[pivotIndex];
+        const prey = pivot?.type === 'H' ? '+H' : '+L';
+        const targetPoint = coords[pivotIndex];
+        const bob = moving ? Math.sin(now/95)*.28 : Math.sin(now/145)*.12;
+        spider.setAttribute('transform','translate('+(pos.x+Math.sin(now/120)*.2)+' '+(pos.y+Math.cos(now/140)*.2)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
         const legPhase=now/(moving?90:150);
         legs.forEach((leg,i)=>{
           const side=i<4?1:-1,k=i%4;
@@ -4660,7 +4698,7 @@ function startSpiderZigZagPatrol(bars) {
           leg.setAttribute('d','M'+hx+' '+hy+' L'+mx.toFixed(2)+' '+my.toFixed(2)+' L'+fx.toFixed(2)+' '+fy.toFixed(2));
         });
 
-        // Pivot chỉ phát sáng đúng lúc nhện chạm; nhãn +H/+L theo nhện khi tha mồi về.
+        // Chỉ chấm pivot đang được chạm mới phát sáng; ký hiệu mồi đi theo nhện.
         preyGlow.setAttribute('cx',targetPoint.x);
         preyGlow.setAttribute('cy',targetPoint.y);
         preyCore.setAttribute('cx',targetPoint.x);
@@ -4668,13 +4706,13 @@ function startSpiderZigZagPatrol(bars) {
         preyGlow.style.opacity=touching?'1':'0';
         preyCore.style.opacity=touching?'1':'0';
         preyGlow.classList.toggle('sp-anchor-hit',touching);
-        tagText.textContent=target.type==='H'?'+H':'+L';
+        tagText.textContent=prey;
         preyTag.setAttribute('transform','translate('+(pos.x+7)+' '+(pos.y-10)+')');
-        preyTag.style.opacity=(touching||carrying)?'1':'0';
+        preyTag.style.opacity='1';
         spiderSharedLink={
-          active:true,symbol,phase:touching?'target':carrying?'carry':'approach',
-          progress:target.distance?distance/target.distance:0,
-          prey:target.type==='H'?'+H':'+L'
+          active:true,symbol,phase:touching?'target':'carry',
+          progress:currentIndex/(Math.max(1,coords.length-1)),
+          prey
         };
       }
     }
