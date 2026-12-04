@@ -3592,13 +3592,13 @@ function spSpiderChat(panel, mood) {
 
   const greeting = readSection('greeting', spGreetingLine, x => x && typeof x.text === 'string' && x.text.trim() && typeof x.state === 'string');
   const weekend = readSection('weekend', spWeekendLine, x => x && typeof x.text === 'string' && x.text.trim() && typeof x.state === 'string');
-  const hasTradeSnapshot = Array.isArray(chartOpenPositions) && Array.isArray(chartPendingOrders);
+  const hasTradeSnapshot = typeof chartOpenPositions !== 'undefined' && Array.isArray(chartOpenPositions) && typeof chartPendingOrders !== 'undefined' && Array.isArray(chartPendingOrders);
   const tradeLines = hasTradeSnapshot
     ? (readSection('trades', spTradeChatLines, Array.isArray) || []).filter(x => typeof x === 'string' && x.trim())
     : [];
 
   let quietLines = [];
-  const hasQuietSnapshot = d1PanelCandles && Array.isArray(d1PanelCandles) &&
+  const hasQuietSnapshot = typeof d1PanelCandles !== 'undefined' && Array.isArray(d1PanelCandles) &&
     d1PanelCandles.length >= 2 && typeof spPool !== 'undefined' && spPool instanceof Map;
   if (!tradeLines.length && hasQuietSnapshot) {
     quietLines = validLines(readSection('market observation', spQuietMarketChatLines, Array.isArray));
@@ -3607,7 +3607,7 @@ function spSpiderChat(panel, mood) {
   }
 
   let session = null;
-  if (Array.isArray(SP_SESSION_CONFIG) && SP_SESSION_CONFIG.length) {
+  if (typeof SP_SESSION_CONFIG !== 'undefined' && Array.isArray(SP_SESSION_CONFIG) && SP_SESSION_CONFIG.length) {
     session = readSection('session', spMarketSessionLine, x => x && typeof x.text === 'string' && x.text.trim());
   }
 
@@ -3621,7 +3621,7 @@ function spSpiderChat(panel, mood) {
 
   let divergence = [];
   const hasSignalSnapshot = typeof spPool !== 'undefined' && spPool instanceof Map &&
-    Array.isArray(spList) && Array.isArray(rtSignals);
+    typeof spList !== 'undefined' && Array.isArray(spList) && typeof rtSignals !== 'undefined' && Array.isArray(rtSignals);
   if (hasSignalSnapshot) {
     divergence = validLines(readSection('divergence', spDivergenceChatLines, Array.isArray))
       .filter(x => !/đang chờ đủ dữ liệu nến/i.test(x));
@@ -3649,7 +3649,7 @@ function spSpiderChat(panel, mood) {
     ...tradeLines.map(text => ({ state:'GIAO DỊCH', text, kind:'trade' })),
     ...quietLines.map(text => ({ state:'NHỆN QUAN SÁT', text, kind:'quiet' })),
     ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
-    ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\\s*/, ''), kind:'session' }] : []),
+    ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' }] : []),
     ...(news ? [{ state:'LỊCH TIN', text:news.text, kind:'news' }] : [])
   ].filter(x => typeof x.state === 'string' && x.state.trim() && typeof x.text === 'string' && x.text.trim());
 
