@@ -4779,6 +4779,21 @@ function updateSpiderScanner(signals) {
 let spiderFxSeen = new Set();
 let spiderFxPrimed = false;
 let spiderFxFrame = 0;
+// Đồng hồ animation chỉ chạy khi trang đang hiển thị; thời gian ở nền không làm nhện tua nhanh.
+let spiderFxHiddenAt = document.hidden ? performance.now() : 0;
+let spiderFxHiddenTotal = 0;
+document.addEventListener('visibilitychange', () => {
+  const now = performance.now();
+  if (document.hidden) {
+    if (!spiderFxHiddenAt) spiderFxHiddenAt = now;
+  } else if (spiderFxHiddenAt) {
+    spiderFxHiddenTotal += Math.max(0, now - spiderFxHiddenAt);
+    spiderFxHiddenAt = 0;
+  }
+});
+function spiderFxActiveTime(now = performance.now()) {
+  return now - spiderFxHiddenTotal - (spiderFxHiddenAt ? Math.max(0, now - spiderFxHiddenAt) : 0);
+}
 let spiderFxLastSignal = null;
 let spiderFxLastBars = null;
 let spiderFxLastRsi = null;
@@ -4905,12 +4920,12 @@ function startSpiderZigZagPatrol(bars) {
   let lastPaintAt = 0;
   let patrolPauseStarted = 0;
   let patrolHoldUntil = 0;
-  let patrolClockAt = performance.now();
+  let patrolClockAt = spiderFxActiveTime();
   let route = [];
   let routeKey = '';
   let routeLength = 0;
   let segmentStarts = [];
-  let routeStarted = performance.now();
+  let routeStarted = spiderFxActiveTime();
   const rebuildRoute = () => {
     const data = spiderPatrolBars;
     if (!Array.isArray(data) || data.length < 12) return;
@@ -4922,7 +4937,7 @@ function startSpiderZigZagPatrol(bars) {
     if (key !== routeKey) {
       routeKey = key;
       route = nextRoute;
-      routeStarted = performance.now();
+      routeStarted = spiderFxActiveTime();
     }
     segmentStarts = [];
     routeLength = 0;
@@ -4965,19 +4980,20 @@ function startSpiderZigZagPatrol(bars) {
   rebuildRoute();
   const tick = now => {
     if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
+    const motionNow = spiderFxActiveTime(now);
 
     // Đóng băng tiến trình bò, nhưng vẫn cập nhật tọa độ theo chart mỗi frame.
     // Nhờ vậy nhện và đường ZigZag luôn neo vào đúng nến/mức giá khi kéo thang giá.
     const chartBeingDragged = typeof isChartPointerDown !== 'undefined' && isChartPointerDown;
     if (chartBeingDragged) {
-      if (!patrolPauseStarted) patrolPauseStarted = now;
+      if (!patrolPauseStarted) patrolPauseStarted = motionNow;
     } else if (patrolPauseStarted) {
       patrolPauseStarted = 0;
-      patrolHoldUntil = now + 280;
+      patrolHoldUntil = motionNow + 280;
     }
-    const freezePatrolClock = chartBeingDragged || now < patrolHoldUntil;
-    if (freezePatrolClock) routeStarted += Math.max(0, now - patrolClockAt);
-    patrolClockAt = now;
+    const freezePatrolClock = chartBeingDragged || motionNow < patrolHoldUntil;
+    if (freezePatrolClock) routeStarted += Math.max(0, motionNow - patrolClockAt);
+    patrolClockAt = motionNow;
 
     // Trong lúc kéo/zoom, cập nhật đường và tọa độ ở mọi frame để ZigZag
     // bám sát vị trí mới của nến; trạng thái bò vẫn được đóng băng.
@@ -5021,7 +5037,7 @@ function startSpiderZigZagPatrol(bars) {
         phases.push({kind:'pause',pivotIndex:0,duration:520});
         cycleMs += 520;
 
-        let phaseTime = (now-routeStarted) % cycleMs;
+        let phaseTime = (motionNow-routeStarted) % cycleMs;
         let currentPhase = phases[phases.length-1];
         for (const phase of phases) {
           if (phaseTime < phase.duration) { currentPhase=phase; break; }
@@ -5074,7 +5090,7 @@ function startSpiderZigZagPatrol(bars) {
         const prey=pivot?.type==='H'?'+H':'+L';
         const targetPoint=coords[Math.min(carriedPivotIndex,coords.length-1)];
         spider.setAttribute('transform','translate('+(pos.x+Math.sin(now/120)*.2)+' '+(pos.y+Math.cos(now/140)*.2)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
-        const legPhase=now/(moving?90:150);
+        const legPhase=motionNow/(moving?90:150);
         legs.forEach((leg,i)=>{
           const side=i<4?1:-1,k=i%4;
           const sw=Math.sin(legPhase+k*Math.PI/2+(side>0?Math.PI:0))*(moving?.5:.18);
@@ -5327,7 +5343,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const returnToPivot = 2300;
   const repeatCycle = retreat + returnToPivot + duration;
   const firstCycle = observe + crawl + duration;
-  const started = performance.now();
+  const started = spiderFxActiveTime();
   let lastPaintAt = 0;
   const tick = now => {
     if (!svg.isConnected) {
@@ -5350,7 +5366,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         svg.setAttribute('width', width);
         svg.setAttribute('height', height);
         const ux = dx / length, uy = dy / length;
-        const elapsed = now - started;
+        const elapsed = spiderFxActiveTime(now) - started;
         const repeating = elapsed >= firstCycle;
         const cycleIndex = repeating ? Math.floor((elapsed - firstCycle) / repeatCycle) + 1 : 0;
         if (cycleIndex !== roamCycle) {
@@ -5491,7 +5507,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         });
       }
     }
-    if (!repeat && now - started >= firstCycle) {
+    if (!repeat && spiderFxActiveTime(now) - started >= firstCycle) {
       spiderFxFrame = 0;
       spiderSharedLink = { active:false, symbol:String(signal.symbol || '').toUpperCase(), phase:'idle', progress:0, prey:'' };
       const memKey = [signal.symbol || '', signal.timeframe || '', pivot1Time, pivot2Time].join('|');
