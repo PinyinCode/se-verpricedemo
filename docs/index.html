@@ -4639,7 +4639,12 @@ function startSpiderZigZagPatrol(bars) {
     if (freezePatrolClock) routeStarted += Math.max(0, now - patrolClockAt);
     patrolClockAt = now;
 
-    if (now-lastPaintAt < 33) { spiderFxFrame=requestAnimationFrame(tick); return; }
+    // Trong lúc kéo/zoom, cập nhật đường và tọa độ ở mọi frame để ZigZag
+    // bám sát vị trí mới của nến; trạng thái bò vẫn được đóng băng.
+    if (!chartBeingDragged && !freezePatrolClock && now-lastPaintAt < 33) {
+      spiderFxFrame=requestAnimationFrame(tick);
+      return;
+    }
     lastPaintAt=now;
     rebuildRoute();
     const coords = route._coords || [];
