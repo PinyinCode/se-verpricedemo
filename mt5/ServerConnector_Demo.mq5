@@ -33,7 +33,7 @@ input int MaxLegacySignalAgeSeconds = 300;
 input bool EnableChartCandleFeed = true;
 input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
 input int FullCandleSyncSeconds = 60;
-input int FastCandleBars = 25;
+input int FastCandleBars = 3;           // Fast updates: current bar + recent bars
 input int ChartBarsToSend = 500;
 input int D1FastCandleBars = 3;          // D1 bars sent during fast updates
 input int D1ChartBarsToSend = 10;        // D1 bars sent during full snapshots
@@ -1033,10 +1033,11 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    }
    else
    {
-      // Keep the existing M15/H1 (and other timeframe) feed unchanged.
+      // Full snapshots retain chart history; fast updates resend only the
+      // current candle and the two most recent candles for safe OHLC correction.
       want = forceFull
          ? MathMax(50, MathMin(1000, ChartBarsToSend))
-         : MathMax(5, MathMin(200, FastCandleBars));
+         : MathMax(2, MathMin(200, FastCandleBars));
    }
 
    MqlRates rates[];
