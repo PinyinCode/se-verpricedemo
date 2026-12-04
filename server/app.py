@@ -802,7 +802,7 @@ app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=5)
 # Được đăng ký sau GZipMiddleware để đếm số byte thực tế đã nén gửi ra mạng.
 _traffic_lock = threading.Lock()
 _traffic_started_at = time.time()
-_traffic_totals = {"requests": 0, "response_bytes": 0, "errors": 0}
+_traffic_totals = {"requests": 0, "request_bytes": 0, "request_bytes_unknown": 0, "response_bytes": 0, "errors": 0}
 _traffic_routes: dict[str, dict] = {}
 
 
@@ -825,6 +825,13 @@ class LightweightTrafficMetricsMiddleware:
         started = time.perf_counter()
         status_code = 500
         response_bytes = 0
+        # Chỉ đọc Content-Length từ ASGI scope; không đọc/đệm request body.
+        request_headers = dict(scope.get("headers", []))
+        raw_content_length = request_headers.get(b"content-length")
+        try:
+            request_bytes = max(0, int(raw_content_length)) if raw_content_length is not None else None
+        except (TypeError, ValueError):
+            request_bytes = None
 
         async def measured_send(message):
             nonlocal status_code, response_bytes
@@ -842,6 +849,10 @@ class LightweightTrafficMetricsMiddleware:
             with _traffic_lock:
                 _traffic_totals["requests"] += 1
                 _traffic_totals["response_bytes"] += response_bytes
+                if request_bytes is None:
+                    _traffic_totals["request_bytes_unknown"] += 1
+                else:
+                    _traffic_totals["request_bytes"] += request_bytes
                 if status_code >= 400:
                     _traffic_totals["errors"] += 1
                 item = _traffic_routes.get(route_key)
@@ -851,9 +862,13 @@ class LightweightTrafficMetricsMiddleware:
                         route_key = f"{method} /api/_other"
                         item = _traffic_routes.get(route_key)
                     if item is None:
-                        item = {"requests": 0, "response_bytes": 0, "errors": 0, "total_ms": 0.0, "last_status": 0}
+                        item = {"requests": 0, "request_bytes": 0, "request_bytes_unknown": 0, "response_bytes": 0, "errors": 0, "total_ms": 0.0, "last_status": 0}
                         _traffic_routes[route_key] = item
                 item["requests"] += 1
+                if request_bytes is None:
+                    item["request_bytes_unknown"] += 1
+                else:
+                    item["request_bytes"] += request_bytes
                 item["response_bytes"] += response_bytes
                 item["total_ms"] += elapsed_ms
                 item["last_status"] = status_code
@@ -1316,6 +1331,10 @@ def usage_stats():
             {
                 "endpoint": name,
                 "requests": item["requests"],
+                "request_bytes": item["request_bytes"],
+                "request_kb": round(item["request_bytes"] / 1024, 2),
+                "avg_request_bytes": round(item["request_bytes"] / (item["requests"] - item["request_bytes_unknown"])) if (item["requests"] - item["request_bytes_unknown"]) > 0 else 0,
+                "request_bytes_unknown": item["request_bytes_unknown"],
                 "response_bytes": item["response_bytes"],
                 "response_kb": round(item["response_bytes"] / 1024, 2),
                 "avg_bytes": round(item["response_bytes"] / item["requests"]) if item["requests"] else 0,
@@ -1325,17 +1344,19 @@ def usage_stats():
             }
             for name, item in _traffic_routes.items()
         ]
-    routes.sort(key=lambda item: item["response_bytes"], reverse=True)
+    routes.sort(key=lambda item: item["request_bytes"] + item["response_bytes"], reverse=True)
     return {
         "ok": True,
         "scope": "since_process_start",
         "uptime_seconds": int(max(0, time.time() - _traffic_started_at)),
         "totals": {
             **totals,
+            "request_mb": round(totals["request_bytes"] / (1024 * 1024), 3),
             "response_mb": round(totals["response_bytes"] / (1024 * 1024), 3),
+            "known_request_count": totals["requests"] - totals["request_bytes_unknown"],
         },
         "top_endpoints": routes[:30],
-        "note": "Byte phản hồi HTTP sau GZip; không bao gồm overhead header/TLS. Bộ đếm reset khi server restart.",
+        "note": "request_bytes lấy từ Content-Length, không đọc request body; request chunked/không có Content-Length được đếm riêng ở request_bytes_unknown. response_bytes là byte phản hồi sau GZip. Không gồm overhead header/TLS. Bộ đếm reset khi server restart.",
     }
 
 
