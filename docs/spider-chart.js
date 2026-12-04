@@ -1358,7 +1358,7 @@ function spCrawlMake(svg, ticket) {
   const sh2 = mk('circle', { cx: 2.7, cy: 0, r: 2.1, class: 'sp-sh' });
   [abd, sh1, mark, sheen, head, sh2, e1, e2, p1, p2, fang].forEach(n => g.appendChild(n));
   svg.appendChild(trail); svg.appendChild(g); svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip); svg.appendChild(hint);
-  return { trail, silk, silkAnchor, silkGrip, g, legs, tibs, glow, abd, head, e1, e2, p1, p2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1, linkT: 0.05 };
+  return { trail, silk, silkAnchor, silkGrip, g, legs, tibs, glow, abd, head, e1, e2, p1, p2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1, linkX: null, linkY: null, linkSX: null, linkSY: null };
 }
 function spCrawlTick(now) {
   spCrawl.raf = 0;
@@ -1530,12 +1530,21 @@ function spCrawlTick(now) {
     if (c.blink > 0) c.blink -= dt;
     const ry = c.blink > 0 ? 0.12 : (danger ? 1.1 : 0.8);
     c.e1.setAttribute('ry', ry); c.e2.setAttribute('ry', ry); c.p1.style.opacity = c.p2.style.opacity = c.blink > 0 ? 0 : 1;
-    // Tơ nối sentry với nhện SL/TP: lọc chuyển động riêng để đầu tơ bám theo nhện thật mượt,
-    // không nhận phần rung ngẫu nhiên jx/jy của thân nhện khi ở trạng thái nguy hiểm.
-    c.linkT += (c.t - c.linkT) * Math.min(1, dt * 7);
-    let dstr = 'M' + g.xE.toFixed(1) + ' ' + g.y0.toFixed(1);
-    const n = Math.max(3, Math.ceil(c.linkT * 18));
-    for (let i = 1; i <= n; i++) { const q = spBez(g, c.linkT * i / n); dstr += ' L' + q.x.toFixed(1) + ' ' + q.y.toFixed(1); }
+    // Tơ Sentry -> nhện SL/TP có hệ tọa độ riêng: đầu tơ bám vào vị trí đầu nhện
+    // theo đường bò, nhưng bỏ qua jx/jy rung thân nhện và được làm mượt độc lập.
+    const linkK = 1 - Math.exp(-dt * 9);
+    const headX = pt.x + Math.cos(c.ang) * 3.1;
+    const headY = pt.y + Math.sin(c.ang) * 3.1;
+    if (c.linkX == null) { c.linkX = headX; c.linkY = headY; c.linkSX = g.xE; c.linkSY = g.y0; }
+    c.linkX += (headX - c.linkX) * linkK;
+    c.linkY += (headY - c.linkY) * linkK;
+    c.linkSX += (g.xE - c.linkSX) * linkK;
+    c.linkSY += (g.y0 - c.linkSY) * linkK;
+    const linkMX = (c.linkSX + c.linkX) / 2;
+    const linkMY = (c.linkSY + c.linkY) / 2 + 5;
+    const dstr = 'M' + c.linkSX.toFixed(1) + ' ' + c.linkSY.toFixed(1)
+      + ' Q' + linkMX.toFixed(1) + ' ' + linkMY.toFixed(1)
+      + ' ' + c.linkX.toFixed(1) + ' ' + c.linkY.toFixed(1);
     c.trail.setAttribute('d', dstr); c.trail.setAttribute('stroke', col);
     // Nhện thỉnh thoảng phóng một nhánh tơ ngắn về phía trước rồi thu lại.
     c.silkWait -= dt;
