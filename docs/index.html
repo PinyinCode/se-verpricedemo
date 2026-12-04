@@ -4454,6 +4454,8 @@ function stopSpiderSignalAnimation() {
   spiderSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
   spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
   $('spiderWebFx')?.remove();
+  spiderFxMode = 'idle';
+  spiderPatrolBars = null;
 }
 function resetSpiderForSymbolChange() {
   // Mỗi lần đổi symbol, xoá toàn bộ trạng thái hiển thị của mã trước
@@ -4478,6 +4480,153 @@ function restartSpiderSignalAnimation() {
   if (spiderFxFrame || !spiderFxLastSignal || !spiderFxLastBars) return;
   requestAnimationFrame(() => animateSpiderSignalCarry(spiderFxLastSignal, spiderFxLastBars, spiderFxLastRsi || []));
 }
+
+let spiderFxMode = 'idle';
+let spiderPatrolBars = null;
+let spiderPatrolSymbol = '';
+function startSpiderZigZagPatrol(bars) {
+  if (!Array.isArray(bars) || bars.length < 12) {
+    stopSpiderSignalAnimation();
+    return;
+  }
+  spiderPatrolBars = bars;
+  const symbol = String($('symbol')?.value || '').toUpperCase();
+  if (spiderFxFrame && spiderFxMode === 'patrol' && spiderPatrolSymbol === symbol) return;
+  stopSpiderSignalAnimation();
+  spiderFxMode = 'patrol';
+  spiderPatrolSymbol = symbol;
+  const stage = document.querySelector('.chart-stage');
+  if (!stage) return;
+  let svg = $('spiderWebFx');
+  if (!svg) {
+    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'spiderWebFx';
+    svg.setAttribute('aria-hidden', 'true');
+    stage.appendChild(svg);
+  }
+  const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  spider.setAttribute('class', 'sp-shot-spider');
+  spider.innerHTML = '<ellipse class="sp-shot-abdomen" cx="-1.9" cy="0" rx="3.3" ry="2.6"/>'
+    + '<circle class="sp-shot-body" cx="2.7" cy="0" r="2.1"/>'
+    + '<ellipse cx="3.6" cy="-.95" rx=".8" ry=".8" fill="#fff"/>'
+    + '<ellipse cx="3.6" cy=".95" rx=".8" ry=".8" fill="#fff"/>'
+    + '<g class="sp-shot-pupils"><circle cx="3.8" cy="-.95" r=".3" fill="#123"/><circle cx="3.8" cy=".95" r=".3" fill="#123"/></g>';
+  const legs = [];
+  for (let i = 0; i < 8; i++) {
+    const leg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    leg.setAttribute('class', 'sp-shot-legs');
+    spider.insertBefore(leg, spider.firstChild);
+    legs.push(leg);
+  }
+  svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
+  // Chế độ tuần tra chỉ có nhện bò, tuyệt đối không tạo tơ/đường phân kỳ.
+  svg.replaceChildren(spider);
+  let lastPaintAt = 0;
+  let route = [];
+  let routeKey = '';
+  let routeLength = 0;
+  let segmentStarts = [];
+  let routeStarted = performance.now();
+  const rebuildRoute = () => {
+    const data = spiderPatrolBars;
+    if (!Array.isArray(data) || data.length < 12) return;
+    const pivots = buildSpiderZigZagPivots(data).slice(-7);
+    const last = data[data.length - 1];
+    if (!last || !pivots.length) return;
+    const lastPivot = pivots[pivots.length - 1];
+    // Điểm cuối luôn là high/low của nến mới nhất, chọn phía đối diện pivot cuối.
+    const endType = lastPivot.type === 'H' ? 'L' : 'H';
+    const endPrice = Number(endType === 'H' ? last.high : last.low);
+    const nextRoute = pivots.map(p => ({time:p.time, price:p.price, type:p.type}));
+    if (endPrice > 0) nextRoute.push({time:Number(last.time), price:endPrice, type:endType});
+    if (nextRoute.length < 2) return;
+    const key = nextRoute.map(p => [p.time,p.price,p.type].join(':')).join('|');
+    if (key === routeKey) return;
+    routeKey = key;
+    route = nextRoute;
+    segmentStarts = [];
+    routeLength = 0;
+    const stageRect = stage.getBoundingClientRect();
+    const priceRect = $('priceChart').getBoundingClientRect();
+    const ox = priceRect.left-stageRect.left, oy = priceRect.top-stageRect.top;
+    const coords = route.map(p => ({
+      x: ox + priceChart.timeScale().timeToCoordinate(p.time),
+      y: oy + candleSeries.priceToCoordinate(p.price)
+    }));
+    for (let i=1;i<coords.length;i++) {
+      const a=coords[i-1], b=coords[i];
+      const d=Math.hypot(b.x-a.x,b.y-a.y);
+      segmentStarts.push(routeLength);
+      routeLength += Number.isFinite(d) ? d : 0;
+    }
+    route._coords = coords;
+    routeStarted = performance.now();
+  };
+  rebuildRoute();
+  const tick = now => {
+    if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
+    if (now-lastPaintAt < 33) { spiderFxFrame=requestAnimationFrame(tick); return; }
+    lastPaintAt=now;
+    rebuildRoute();
+    const coords = route._coords || [];
+    if (coords.length >= 2 && routeLength > 0) {
+      const width=Math.max(1,stage.clientWidth), height=Math.max(1,stage.clientHeight);
+      svg.setAttribute('viewBox','0 0 '+width+' '+height);
+      svg.setAttribute('width',width); svg.setAttribute('height',height);
+      // Tốc độ bò chậm, khoảng 22px/giây; dừng ngắn ở từng đỉnh/đáy.
+      const travelMs=Math.max(4200,routeLength/22*1000);
+      const pauseMs=650;
+      const elapsed=now-routeStarted;
+      const cycleMs=travelMs+pauseMs*coords.length;
+      let phase=elapsed%cycleMs;
+      let distance=0, targetIndex=1;
+      if (phase < travelMs) {
+        distance=routeLength*(phase/travelMs);
+        for(let i=1;i<coords.length;i++){
+          const segEnd=(segmentStarts[i-1]||0)+Math.hypot(coords[i].x-coords[i-1].x,coords[i].y-coords[i-1].y);
+          if(distance<=segEnd || i===coords.length-1){targetIndex=i;break;}
+        }
+      } else {
+        targetIndex=Math.min(coords.length-1,Math.floor((phase-travelMs)/pauseMs));
+        distance=targetIndex===0?0:(segmentStarts[targetIndex-1]||0)+Math.hypot(coords[targetIndex].x-coords[targetIndex-1].x,coords[targetIndex].y-coords[targetIndex-1].y);
+      }
+      let x=coords[0].x,y=coords[0].y,angle=0;
+      if(phase<travelMs){
+        for(let idx=1;idx<coords.length;idx++){
+          const start=segmentStarts[idx-1]||0;
+          const len=Math.hypot(coords[idx].x-coords[idx-1].x,coords[idx].y-coords[idx-1].y);
+          if(distance<=start+len || idx===coords.length-1){
+            const t=len>0?Math.max(0,Math.min(1,(distance-start)/len)):1;
+            x=coords[idx-1].x+(coords[idx].x-coords[idx-1].x)*t;
+            y=coords[idx-1].y+(coords[idx].y-coords[idx-1].y)*t;
+            angle=Math.atan2(coords[idx].y-coords[idx-1].y,coords[idx].x-coords[idx-1].x);
+            break;
+          }
+        }
+      } else {
+        x=coords[targetIndex].x; y=coords[targetIndex].y;
+        const prev=coords[Math.max(0,targetIndex-1)];
+        angle=Math.atan2(y-prev.y,x-prev.x);
+      }
+      const moving=phase<travelMs;
+      const legPhase=now/(moving?90:150);
+      spider.setAttribute('transform','translate('+(x+Math.sin(now/120)*.25)+' '+(y+Math.cos(now/140)*.25)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
+      legs.forEach((leg,i)=>{
+        const side=i<4?1:-1,k=i%4;
+        const sw=Math.sin(legPhase+k*Math.PI/2+(side>0?Math.PI:0))*(moving?.5:.18);
+        const a=Math.PI/2+[-.75,-.3,.2,.65][k]+sw;
+        const hx=[2.4,.9,-.7,-2.2][k],hy=side*1.8;
+        const mx=hx+4.2*Math.cos(a),my=hy+side*4.2*Math.sin(a);
+        const a2=a+.75,fx=mx+3.8*Math.cos(a2),fy=my+side*3.8*Math.sin(a2);
+        leg.setAttribute('d','M'+hx+' '+hy+' L'+mx.toFixed(2)+' '+my.toFixed(2)+' L'+fx.toFixed(2)+' '+fy.toFixed(2));
+      });
+      spiderSharedLink={active:false,symbol,phase:'patrol',progress:0,prey:''};
+    }
+    spiderFxFrame=requestAnimationFrame(tick);
+  };
+  spiderFxFrame=requestAnimationFrame(tick);
+}
+
 function buildSpiderZigZagPivots(bars) {
   if (!Array.isArray(bars) || bars.length < 12) return [];
   const depth = 4, backstep = 3;
@@ -5053,9 +5202,10 @@ function renderRsiDivergences(signals, bars) {
     }
   });
   if (spiderRsiSignals.length) {
+    spiderFxMode = 'signal';
     queueSpiderSignalAnimation(spiderRsiSignals, bars, rsiData);
   } else {
-    stopSpiderSignalAnimation();
+    startSpiderZigZagPatrol(bars);
   }
 }
 
