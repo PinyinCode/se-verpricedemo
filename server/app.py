@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -790,6 +791,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "OPTIONS"],
     allow_headers=["Content-Type", "X-API-Key"],
 )
+# Nén JSON/API responses lớn để giảm băng thông HTTP.
+app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=5)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "dashboard")), name="static")
 
 
