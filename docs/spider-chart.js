@@ -430,33 +430,58 @@ function spNodes(sig, side) {
   ];
 }
 
-function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0) {
-  // Hình dáng và nhịp chân dùng cùng bộ khớp với nhện bò trên tơ SL/TP.
+function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0) {
+  // Nhện 3 đốt chân, thân bóng 3D, mắt phát sáng; cùng bộ khớp với nhện bò trên tơ SL/TP.
   const k = r / 5.2;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(heading);
   ctx.scale(k, k);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = color; ctx.lineWidth = 0.85;
+  // quầng sáng + bóng đổ
+  const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, 10);
+  halo.addColorStop(0, color + '55'); halo.addColorStop(1, color + '00');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
   const legX = [2.4, 0.9, -0.7, -2.2], legB = [-0.75, -0.3, 0.2, 0.65];
   for (let sideIndex = 0; sideIndex < 2; sideIndex++) {
     const side = sideIndex === 0 ? 1 : -1;
     for (let i = 0; i < 4; i++) {
       const sw = Math.sin(phase + i * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * 0.48;
+      const lift = Math.max(0, Math.cos(phase + i * Math.PI / 2 + (side > 0 ? Math.PI : 0))) * 0.5;
       const a = Math.PI / 2 + legB[i] + sw;
-      const hx = legX[i], hy = side * 1.8;
-      const mx = hx + 4.2 * Math.cos(a), my = hy + side * 4.2 * Math.sin(a);
-      const a2 = a + 0.75;
-      const fx = mx + 3.8 * Math.cos(a2), fy = my + side * 3.8 * Math.sin(a2);
-      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(mx, my); ctx.lineTo(fx, fy); ctx.stroke();
+      const hx = legX[i], hy = side * 1.6;
+      const ls = 1 - 0.5 * curl;
+      const mx = hx + 1.6 * ls * Math.cos(a - 0.5), my = hy + side * (1.6 * ls * Math.sin(a - 0.5) + 0.6);   // khớp đùi, nhô lên
+      const kx = mx + 3.4 * ls * Math.cos(a), ky = my + side * 3.4 * ls * Math.sin(a);
+      const a2 = a + 0.85 + lift * 0.4 + curl * 1.5;
+      const fx = kx + 3.6 * ls * Math.cos(a2), fy = ky + side * 3.6 * ls * Math.sin(a2);
+      ctx.strokeStyle = color; ctx.lineWidth = 1.0;
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(mx, my); ctx.lineTo(kx, ky); ctx.stroke();
+      ctx.lineWidth = 0.65; ctx.strokeStyle = '#ecfeff';
+      ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();
+      ctx.fillStyle = '#ecfeff'; ctx.beginPath(); ctx.arc(kx, ky, 0.5, 0, Math.PI * 2); ctx.fill();
     }
   }
-  ctx.fillStyle = color; ctx.strokeStyle = '#ecfeff'; ctx.lineWidth = 0.7;
-  ctx.beginPath(); ctx.ellipse(-1.9, 0, 3.3, 2.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.arc(2.7, 0, 2.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  const body = (cx, rx, ry, lite) => {
+    const g = ctx.createRadialGradient(cx - rx * .35, -ry * .4, 0.2, cx, 0, Math.max(rx, ry) * 1.2);
+    g.addColorStop(0, lite); g.addColorStop(.55, color); g.addColorStop(1, '#06121f');
+    ctx.fillStyle = g; ctx.strokeStyle = 'rgba(236,254,255,.75)'; ctx.lineWidth = 0.55;
+    ctx.beginPath(); ctx.ellipse(cx, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  };
+  body(-2.1, 3.5, 2.7, '#ffffff');
+  // hoa văn lưng (đồng hồ cát)
+  ctx.fillStyle = 'rgba(5,13,24,.55)';
+  ctx.beginPath(); ctx.moveTo(-4.2, -1.1); ctx.lineTo(-2.1, 0); ctx.lineTo(-4.2, 1.1); ctx.lineTo(-0.2, 0.0); ctx.closePath(); ctx.fill();
+  body(2.7, 2.2, 2.0, '#ffffff');
+  // mắt phát sáng
+  ctx.shadowColor = '#fff'; ctx.shadowBlur = 3;
   ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.ellipse(3.6, -0.95, 0.8, 0.8, 0, 0, Math.PI * 2); ctx.ellipse(3.6, 0.95, 0.8, 0.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(3.7, -1.0, 0.8, 0, Math.PI * 2); ctx.arc(3.7, 1.0, 0.8, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0; ctx.fillStyle = '#06121f';
+  ctx.beginPath(); ctx.arc(3.95, -1.0, 0.38, 0, Math.PI * 2); ctx.arc(3.95, 1.0, 0.38, 0, Math.PI * 2); ctx.fill();
+  // răng nanh
+  ctx.strokeStyle = '#ecfeff'; ctx.lineWidth = 0.5;
+  ctx.beginPath(); ctx.moveTo(4.7, -0.5); ctx.lineTo(5.6, -0.3); ctx.moveTo(4.7, 0.5); ctx.lineTo(5.6, 0.3); ctx.stroke();
   ctx.restore();
 }
 
@@ -485,6 +510,58 @@ function spStartRadarAnimation(canvas, nodes, side) {
   };
   spRadarRaf = requestAnimationFrame(tick);
 }
+// Mạng nhện thật: nan hoa + tơ xoắn võng xuống, giọt sương lấp lánh.
+function spDrawWeb(ctx, cx, cy, R, n, ang, now) {
+  const radii = [0.16, 0.32, 0.49, 0.66, 0.83, 1];
+  const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const P = (i, f) => [cx + Math.cos(ang(i)) * R * f, cy + Math.sin(ang(i)) * R * f];
+  const pulseAge = now - spRadarPulseAt;
+  const ripple = spRadarPulseAt > 0 && pulseAge >= 0 && pulseAge < 1250 ? Math.sin(pulseAge / 70) * (1 - pulseAge / 1250) * 1.6 : 0;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // nan hoa
+  for (let i = 0; i < n; i++) {
+    const [x, y] = P(i, 1);
+    const g = ctx.createLinearGradient(cx, cy, x, y);
+    g.addColorStop(0, 'rgba(190,240,235,.42)'); g.addColorStop(1, 'rgba(120,200,190,.22)');
+    ctx.strokeStyle = g; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+  }
+  // tơ xoắn võng xuống giữa các nan hoa
+  const dews = [];
+  radii.forEach((f, k) => {
+    ctx.beginPath();
+    const ctrls = [];
+    for (let i = 0; i < n; i++) {
+      const [x1, y1] = P(i, f), [x2, y2] = P((i + 1) % n, f);
+      const sag = 0.9 - 0.03 * k;
+      const w = Math.sin(now / 1100 + i * 1.3 + k * 0.9) * 0.7 + ripple * (k + 1) / 6;
+      const mxp = (x1 + x2) / 2, myp = (y1 + y2) / 2;
+      const qx = cx + (mxp - cx) * sag + w, qy = cy + (myp - cy) * sag + w;
+      if (i === 0) ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(qx, qy, x2, y2);
+      ctrls.push([x1, y1, qx, qy, x2, y2, i]);
+    }
+    ctx.strokeStyle = k === radii.length - 1 ? 'rgba(160,225,220,.38)' : 'rgba(140,210,205,' + (0.16 + 0.1 * f).toFixed(2) + ')';
+    ctx.lineWidth = k === radii.length - 1 ? 1.1 : 0.7; ctx.stroke();
+    if (k > 0) ctrls.forEach(c => { if (hash(c[6] + 1, k + 3) > 0.35) dews.push([0.25 * c[0] + 0.5 * c[2] + 0.25 * c[4], 0.25 * c[1] + 0.5 * c[3] + 0.25 * c[5], hash(c[6], k), c[6], k]); });
+  });
+  // giọt sương trên nan hoa
+  for (let i = 0; i < n; i++) for (let k = 1; k < radii.length; k += 2) {
+    const [x, y] = P(i, radii[k] * 0.92 + 0.04); dews.push([x, y, hash(i + 9, k), i, k + 20]);
+  }
+  dews.forEach(([x, y, h, i, k]) => {
+    const tw = (Math.sin(now / (520 + h * 500) + h * 40) + 1) / 2;
+    const r = 0.9 + h * 1.0;
+    const g = ctx.createRadialGradient(x - r * .3, y - r * .3, 0, x, y, r * 1.8);
+    g.addColorStop(0, 'rgba(255,255,255,' + (0.55 + tw * 0.4).toFixed(2) + ')'); g.addColorStop(.5, 'rgba(170,235,240,' + (0.22 + tw * 0.3).toFixed(2) + ')'); g.addColorStop(1, 'rgba(170,235,240,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 1.8, 0, Math.PI * 2); ctx.fill();
+    if (tw > 0.93) {   // tia lấp lánh
+      const L = 2.6 + h * 2;
+      ctx.strokeStyle = 'rgba(255,255,255,' + ((tw - 0.93) * 11).toFixed(2) + ')'; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(x - L, y); ctx.lineTo(x + L, y); ctx.moveTo(x, y - L); ctx.lineTo(x, y + L); ctx.stroke();
+    }
+  });
+}
 function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   if (!canvas || !canvas.clientWidth) return;
   const signature = nodes.map(nd => nd.name + ':' + (nd.s == null ? '-' : nd.s.toFixed(3)) + ':' + nd.t).join('|');
@@ -502,13 +579,7 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   const n = nodes.length, cx = w / 2, cy = h / 2 + 2, R = Math.min(w / 2 - 34, h / 2 - 22);
   const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
   const pt = (i, f) => [cx + Math.cos(ang(i)) * R * f, cy + Math.sin(ang(i)) * R * f];
-  ctx.lineWidth = 1;
-  [0.33, 0.66, 1].forEach(f => {
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) { const [x, y] = pt(i, f); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-    ctx.closePath(); ctx.strokeStyle = 'rgba(120,200,190,.22)'; ctx.stroke();
-  });
-  for (let i = 0; i < n; i++) { const [x, y] = pt(i, 1); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.strokeStyle = 'rgba(120,200,190,.2)'; ctx.stroke(); }
+  spDrawWeb(ctx, cx, cy, R, n, ang, now);
   // Tia quét radar quay liên tục quanh mạng nhện.
   const sweep = (now / 1900) % (Math.PI * 2) - Math.PI / 2;
   ctx.save();
@@ -939,6 +1010,127 @@ function appendSpiderAxisLabel(group, x, y, key, value, scaleWidth, ticket) {
 
 // Trạng thái lệnh gọn trong modal; chỉ đọc dữ liệu vị thế đang có, không tác động giao dịch.
 // ===== Tơ nhện từ entry tới SL / TP của lệnh đang mở =====
+// ===== Hiệu ứng kết thúc lệnh: ăn mồi (TP) / co rúm (SL) =====
+const spFinale = { list: [], raf: 0, cv: null };
+function spCheckClosed(sym, openSet) {
+  const nowT = performance.now();
+  for (const [ticket, sn] of spTradeSnap) {
+    if (sn.sym !== sym) { spTradeSnap.delete(ticket); continue; }
+    if (openSet.has(ticket)) { sn.missAt = 0; continue; }
+    if (!sn.missAt) { sn.missAt = nowT; continue; }
+    if (nowT - sn.missAt < 900) continue;      // đợi để chắc chắn lệnh đã đóng thật
+    spTradeSnap.delete(ticket);
+    if (Math.abs(sn.profit) < 0.005) continue;
+    spStartFinale(sn);
+  }
+}
+function spStartFinale(sn) {
+  const stage = document.querySelector('.chart-stage');
+  if (!stage) return;
+  if (!spFinale.cv || !spFinale.cv.isConnected) {
+    const cv = document.createElement('canvas');
+    cv.id = 'spiderFinaleFx';
+    cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:19;pointer-events:none';
+    stage.appendChild(cv); spFinale.cv = cv;
+  }
+  const win = sn.profit > 0;
+  const sp = [];
+  for (let i = 0; i < (win ? 22 : 12); i++) sp.push({ a: Math.random() * Math.PI * 2, v: 20 + Math.random() * 70, r: 0.8 + Math.random() * 1.8, l: 0.8 + Math.random() * 0.9 });
+  spFinale.list.push({ sn, win, t0: performance.now(), sp });
+  if (!spFinale.raf) spFinale.raf = requestAnimationFrame(spFinaleTick);
+}
+function spFinaleTick(now) {
+  spFinale.raf = 0;
+  const cv = spFinale.cv;
+  if (!cv || !cv.isConnected) { spFinale.list = []; return; }
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+  spFinale.list = spFinale.list.filter(f => {
+    const T = (now - f.t0) / 1000, sn = f.sn;
+    if (f.win) {
+      const DUR = 3.6; if (T > DUR) return false;
+      const gold = '#fde68a', tx = sn.tx, ty = sn.ty;
+      const run = ease(T / 0.9);
+      const x = sn.x + (tx - sn.x) * run, y = sn.y + (ty - sn.y) * run;
+      const head = Math.atan2(ty - sn.y, tx - sn.x);
+      // con mồi phát sáng, bị quấn tơ và nhỏ dần
+      const preyR = T < 1.0 ? 7 + Math.sin(T * 14) * 1.2 : Math.max(0, 7 * (1 - ease((T - 1.5) / 0.9)));
+      if (preyR > 0.2) {
+        const g = ctx.createRadialGradient(tx, ty, 0, tx, ty, preyR * 3);
+        g.addColorStop(0, 'rgba(255,240,170,.95)'); g.addColorStop(.35, 'rgba(250,204,21,.5)'); g.addColorStop(1, 'rgba(250,204,21,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(tx, ty, preyR * 3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff7cc'; ctx.beginPath(); ctx.arc(tx, ty, preyR * .55, 0, Math.PI * 2); ctx.fill();
+      }
+      if (T > 0.8 && T < 2.4) {      // tơ quấn mồi
+        const wrap = ease((T - 0.8) / 0.9), fade = 1 - ease((T - 1.8) / 0.6);
+        ctx.strokeStyle = 'rgba(255,248,210,' + (0.75 * fade).toFixed(2) + ')'; ctx.lineWidth = 0.8;
+        for (let k = 0; k < 5; k++) {
+          ctx.beginPath();
+          for (let s = 0; s <= 24; s++) { const u = s / 24 * wrap, a = u * Math.PI * 2 * 1.5 + k * 1.26; const rr = 9 - k * 0.5 + Math.sin(u * 9) * 1.2; const px = tx + Math.cos(a) * rr, py = ty + Math.sin(a * 0.9) * rr * 0.7; s ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+          ctx.stroke();
+        }
+      }
+      // nhện nhún nhảy ăn mừng
+      const bounce = T > 1.0 ? -Math.abs(Math.sin((T - 1.0) * 7)) * 4 * (1 - ease((T - 1.0) / 2.4)) : 0;
+      const alpha = 1 - ease((T - 2.9) / 0.7);
+      ctx.globalAlpha = Math.max(0, alpha);
+      spDrawMiniSpider(ctx, x, y + bounce, 7.5, gold, T * 22, T < 0.9 ? head : head + Math.sin(T * 5) * 0.3);
+      ctx.globalAlpha = 1;
+      // tia sáng + xu bay
+      f.sp.forEach(p => {
+        const tt = T - 1.2; if (tt < 0 || tt > p.l * 1.6) return;
+        const px = tx + Math.cos(p.a) * p.v * tt, py = ty + Math.sin(p.a) * p.v * tt + 40 * tt * tt;
+        ctx.fillStyle = 'rgba(253,230,138,' + (1 - tt / (p.l * 1.6)).toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(px, py, p.r, 0, Math.PI * 2); ctx.fill();
+      });
+      if (T > 1.1) {
+        const tt = T - 1.1;
+        ctx.save(); ctx.globalAlpha = Math.max(0, 1 - tt / 2.2);
+        ctx.font = '800 14px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(5,13,24,.9)'; ctx.fillStyle = '#fde68a';
+        const txt = (sn.profitText || '') + ' ✦'; ctx.strokeText(txt, tx, ty - 14 - tt * 22); ctx.fillText(txt, tx, ty - 14 - tt * 22); ctx.restore();
+      }
+    } else {
+      const DUR = 3.2; if (T > DUR) return false;
+      const red = '#fb7185';
+      // giật mình -> co chân -> lật ngửa rơi nhẹ
+      const curl = ease(T / 0.7);
+      const jitter = T < 0.5 ? (Math.random() - .5) * 3 * (1 - T / 0.5) : 0;
+      const fall = T > 0.6 ? ease((T - 0.6) / 1.2) * 16 : 0;
+      const roll = T > 0.6 ? ease((T - 0.6) / 1.0) * Math.PI : 0;
+      const alpha = 1 - ease((T - 2.4) / 0.8);
+      if (T < 1.1) {   // vòng sốc đỏ
+        const p = T / 1.1; ctx.strokeStyle = 'rgba(251,113,133,' + ((1 - p) * .75).toFixed(2) + ')'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(sn.x, sn.y, 6 + p * 34, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.save(); ctx.globalAlpha = Math.max(0, alpha);
+      ctx.translate(sn.x + jitter, sn.y + fall); ctx.rotate(roll); ctx.translate(-sn.x, -sn.y);
+      spDrawMiniSpider(ctx, sn.x, sn.y, 7.5 * (1 - 0.15 * curl), T > 0.6 ? '#94a3b8' : red, T * 30 * (1 - curl), sn.ang, curl);
+      ctx.restore();
+      // mồ hôi / dấu X mắt
+      if (T > 0.1 && T < 1.8) {
+        ctx.save(); ctx.globalAlpha = Math.max(0, 1 - T / 1.8); ctx.fillStyle = '#7dd3fc';
+        ctx.beginPath(); ctx.ellipse(sn.x + 8, sn.y - 9 + T * 6, 1.4, 2.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+      f.sp.forEach(p => {
+        const tt = T - 0.1; if (tt < 0 || tt > p.l) return;
+        ctx.fillStyle = 'rgba(148,163,184,' + (0.7 * (1 - tt / p.l)).toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(sn.x + Math.cos(p.a) * p.v * 0.5 * tt, sn.y + 10 + Math.sin(p.a) * p.v * 0.25 * tt, p.r, 0, Math.PI * 2); ctx.fill();
+      });
+      if (T > 0.3) {
+        const tt = T - 0.3;
+        ctx.save(); ctx.globalAlpha = Math.max(0, 1 - tt / 2.4);
+        ctx.font = '800 13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(5,13,24,.9)'; ctx.fillStyle = '#fda4af';
+        const txt = (sn.profitText || '') + ' 💧'; ctx.strokeText(txt, sn.x, sn.y - 16 - tt * 10); ctx.fillText(txt, sn.x, sn.y - 16 - tt * 10); ctx.restore();
+      }
+    }
+    return true;
+  });
+  if (spFinale.list.length) spFinale.raf = requestAnimationFrame(spFinaleTick);
+  else { cv.remove(); spFinale.cv = null; }
+}
 function spDrawTradeSilk() {
   const stage = document.querySelector('.chart-stage');
   const panel = $('spiderScanner');
@@ -946,6 +1138,7 @@ function spDrawTradeSilk() {
   const sym = String($('symbol').value || '').toUpperCase();
   const pos = (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
     .filter(p => String(p.symbol || '').toUpperCase() === sym && Number(p.entry) > 0 && (Number(p.sl) > 0 || Number(p.tp) > 0));
+  spCheckClosed(sym, new Set(pos.map(p => String(p.ticket ?? p.id ?? ''))));
   if (!stage || !panel || panel.hidden || !pos.length) {
     if (old) old.remove();
     spGeo = [];
@@ -1047,8 +1240,10 @@ function spDrawTradeSilk() {
 // ===== Nhện bò sống động trên tơ SL/TP =====
 let spGeo = [];
 const spCrawl = { svg: null, map: new Map(), raf: 0, last: 0 };
-const spBez = (g, t) => { const u = 1 - t; return { x: u * u * g.xE + 2 * u * t * g.mx + t * t * g.xr, y: u * u * g.y0 + 2 * u * t * g.my + t * t * g.y1 }; };
-const spBezAng = (g, t) => Math.atan2(2 * (1 - t) * (g.my - g.y0) + 2 * t * (g.y1 - g.my), 2 * (1 - t) * (g.mx - g.xE) + 2 * t * (g.xr - g.mx));
+const spBez = (g, t) => { const u = 1 - t, mx = g.vmx ?? g.mx, my = g.vmy ?? g.my; return { x: u * u * g.xE + 2 * u * t * mx + t * t * g.xr, y: u * u * g.y0 + 2 * u * t * my + t * t * g.y1 }; };
+const spBezAng = (g, t) => { const mx = g.vmx ?? g.mx, my = g.vmy ?? g.my; return Math.atan2(2 * (1 - t) * (my - g.y0) + 2 * t * (g.y1 - my), 2 * (1 - t) * (mx - g.xE) + 2 * t * (g.xr - mx)); };
+const spVib = { px: 0, e: 0 };   // năng lượng rung theo tốc độ giá
+const spTradeSnap = new Map();   // ảnh chụp nhện từng lệnh để diễn hoạt khi lệnh đóng
 const SP_LEG_X = [2.4, 0.9, -0.7, -2.2], SP_LEG_B = [-0.75, -0.3, 0.2, 0.65];
 
 function spCrawlStop() {
@@ -1073,14 +1268,23 @@ function spCrawlMake(svg, ticket) {
   const g = mk('g', {});
   const legs = [];
   for (let i = 0; i < 8; i++) { const l = mk('path', { class: 'cw-leg' }); g.appendChild(l); legs.push(l); }
-  const abd = mk('ellipse', { cx: -1.9, cy: 0, rx: 3.3, ry: 2.6 });
-  const head = mk('circle', { cx: 2.7, cy: 0, r: 2.1 });
-  const e1 = mk('ellipse', { cx: 3.6, cy: -0.95, rx: 0.8, ry: 0.8, fill: '#fff' });
-  const e2 = mk('ellipse', { cx: 3.6, cy: 0.95, rx: 0.8, ry: 0.8, fill: '#fff' });
+  const glow = mk('circle', { cx: 0, cy: 0, r: 9, class: 'cw-glow' });
+  g.insertBefore(glow, g.firstChild);
+  const tibs = [];
+  for (let i = 0; i < 8; i++) { const l = mk('path', { class: 'cw-tib' }); g.appendChild(l); tibs.push(l); }
+  const abd = mk('ellipse', { cx: -2.1, cy: 0, rx: 3.5, ry: 2.7, class: 'cw-abd' });
+  const mark = mk('path', { class: 'cw-mark', d: 'M-4.2 -1.1 L-2.1 0 L-4.2 1.1 L-0.2 0 Z' });
+  const sheen = mk('ellipse', { cx: -3.0, cy: -1.1, rx: 1.5, ry: 0.7, class: 'cw-sheen', transform: 'rotate(-18 -3 -1.1)' });
+  const head = mk('circle', { cx: 2.7, cy: 0, r: 2.1, class: 'cw-head' });
+  const e1 = mk('ellipse', { cx: 3.7, cy: -1.0, rx: 0.8, ry: 0.8, fill: '#fff', class: 'cw-eye' });
+  const e2 = mk('ellipse', { cx: 3.7, cy: 1.0, rx: 0.8, ry: 0.8, fill: '#fff', class: 'cw-eye' });
+  const p1 = mk('circle', { cx: 3.95, cy: -1.0, r: 0.38, fill: '#06121f' });
+  const p2 = mk('circle', { cx: 3.95, cy: 1.0, r: 0.38, fill: '#06121f' });
+  const fang = mk('path', { class: 'cw-fang', d: 'M4.7 -.5 L5.6 -.3 M4.7 .5 L5.6 .3' });
   const hint = mk('text', { class: 'cw-hint', 'text-anchor': 'middle', y: -9 });
-  [abd, head, e1, e2].forEach(n => g.appendChild(n));
+  [abd, mark, sheen, head, e1, e2, p1, p2, fang].forEach(n => g.appendChild(n));
   svg.appendChild(trail); svg.appendChild(g); svg.appendChild(silk); svg.appendChild(silkAnchor); svg.appendChild(silkGrip); svg.appendChild(hint);
-  return { trail, silk, silkAnchor, silkGrip, g, legs, abd, head, e1, e2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1 };
+  return { trail, silk, silkAnchor, silkGrip, g, legs, tibs, glow, abd, head, e1, e2, p1, p2, hint, t: 0.05, key: '', ang: 0, dir: 1, phase: Math.random() * 6, seed: Math.random() * 100, blink: 0, nextBlink: 1500 + Math.random() * 3000, silkWait: 5.2 + Math.random() * 2.5, silkAge: -1 };
 }
 function spCrawlTick(now) {
   spCrawl.raf = 0;
@@ -1100,6 +1304,24 @@ function spCrawlTick(now) {
   svg.style.display = activeRealDragItem ? 'none' : '';
   if (activeRealDragItem) return;
   const px = Number(latestMarketPrice) > 0 ? Number(latestMarketPrice) : null;
+  // Năng lượng rung: giá nhảy càng mạnh (tính theo pixel) tơ rung càng mạnh, rồi tắt dần.
+  if (px != null) {
+    if (spVib.px > 0 && px !== spVib.px && spGeo.length) {
+      const g0 = spGeo[0], ppp = Math.abs(g0.lvl - g0.entry) > 0 ? Math.abs(g0.y1 - g0.y0) / Math.abs(g0.lvl - g0.entry) : 0;
+      spVib.e = Math.min(1.6, spVib.e + Math.min(1, Math.abs(px - spVib.px) * ppp / 5));
+    }
+    spVib.px = px;
+  }
+  spVib.e *= Math.exp(-dt * 1.5);
+  const vibAmp = 0.7 + 7 * spVib.e, vibW = 11 + 20 * Math.min(1, spVib.e);
+  const lineEls = document.querySelectorAll('#spiderTradeFx .st-line');
+  spGeo.forEach((g, gi) => {
+    const dx = g.xr - g.xE, dy = g.y1 - g.y0, len = Math.max(1, Math.hypot(dx, dy));
+    const off = Math.sin(now / 1000 * vibW + gi * 1.7) * vibAmp * Math.sin(Math.PI * 0.5);
+    g.vmx = g.mx - dy / len * off; g.vmy = g.my + dx / len * off;
+    const el = lineEls[gi];
+    if (el) el.setAttribute('d', 'M' + g.xE.toFixed(1) + ' ' + g.y0.toFixed(1) + ' Q' + g.vmx.toFixed(1) + ' ' + g.vmy.toFixed(1) + ' ' + g.xr.toFixed(1) + ' ' + g.y1.toFixed(1));
+  });
   const byTicket = new Map();
   spGeo.forEach(g => { if (!byTicket.has(g.ticket)) byTicket.set(g.ticket, []); byTicket.get(g.ticket).push(g); });
   if (!byTicket.size) spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
@@ -1159,20 +1381,26 @@ function spCrawlTick(now) {
       const side = i < 4 ? 1 : -1, k = i % 4;
       const sw = Math.sin(c.phase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * amp;
       const a = Math.PI / 2 + SP_LEG_B[k] + sw;
-      const hx = SP_LEG_X[k], hy = side * 1.8;
-      const kx = hx + 4.2 * Math.cos(a), ky = hy + side * 4.2 * Math.sin(a);
-      const a2 = a + 0.75;
-      const fx = kx + 3.8 * Math.cos(a2), fy = ky + side * 3.8 * Math.sin(a2);
-      l.setAttribute('d', 'M' + hx + ' ' + hy + ' L' + kx.toFixed(2) + ' ' + ky.toFixed(2) + ' L' + fx.toFixed(2) + ' ' + fy.toFixed(2));
+      const hx = SP_LEG_X[k], hy = side * 1.6;
+      const lift = moving ? Math.max(0, Math.cos(c.phase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0))) * 0.5 : 0;
+      const mx = hx + 1.6 * Math.cos(a - 0.5), my = hy + side * (1.6 * Math.sin(a - 0.5) + 0.6);
+      const kx = mx + 3.4 * Math.cos(a), ky = my + side * 3.4 * Math.sin(a);
+      const a2 = a + 0.85 + lift * 0.4;
+      const fx = kx + 3.6 * Math.cos(a2), fy = ky + side * 3.6 * Math.sin(a2);
+      l.setAttribute('d', 'M' + hx + ' ' + hy + ' L' + mx.toFixed(2) + ' ' + my.toFixed(2) + ' L' + kx.toFixed(2) + ' ' + ky.toFixed(2));
       l.setAttribute('stroke', col);
+      c.tibs[i].setAttribute('d', 'M' + kx.toFixed(2) + ' ' + ky.toFixed(2) + ' L' + fx.toFixed(2) + ' ' + fy.toFixed(2));
     });
-    c.abd.setAttribute('fill', col); c.abd.setAttribute('stroke', '#ecfeff'); c.abd.setAttribute('stroke-width', '0.7');
-    c.head.setAttribute('fill', col); c.head.setAttribute('stroke', '#ecfeff'); c.head.setAttribute('stroke-width', '0.7');
+    c.abd.style.color = col; c.head.style.color = col; c.glow.style.color = col;
+    c.glow.setAttribute('opacity', (danger ? 0.55 + 0.35 * Math.abs(Math.sin(now / 160)) : joy ? 0.6 : 0.3 + 0.1 * Math.sin(now / 700 + c.seed)).toFixed(2));
+    // đồng tử nhìn theo hướng giá / mục tiêu
+    const lk = Math.sin(now / 1900 + c.seed) * 0.25 + (c.dir > 0 ? 0.1 : -0.1);
+    c.p1.setAttribute('cy', (-1.0 + lk).toFixed(2)); c.p2.setAttribute('cy', (1.0 + lk).toFixed(2));
     c.nextBlink -= dt * 1000;
     if (c.nextBlink <= 0) { c.blink = 0.14; c.nextBlink = 2500 + Math.random() * 3500; }
     if (c.blink > 0) c.blink -= dt;
     const ry = c.blink > 0 ? 0.12 : (danger ? 1.1 : 0.8);
-    c.e1.setAttribute('ry', ry); c.e2.setAttribute('ry', ry);
+    c.e1.setAttribute('ry', ry); c.e2.setAttribute('ry', ry); c.p1.style.opacity = c.p2.style.opacity = c.blink > 0 ? 0 : 1;
     // tơ đã bò qua
     let dstr = 'M' + g.xE.toFixed(1) + ' ' + g.y0.toFixed(1);
     const n = Math.max(3, Math.ceil(c.t * 14));
@@ -1214,6 +1442,10 @@ function spCrawlTick(now) {
       c.silkGrip.setAttribute('r', (1.2 + anchorOn * 1.1).toFixed(1));
       if (age > 2.04) { c.silkAge = -1; c.silk.setAttribute('d', ''); c.silk.style.opacity = '0'; c.silkAnchor.setAttribute('d', ''); c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
     } else { c.silk.style.opacity = '0'; c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
+    {
+      const pv = parseFloat(String(g.profitText || '').replace('−', '-').replace('+', ''));
+      spTradeSnap.set(ticket, { sym: String($('symbol').value || '').toUpperCase(), x: pt.x, y: pt.y, ang: c.ang, tx: g.xr, ty: g.y1, xE: g.xE, y0: g.y0, profit: Number.isFinite(pv) ? pv : 0, profitText: g.profitText || '', key: g.key, prog, miss: 0 });
+    }
     c.hint.setAttribute('x', (pt.x + jx).toFixed(1)); c.hint.setAttribute('y', (pt.y + jy - 10).toFixed(1));
     c.hint.style.fill = col;
     c.hint.textContent = g.profitText || '';
