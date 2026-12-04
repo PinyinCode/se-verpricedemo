@@ -2380,6 +2380,9 @@ def update_scans(payload: ScanUpdateIn):
 _broker_offset_sec = 0
 
 
+HIST_KEEP_DAYS = 14   # giữ HIST cũ tối đa 14 ngày trong bảng today_signals
+
+
 def _today_signal_cutoff() -> int:
     """Mốc 00:00 hôm nay (GMT+7) quy về hệ giờ broker dùng cho signal_time."""
     start = datetime.now(_GMT7).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -2419,6 +2422,9 @@ def update_today_signals(payload: TodaySignalsIn, background_tasks: BackgroundTa
             )
             if not existed and item.signal_type == "RT" and item.signal_time >= cutoff:
                 new_rt_signals.append(item)
+
+        # Dọn tín hiệu quá cũ (HIST cũ được giữ để chart vẽ phân kỳ gần nhất)
+        conn.execute("DELETE FROM today_signals WHERE signal_time<?", (cutoff - HIST_KEEP_DAYS * 86400,))
 
         # Indicator publishes the current RT snapshot; remove superseded/invalid RT pivots.
         if active_rt_keys:
@@ -2565,6 +2571,15 @@ def chart_data(
             "ORDER BY signal_time DESC LIMIT 200",
             (symbol, timeframe, _today_signal_cutoff()),
         ).fetchall()]
+        # HIST cũ (trước hôm nay) để chart vẽ đủ 2 phân kỳ gần nhất khi hôm nay chưa đủ
+        _cutoff_today = _today_signal_cutoff()
+        hist_signals = [dict(r) for r in conn.execute(
+            "SELECT symbol,timeframe,direction,divergence,signal_type,signal_time,price1,price2,rsi1,rsi2,time1,time2,"
+            "score,strength,strong_threshold,rsi_diff,volume_ratio,rejection_score,trend_bonus,distance_bars,current_rsi "
+            "FROM today_signals WHERE symbol=? AND timeframe=? AND signal_type='HIST' "
+            "AND signal_time<? AND signal_time>=? ORDER BY signal_time DESC LIMIT 6",
+            (symbol, timeframe, _cutoff_today, _cutoff_today - HIST_KEEP_DAYS * 86400),
+        ).fetchall()]
         ask_val = _get_latest_symbol_ask(conn, symbol, timeframe)
     cached_tick = _get_cached_tick(symbol, max_age_sec=30.0)
     bid_val = (
@@ -2593,6 +2608,7 @@ def chart_data(
         "ask_price": ask_val,
         "candles": candles,
         "signals": signals,
+        "hist_signals": hist_signals,
         "broker_offset_sec": _broker_offset_sec,
         "server_time": utc_now(),
     }
