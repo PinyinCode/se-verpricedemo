@@ -1076,13 +1076,47 @@ function activateMarketPreset() {
   calcLot();
 }
 
+const MIN_EXPECTED_CHART_BARS = 500;
+let chartLoadInFlight = false;
+let chartRetryTimer = null;
+let chartRetryAttempt = 0;
+let chartRetryKey = '';
+
+function scheduleChartRetry(symbol, tf) {
+  if (chartRetryTimer) return;
+  if (chartRetryAttempt >= 6) {
+    $('feedState').textContent = 'Mới nhận ' + (window.chartLoadedBarCount || 0) + '/' + MIN_EXPECTED_CHART_BARS + ' nến · tạm nghỉ rồi tự kiểm tra lại';
+    chartRetryTimer = setTimeout(() => {
+      chartRetryTimer = null;
+      chartRetryAttempt = 0;
+      void load();
+    }, 30000);
+    return;
+  }
+  chartRetryAttempt += 1;
+  const delay = Math.min(12000, 1800 * chartRetryAttempt);
+  $('feedState').textContent = 'Thiếu dữ liệu nến · đang tự tải bù ' + (window.chartLoadedBarCount || 0) + '/' + MIN_EXPECTED_CHART_BARS + ' · lần ' + chartRetryAttempt;
+  chartRetryTimer = setTimeout(() => {
+    chartRetryTimer = null;
+    void load();
+  }, delay);
+}
+
 async function load() {
-  if (!chartAuthorized) return;
+  if (!chartAuthorized || chartLoadInFlight || chartRetryTimer) return;
   const symbol = $('symbol').value, tf = $('tf').value;
+  const loadKey = symbol + '|' + tf;
+  if (chartRetryKey !== loadKey) {
+    if (chartRetryTimer) clearTimeout(chartRetryTimer);
+    chartRetryTimer = null;
+    chartRetryAttempt = 0;
+    chartRetryKey = loadKey;
+  }
+  chartLoadInFlight = true;
   $('chartTitle').textContent = symbol + ' · ' + tf;
   $('feedState').textContent = 'Đang tải...';
   try {
-    const res = await apiFetch('/api/chart/data?symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(tf) + '&limit=1000', { cache: 'no-store' });
+    const res = await apiFetch('/api/chart/data?symbol=' + encodeURIComponent(symbol) + '&timeframe=' + encodeURIComponent(tf) + '&limit=2000', { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     mt5Digits = Math.max(0, Math.min(10, Number(data.digits ?? 5)));
@@ -1103,6 +1137,7 @@ async function load() {
     const bars = (data.candles || []).map(c => ({
       time: Number(c.time), open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close), volume: Number(c.volume ?? 0),
     }));
+    window.chartLoadedBarCount = bars.length;
     if (bars.length) latestMarketPrice = bars[bars.length - 1].close;
 
     const oldRange = firstLoad ? null : priceChart.timeScale().getVisibleLogicalRange();
@@ -1151,13 +1186,22 @@ async function load() {
         priceChart.timeScale().setVisibleLogicalRange(oldRange);
       }
       calcLot();
-      $('feedState').textContent = bars.length + ' nến · cập nhật ' + new Date().toLocaleTimeString();
+      if (bars.length >= MIN_EXPECTED_CHART_BARS) {
+        chartRetryAttempt = 0;
+        $('feedState').textContent = bars.length + ' nến · dữ liệu đã đủ · cập nhật ' + new Date().toLocaleTimeString();
+      } else {
+        scheduleChartRetry(symbol, tf);
+      }
     } else {
       $('feedState').textContent = 'Chưa có nến MT5 được gửi lên server';
       $('signalDetails').textContent = 'API đã kết nối, đang chờ MT5 gửi dữ liệu OHLC.';
+      scheduleChartRetry(symbol, tf);
     }
   } catch (e) {
-    $('feedState').textContent = 'Lỗi tải dữ liệu: ' + e.message;
+    $('feedState').textContent = 'Lỗi tải dữ liệu: ' + e.message + ' · sẽ tự thử lại';
+    scheduleChartRetry(symbol, tf);
+  } finally {
+    chartLoadInFlight = false;
   }
 }
 
