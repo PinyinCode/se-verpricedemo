@@ -1171,15 +1171,18 @@ function spDrawTradeSilk() {
         return;
       }
       const spider = event.target.closest && event.target.closest('.st-spider');
-      if (!spider || realSltpLocked || activeRealDragItem) return;
+      if (!spider || activeRealDragItem) return;
       const ticketId = spider.dataset.ticket || '';
       const symNow = String($('symbol').value || '').toUpperCase();
       const p = (Array.isArray(chartOpenPositions) ? chartOpenPositions : []).find(item => String(item.symbol || '').toUpperCase() === symNow && String(item.ticket ?? item.id ?? '') === ticketId);
       if (!p) return;
-      // Kéo nhện: dùng mức tơ đang chọn, mặc định SL (hoặc TP nếu lệnh không có SL).
-      let key = svg.dataset.selectedTicket === ticketId ? svg.dataset.selectedKey : '';
-      if (!['sl', 'tp'].includes(key)) key = Number(p.sl) > 0 ? 'sl' : 'tp';
-      svg.dataset.selectedTicket = ticketId; svg.dataset.selectedKey = key;
+      // Chạm Entry: bật/tắt đường Entry; giữ event để cơ chế chi tiết lệnh hiện tại tiếp tục xử lý.
+      if (svg.dataset.selectedTicket !== ticketId || !['sl', 'tp'].includes(svg.dataset.selectedKey) || realSltpLocked) {
+        svg.dataset.entryGuideTicket = svg.dataset.entryGuideTicket === ticketId ? '' : ticketId;
+        return;
+      }
+      // Chỉ kéo khi người dùng đã chọn rõ đường tơ SL/TP của đúng lệnh.
+      const key = svg.dataset.selectedKey;
       const price = Number(p[key]);
       if (!(price > 0)) return;
       const payload = { kind: 'position', data: p };
@@ -1233,16 +1236,17 @@ function spDrawTradeSilk() {
     });
     let es = spEntry.get(ticket);
     if (!es) { es = { dx: 0, tx: 0, fx: 1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
-    es.min = Math.max(ox + 22, xE - 70) - xE; es.max = Math.min(xr - 40, xE + 70) - xE;
+    es.min = (ox + 10) - xE; es.max = (xr - 34) - xE;
     if (es.max < es.min) es.max = es.min;
+    if (es.edgeDir == null) es.edgeDir = -1;
     es.dx = Math.min(es.max, Math.max(es.min, es.dx));
     html += '<line x1="' + (xE + es.min).toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + (xE + es.max).toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="rgba(147,197,253,.28)" stroke-width="1" stroke-dasharray="1.5 4" stroke-linecap="round" pointer-events="none"/>'
-      ;
+      + (svg.dataset.entryGuideTicket === ticket ? '<line class="st-entry-guide" x1="' + ox.toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + (xr - 2).toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="#93c5fd" stroke-width="1.35" stroke-dasharray="6 4" opacity=".95" pointer-events="none"/>' : '');
     const lotV = Number(p.volume ?? p.lots ?? p.lot);
     const isBuyP = /BUY|^0$/i.test(String(p.direction ?? p.type ?? p.side ?? ''));
     const lotTag = Number.isFinite(lotV) && lotV > 0
       ? '<text class="st-lot" y="-17" text-anchor="middle" pointer-events="none" style="font:800 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.95);stroke-width:3px;fill:' + (isBuyP ? '#86efac' : '#fda4af') + '">' + (isBuyP ? '▲ ' : '▼ ') + lotV.toFixed(2) + '</text>' : '';
-    html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><g class="st-sp-body" transform="scale(1.5)"' + '>' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#bfdbfe', abdFill: '#60a5fa', headFill: '#93c5fd' })) + '</g>' + lotTag + '</g>';
+    html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-sp-body" transform="scale(1.5)"' + '>' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#bfdbfe', abdFill: '#60a5fa', headFill: '#93c5fd' })) + '</g>' + lotTag + '</g>';
   });
   svg.innerHTML = html;
   spGeo = geo;
@@ -1407,11 +1411,18 @@ function spCrawlTick(now) {
       spd = (16 + 14 * Math.max(0, -mood)) * (mood > 0.3 ? 0.7 : 1);
       es.dx += dir * Math.min(Math.abs(es.tx - es.dx), spd * dt);
       es.fxT = dir;
-      if (Math.abs(es.tx - es.dx) < 0.6) { es.state = 'pause'; es.until = nowT + 1200 + Math.random() * 2600; es.act = Math.random() < 0.45 ? 'wave' : 'look'; }
+      if (Math.abs(es.tx - es.dx) < 0.6) {
+        es.dx = es.tx;
+        const reachedEdge = Math.abs(es.dx - es.min) < 1.2 || Math.abs(es.dx - es.max) < 1.2;
+        if (reachedEdge) {
+          es.edgeAlertUntil = nowT + 720;
+          es.edgeDir = es.dx <= es.min + 1 ? 1 : -1;
+        }
+        es.state = 'pause'; es.until = nowT + (reachedEdge ? 720 : 1200 + Math.random() * 1800); es.act = reachedEdge ? 'look' : (Math.random() < 0.45 ? 'wave' : 'look');
+      }
     } else if (nowT >= es.until) {
       es.state = 'walk';
-      es.tx = es.min + Math.random() * (es.max - es.min);
-      if (Math.abs(es.tx - es.dx) < 18) es.tx = es.dx < (es.min + es.max) / 2 ? es.max : es.min;
+      es.tx = es.edgeDir < 0 ? es.min : es.max;
     }
     es.fx += ((es.fxT || 1) - es.fx) * Math.min(1, dt * 7);
     es.phase += dt * (spd > 0 ? 10 + spd * 0.25 : 1.6);
@@ -1427,6 +1438,11 @@ function spCrawlTick(now) {
     const rest = !moving && es.act === 'wave' ? Math.sin(nowT / 140) * 0.35 : 0;
     const bob = !moving ? Math.sin(nowT / 700 + es.seed) * 0.5 : Math.abs(Math.sin(es.phase)) * -0.8;
     node.setAttribute('transform', 'translate(' + (ex + es.dx).toFixed(1) + ' ' + (ey + bob).toFixed(1) + ')');
+    const edgePulse = node.querySelector('.st-edge-alert');
+    if (edgePulse) {
+      const remain = Math.max(0, (es.edgeAlertUntil || 0) - nowT);
+      edgePulse.setAttribute('opacity', remain > 0 ? (0.35 + 0.55 * Math.sin((720 - remain) / 720 * Math.PI)).toFixed(2) : '0');
+    }
     // Hai đầu neo SL/TP cùng bám vào vị trí nhện Entry khi nó tuần tra trên đường Entry.
     // Đầu còn lại vẫn giữ đúng tọa độ giá SL/TP ở mép thang giá.
     const anchorX = ex + es.dx, anchorY = ey + bob;
