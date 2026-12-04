@@ -1239,11 +1239,6 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner.sp-rt-pulse .sp-radar{animation:spRadarRtPulse 1.15s ease-out}
 @keyframes spRadarRtPulse{0%{filter:drop-shadow(0 0 0 rgba(74,222,190,0))}28%{filter:drop-shadow(0 0 9px rgba(74,222,190,.72))}100%{filter:drop-shadow(0 0 0 rgba(74,222,190,0))}}
 #spiderScanner .sp-mood{min-height:25px;height:25px;margin:0 0 5px;color:#9fb6ca;font-size:10px;line-height:12.5px;font-style:italic;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;text-overflow:clip}
-#spiderScanner .sp-market-status{display:flex;flex-direction:column;gap:3px;margin:3px 0 4px;padding:4px 6px;border:1px solid rgba(125,160,190,.13);border-radius:5px;background:rgba(5,16,29,.34);min-width:0}
-#spiderScanner .sp-market-line{font:600 8px/11px system-ui,sans-serif;color:#9fb6ca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#spiderScanner .sp-market-line.warn{color:#f0b95a}
-#spiderScanner .sp-market-line.bad{color:#fb8796}
-#spiderScanner .sp-market-line.ok{color:#8debd1}
 #spiderScanner .sp-tabs{display:flex;gap:4px;margin:6px 0}
 #spiderScanner .sp-tab{flex:1;min-width:0;height:22px;border:1px solid rgba(125,160,190,.25);border-radius:6px;background:rgba(125,160,190,.07);color:#8aa3b9;font:700 9px system-ui;cursor:pointer;padding:0;white-space:nowrap}
 #spiderScanner .sp-tab.on{border-color:rgba(74,222,190,.55);background:rgba(39,201,149,.16);color:#8ee9d1}
@@ -3395,7 +3390,7 @@ function spiderSkeleton() {
     + '<div class="sp-mood"></div>'
     + '<div class="sp-main"><b class="sp-dir">—</b><span class="sp-sym">—</span><span class="sp-type">—</span></div>'
     + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Radar</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay</button><button type="button" class="sp-tab sp-act" data-tab="scan">Quét mã</button></div>'
-    + '<div class="sp-pane" data-pane="radar"><canvas class="sp-radar"></canvas>' + '<div class="sp-market-status"><div class="sp-market-line sp-session-line">Phiên: đang tải…</div><div class="sp-market-line sp-news-line">Tin: đang tải…</div></div>'
+    + '<div class="sp-pane" data-pane="radar"><canvas class="sp-radar"></canvas>'
     + '<div class="sp-gauge"><div class="sp-gauge-bar"><div class="sp-gauge-fill"></div><div class="sp-gauge-mark"></div></div><div class="sp-gauge-txt"><span class="sp-g-left">—</span><span class="sp-g-right">—</span></div></div>'
     + '<div class="sp-symbol-wrap"><span class="sp-symbol-label">SYMBOL</span><button type="button" class="sp-symbol-step sp-act" data-symbol-step="-1" aria-label="Cặp tiền trước">‹</button><select class="sp-symbol-picker" aria-label="Chọn cặp tiền"></select><button type="button" class="sp-symbol-step sp-act" data-symbol-step="1" aria-label="Cặp tiền tiếp theo">›</button></div></div>'
     + '<div class="sp-pane" data-pane="check"><div class="sp-checks"></div><div class="sp-verdict">—</div></div>'
@@ -3466,11 +3461,47 @@ function spNewsLine() {
   const prefix = mins <= 30 ? 'SẮP CÓ TIN' : 'Tin tiếp theo';
   return { text:prefix + ' ' + when + (mins < 60 ? ' · ' + mins + 'p' : '') + ' · ' + String(next.currency || '') + ' ' + String(next.impact || '').toUpperCase() + ' · ' + String(next.title || 'Tin kinh tế'), state:mins <= 30 ? 'warn' : '' };
 }
-function spRenderMarketStatus(panel) {
+function spSpiderChat(panel, mood) {
+  const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
+  if (!stateEl || !moodEl) return;
   const session = spMarketSessionLine(), news = spNewsLine();
-  const a = panel.querySelector('.sp-session-line'), b = panel.querySelector('.sp-news-line');
-  if (a) { a.textContent = session.text; a.className = 'sp-market-line sp-session-line ' + session.state; }
-  if (b) { b.textContent = news.text; b.className = 'sp-market-line sp-news-line ' + news.state; }
+  const messages = [
+    { state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' },
+    { state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' },
+    { state:'TIN TỨC', text:news.text.replace(/^Tin:\s*/, ''), kind:'news' }
+  ].filter(x => x.text);
+  const signature = messages.map(x => x.state + '|' + x.text).join('||');
+  let chat = moodEl._spiderChat;
+  if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, char:0, phase:'typing', timer:0 };
+  if (chat.signature !== signature) {
+    chat.signature = signature; chat.messages = messages; chat.index = 0; chat.char = 0; chat.phase = 'typing';
+    if (chat.timer) clearTimeout(chat.timer);
+    chat.timer = 0; moodEl.textContent = '';
+  }
+  moodEl.classList.remove('sp-act','sp-link'); delete moodEl.dataset.k; moodEl.removeAttribute('role');
+  const step = () => {
+    if (!moodEl.isConnected) { chat.timer = 0; return; }
+    const item = chat.messages[chat.index % chat.messages.length];
+    if (!item) return;
+    stateEl.textContent = item.state;
+    if (chat.phase === 'typing') {
+      chat.char = Math.min(item.text.length, chat.char + 1);
+      moodEl.textContent = item.text.slice(0, chat.char);
+      if (chat.char >= item.text.length) {
+        if (item.kind === 'mood' && item.link) {
+          moodEl.classList.add('sp-act','sp-link'); moodEl.dataset.k = signalKey(item.link); moodEl.setAttribute('role','button');
+        }
+        chat.phase = 'hold'; chat.timer = setTimeout(step, 1900);
+      } else chat.timer = setTimeout(step, 34);
+    } else if (chat.phase === 'hold') {
+      chat.phase = 'deleting'; chat.timer = setTimeout(step, 500);
+    } else {
+      chat.char = Math.max(0, chat.char - 1); moodEl.textContent = item.text.slice(0, chat.char);
+      if (chat.char > 0) chat.timer = setTimeout(step, 13);
+      else { chat.index = (chat.index + 1) % chat.messages.length; chat.phase = 'typing'; chat.timer = setTimeout(step, 260); }
+    }
+  };
+  if (!chat.timer) step();
 }
 
 function spSideOf(sig) {
@@ -3821,13 +3852,7 @@ function spiderPlusRender(panel, latest, list) {
   if (mood.k) panel.classList.add('sp-m-' + mood.k);
   panel.classList.toggle('sp-collapsed', spCollapsed);
   if (spTab !== 'radar' || panel.hidden) spStopRadarAnimation();
-  panel.querySelector('.sp-state').textContent = mood.state;
-  const moodEl = panel.querySelector('.sp-mood');
-  moodEl.textContent = mood.text;
-  moodEl.classList.toggle('sp-act', !!mood.link);
-  moodEl.classList.toggle('sp-link', !!mood.link);
-  if (mood.link) { moodEl.dataset.k = signalKey(mood.link); moodEl.setAttribute('role', 'button'); }
-  else { delete moodEl.dataset.k; moodEl.removeAttribute('role'); }
+  spSpiderChat(panel, mood);
   const toggle = panel.querySelector('.sp-min-toggle');
   toggle.textContent = spCollapsed ? '+' : '−';
   toggle.setAttribute('aria-expanded', String(!spCollapsed));
@@ -3848,7 +3873,7 @@ function spiderPlusRender(panel, latest, list) {
   symEl.classList.toggle('profit', hasOpenProfit && totalSymbolProfit >= 0);
   symEl.classList.toggle('loss', hasOpenProfit && totalSymbolProfit < 0);
   panel.querySelector('.sp-type').textContent = latest ? String(latest.signal_type || '—') : '—';
-  spRenderMarketStatus(panel);
+
   const score = spNum(latest && latest.score);
   const badge = panel.querySelector('.sp-badge');
   const showOtherBadge = !!(other && (!latest || signalKey(other) !== signalKey(latest)));
