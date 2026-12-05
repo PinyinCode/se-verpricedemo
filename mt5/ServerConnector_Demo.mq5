@@ -1101,9 +1101,8 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
 
    if(!forceFull && digest == g_candleDigests[cacheIdx])
       return true;
-   // Full resync dinh ky: neu thi truong dung (nen cuoi khong doi tu lan full truoc) thi bo qua
-   if(forceFull && g_candleFullDigests[cacheIdx] == digest && !ResendDue(g_candleFullMs[cacheIdx]))
-      return true;
+   // Full snapshot is also the recovery handshake with the server.
+   // Do not suppress it by digest: the server may have restarted or lost this symbol cache.
 
    int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
    double tickSize=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
@@ -1137,13 +1136,24 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    if(!forceFull) g_candleFastMs[cacheIdx] = GetTickCount64();
    else g_candleFullDigests[cacheIdx] = digest;
 
-   // A partial full snapshot is useful, but must not be marked complete.
-   // Retry the missing history after a short cooldown.
-   if(forceFull && copied < want)
+   // Verify the server acknowledged the expected number of stored bars.
+   // This prevents a successful HTTP status from being mistaken for complete history.
+   if(forceFull)
    {
-      Print("[CHART FEED] Partial history ",symbol," ",tfText,
-            ": copied ",copied,"/",want," bars; will retry.");
-      return false;
+      int serverCount = (int)StringToInteger(JsonValue(response, "stored_count"));
+      int serverCacheCount = (int)StringToInteger(JsonValue(response, "cache_count"));
+      if(copied < want || serverCount < validCount || serverCacheCount < validCount)
+      {
+         Print("[CHART FEED] History incomplete ",symbol," ",tfText,
+               ": MT5=",copied,"/",want,
+               " valid=",validCount,
+               " server_db=",serverCount,
+               " server_ram=",serverCacheCount,
+               "; retrying.");
+         return false;
+      }
+      Print("[CHART FEED] History verified ",symbol," ",tfText,
+            ": ",validCount," bars stored (DB=",serverCount,", RAM=",serverCacheCount,").");
    }
    return true;
 }
