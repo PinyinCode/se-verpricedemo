@@ -5377,7 +5377,10 @@ async function load(forceNetwork = false) {
     }
     if (!data) {
       const priorBars = serverChartBars.get(cacheKey);
-      const since = priorBars && priorBars.length ? Number(priorBars[priorBars.length - 1].time) : null;
+      // Khi forceNetwork (đặc biệt lúc đổi symbol), lấy snapshot đầy đủ.
+      // Chỉ dùng since_time cho các lần polling nền để tránh chart mới nhận mảng rỗng/cụt.
+      const since = !forceNetwork && priorBars && priorBars.length
+        ? Number(priorBars[priorBars.length - 1].time) : null;
       const url = API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol)
         + '&timeframe=' + encodeURIComponent(tf) + '&limit=1000'
         + (since ? '&since_time=' + encodeURIComponent(since) : '');
@@ -7000,7 +7003,7 @@ async function sendOrderNow(direction) {
 
 $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
-$('symbol').addEventListener('change', () => { resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
+$('symbol').addEventListener('change', () => { resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(true); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
 $('tf').addEventListener('change', () => { liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
 $('refresh').addEventListener('click', async () => {
   const button = $('refresh');
