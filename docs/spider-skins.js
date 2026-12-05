@@ -268,6 +268,163 @@ const SP_SKINS = {
         + '<circle class="sp-ufo-head" cx="5.1" cy="0" r=".6" fill="#fef3c7"/>';
     },
   },
+
+  // ===== Động vật đáng yêu =====
+
+  // Thỏ: tai vẫy, mũi giật, đuôi bông phập phồng
+  rabbit: {
+    name: 'Thỏ trắng', desc: 'Tai vẫy, mũi giật',
+    leg: { width: 1.2, tibWidth: 0.9, tib: '#ffffff', joint: 'dot' },
+    canvasBody(ctx, color, t) {
+      const puff = 1 + Math.sin(t / 260) * 0.12, wag = Math.sin(t / 320) * 0.16, tw = 1 + Math.sin(t / 90) * 0.25;
+      spDot(ctx, -5.3, 0, 1.4 * puff, '#ffffff', 4);
+      spEllipse(ctx, -1.8, 0, 3.4, 2.6, color, '#ffffff');
+      [-1, 1].forEach(s => {
+        ctx.save(); ctx.translate(1.4, s * 1.2); ctx.rotate(s * (0.25 + wag));
+        ctx.fillStyle = color; ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 0.5;
+        ctx.beginPath(); ctx.ellipse(-1.2, 0, 2.2, 0.75, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#f9a8d4'; ctx.beginPath(); ctx.ellipse(-1.2, 0, 1.5, 0.38, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      });
+      spEllipse(ctx, 2.6, 0, 2.1, 1.9, color, '#ffffff');
+      [-1, 1].forEach(s => {
+        spDot(ctx, 3.3, s, 0.55, '#0b1220'); spDot(ctx, 3.5, s * 1.2, 0.18, '#ffffff');
+        ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 0.3;
+        ctx.beginPath(); ctx.moveTo(4.3, s * 0.3); ctx.lineTo(5.8, s * 1.1); ctx.stroke();
+      });
+      spDot(ctx, 4.5, 0, 0.55 * tw, '#f9a8d4', 3);
+    },
+    svgBody(o) {
+      const ear = s => '<g transform="translate(1.4 ' + s * 1.2 + ')"><g class="' + (s < 0 ? 'sp-earL' : 'sp-earR') + '">'
+        + '<ellipse cx="-1.2" cy="0" rx="2.2" ry=".75"' + spPaint(o, 'head') + '/><ellipse cx="-1.2" cy="0" rx="1.5" ry=".38" fill="#f9a8d4"/></g></g>';
+      return '<g transform="translate(-5.3 0)"><g class="sp-puff"><circle r="1.4" fill="#fff"/></g></g>'
+        + '<ellipse cx="-1.8" cy="0" rx="3.4" ry="2.6"' + spPaint(o, 'abd') + '/><ellipse cx="-1.8" cy="0" rx="3.4" ry="2.6" class="sp-sh"/>'
+        + ear(-1) + ear(1)
+        + '<ellipse cx="2.6" cy="0" rx="2.1" ry="1.9"' + spPaint(o, 'head') + '/><ellipse cx="2.6" cy="0" rx="2.1" ry="1.9" class="sp-sh"/>'
+        + '<circle cx="3.3" cy="-1" r=".55" fill="#0b1220"/><circle cx="3.3" cy="1" r=".55" fill="#0b1220"/>'
+        + '<circle cx="3.5" cy="-1.2" r=".18" fill="#fff"/><circle cx="3.5" cy="1.2" r=".18" fill="#fff"/>'
+        + '<path class="sp-fang" d="M4.3 -.3 L5.8 -1.1 M4.3 .3 L5.8 1.1"/>'
+        + '<circle class="sp-nose" cx="4.5" cy="0" r=".55" fill="#f9a8d4"/>';
+    },
+  },
+
+  // Sóc: đuôi xù vẫy, ôm quả sồi
+  squirrel: {
+    name: 'Sóc nâu', desc: 'Đuôi xù, quả sồi',
+    leg: { width: 1.1, tibWidth: 0.8, tib: '#fde68a', joint: 'dot' },
+    canvasBody(ctx, color, t) {
+      const sway = Math.sin(t / 380) * 0.35;
+      ctx.save(); ctx.translate(-3.2, 0); ctx.rotate(sway);
+      spEllipse(ctx, -2.4, 0, 3.4, 2.1, color, '#fde68a');
+      ctx.strokeStyle = 'rgba(5,13,24,.3)'; ctx.lineWidth = 0.5;
+      for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-1.2 - i * 1.1, -1.5); ctx.lineTo(-1.2 - i * 1.1, 1.5); ctx.stroke(); }
+      ctx.restore();
+      spEllipse(ctx, -1.3, 0, 3, 2.3, color, '#fde68a');
+      spEllipse(ctx, 2.4, 0, 1.9, 1.7, color, '#fde68a');
+      [-1, 1].forEach(s => {
+        spDot(ctx, 1.5, s * 1.6, 0.75, color); spDot(ctx, 1.6, s * 1.6, 0.35, '#f9a8d4');
+        spDot(ctx, 3.0, s * 0.9, 0.5, '#0b1220'); spDot(ctx, 3.15, s * 1.05, 0.15, '#ffffff');
+      });
+      spDot(ctx, 4.1, 0, 0.35, '#1f2937');
+      spDot(ctx, 5.3, 0, 1.0, '#b45309'); spDot(ctx, 4.7, 0, 0.9, '#78350f');   // quả sồi
+    },
+    svgBody(o) {
+      return '<g transform="translate(-3.2 0)"><g class="sp-tail"><ellipse cx="-2.4" cy="0" rx="3.4" ry="2.1"' + spPaint(o, 'abd') + '/>'
+        + '<ellipse cx="-2.4" cy="0" rx="3.4" ry="2.1" class="sp-sh"/>'
+        + '<path d="M-1.2 -1.5 V1.5 M-2.3 -1.8 V1.8 M-3.4 -1.5 V1.5" stroke="rgba(5,13,24,.3)" stroke-width=".5" fill="none"/></g></g>'
+        + '<ellipse cx="-1.3" cy="0" rx="3" ry="2.3"' + spPaint(o, 'abd') + '/><ellipse cx="-1.3" cy="0" rx="3" ry="2.3" class="sp-sh"/>'
+        + '<circle cx="1.5" cy="-1.6" r=".75"' + spPaint(o, 'head') + '/><circle cx="1.5" cy="1.6" r=".75"' + spPaint(o, 'head') + '/>'
+        + '<circle cx="1.6" cy="-1.6" r=".35" fill="#f9a8d4"/><circle cx="1.6" cy="1.6" r=".35" fill="#f9a8d4"/>'
+        + '<ellipse cx="2.4" cy="0" rx="1.9" ry="1.7"' + spPaint(o, 'head') + '/><ellipse cx="2.4" cy="0" rx="1.9" ry="1.7" class="sp-sh"/>'
+        + '<circle cx="3" cy="-.9" r=".5" fill="#0b1220"/><circle cx="3" cy=".9" r=".5" fill="#0b1220"/>'
+        + '<circle cx="3.15" cy="-1.05" r=".15" fill="#fff"/><circle cx="3.15" cy="1.05" r=".15" fill="#fff"/>'
+        + '<circle cx="4.1" cy="0" r=".35" fill="#1f2937"/>'
+        + '<g class="sp-acorn"><circle cx="5.3" cy="0" r="1" fill="#b45309"/><circle cx="4.7" cy="0" r=".9" fill="#78350f"/></g>';
+    },
+  },
+
+  // Mèo: đuôi ve vẩy, tai nhọn, mắt xanh lá
+  cat: {
+    name: 'Mèo con', desc: 'Đuôi ve vẩy',
+    leg: { width: 1.1, tibWidth: 0.8, tib: '#fbcfe8', joint: 'dot' },
+    canvasBody(ctx, color, t) {
+      const sw = Math.sin(t / 350);
+      ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-4.4, 0); ctx.quadraticCurveTo(-6.5, -sw * 2.2, -8, sw * 2.8); ctx.stroke();
+      spDot(ctx, -8, sw * 2.8, 0.75, '#e2e8f0');
+      spEllipse(ctx, -1.7, 0, 3.2, 2.3, color, '#e2e8f0');
+      spEllipse(ctx, 2.6, 0, 2.1, 2.0, color, '#e2e8f0');
+      [-1, 1].forEach(s => {
+        spShape(ctx, [[1.6, s * 1.2], [1.4, s * 2.9], [3.0, s * 1.8]], color, 'rgba(255,255,255,.7)', 0.4);
+        spShape(ctx, [[1.9, s * 1.6], [1.8, s * 2.4], [2.6, s * 1.9]], '#f9a8d4', 'transparent');
+        ctx.fillStyle = '#a3e635'; ctx.beginPath(); ctx.ellipse(3.4, s * 0.95, 0.55, 0.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 0.3;
+        ctx.beginPath(); ctx.moveTo(3.4, s * 0.95 - 0.45); ctx.lineTo(3.4, s * 0.95 + 0.45); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 0.3;
+        ctx.beginPath(); ctx.moveTo(4.3, s * 0.4); ctx.lineTo(5.9, s * 1.4); ctx.moveTo(4.3, s * 0.4); ctx.lineTo(5.9, s * 0.5); ctx.stroke();
+      });
+      spDot(ctx, 4.6, 0, 0.4, '#f9a8d4');
+    },
+    svgBody(o) {
+      const eye = s => '<ellipse cx="3.4" cy="' + s * .95 + '" rx=".55" ry=".5" fill="#a3e635"/><path d="M3.4 ' + (s * .95 - .45) + ' V' + (s * .95 + .45) + '" stroke="#0b1220" stroke-width=".3"/>';
+      const ear = s => '<path d="M1.6 ' + s * 1.2 + ' L1.4 ' + s * 2.9 + ' L3 ' + s * 1.8 + ' Z"' + spPaint(o, 'head') + '/>'
+        + '<path d="M1.9 ' + s * 1.6 + ' L1.8 ' + s * 2.4 + ' L2.6 ' + s * 1.9 + ' Z" fill="#f9a8d4"/>';
+      const tail = '#7dd3c8';
+      return '<g transform="translate(-4.4 0)"><g class="sp-cat-tail"><path d="M0 0 Q-2.1 -.2 -3.6 1.2" fill="none" stroke="' + (o.abdFill || tail) + '" stroke-width="1.4" stroke-linecap="round"/>'
+        + '<circle cx="-3.6" cy="1.2" r=".75" fill="#e2e8f0"/></g></g>'
+        + '<ellipse cx="-1.7" cy="0" rx="3.2" ry="2.3"' + spPaint(o, 'abd') + '/><ellipse cx="-1.7" cy="0" rx="3.2" ry="2.3" class="sp-sh"/>'
+        + ear(-1) + ear(1)
+        + '<ellipse cx="2.6" cy="0" rx="2.1" ry="2"' + spPaint(o, 'head') + '/><ellipse cx="2.6" cy="0" rx="2.1" ry="2" class="sp-sh"/>'
+        + eye(-1) + eye(1)
+        + '<path class="sp-fang" d="M4.3 -.4 L5.9 -1.4 M4.3 -.4 L5.9 -.5 M4.3 .4 L5.9 1.4 M4.3 .4 L5.9 .5"/>'
+        + '<circle cx="4.6" cy="0" r=".4" fill="#f9a8d4"/>';
+    },
+  },
+
+  // Ong: cánh rung cực nhanh, thân sọc vàng đen
+  bee: {
+    name: 'Ong mật', desc: 'Cánh rung vù vù',
+    leg: { width: 0.8, tibWidth: 0.55, tib: '#fde68a', joint: 'dot' },
+    canvasBody(ctx, color, t) {
+      const fl = Math.sin(t / 24) * 0.45;
+      spShape(ctx, [[-5.9, -0.3], [-7.1, 0], [-5.9, 0.3]], '#1f2937', 'transparent');
+      spEllipse(ctx, -2.6, 0, 3.3, 2.4, color, '#fef08a');
+      ctx.fillStyle = 'rgba(15,23,42,.75)';
+      [-1.6, -3.0, -4.4].forEach(x => {
+        const k = Math.sqrt(Math.max(0, 1 - Math.pow((x + 2.6) / 3.3, 2)));
+        ctx.beginPath(); ctx.ellipse(x, 0, 0.45, 2.3 * k, 0, 0, Math.PI * 2); ctx.fill();
+      });
+      spEllipse(ctx, 0.6, 0, 1.6, 1.7, color, '#fef08a');
+      ctx.fillStyle = 'rgba(226,240,255,.55)'; ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 0.3;
+      [-1, 1].forEach(s => {
+        ctx.save(); ctx.translate(-0.3, s * 1.3); ctx.rotate(s * (0.5 + fl));
+        ctx.beginPath(); ctx.ellipse(-1.2, 0, 2.6, 0.95, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      });
+      spEllipse(ctx, 2.9, 0, 1.5, 1.5, '#1f2937', '#94a3b8');
+      [-1, 1].forEach(s => {
+        spDot(ctx, 3.5, s * 0.85, 0.5, '#ffffff'); spDot(ctx, 3.65, s * 0.85, 0.2, '#0b1220');
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 0.35;
+        ctx.beginPath(); ctx.moveTo(4.1, s * 0.5); ctx.lineTo(5.7, s * 1.3); ctx.stroke();
+      });
+    },
+    svgBody(o) {
+      let bands = '';
+      [-1.6, -3.0, -4.4].forEach(x => {
+        const k = Math.sqrt(Math.max(0, 1 - Math.pow((x + 2.6) / 3.3, 2)));
+        bands += '<ellipse cx="' + x + '" cy="0" rx=".45" ry="' + (2.3 * k).toFixed(2) + '" fill="rgba(15,23,42,.75)"/>';
+      });
+      const wing = s => '<g transform="translate(-.3 ' + s * 1.3 + ')"><g class="' + (s < 0 ? 'sp-bwL' : 'sp-bwR') + '"><ellipse class="sp-bee-wing" cx="-1.2" cy="0" rx="2.6" ry=".95"/></g></g>';
+      return '<path d="M-5.9 -.3 L-7.1 0 L-5.9 .3 Z" fill="#1f2937"/>'
+        + '<ellipse cx="-2.6" cy="0" rx="3.3" ry="2.4"' + spPaint(o, 'abd') + '/><ellipse cx="-2.6" cy="0" rx="3.3" ry="2.4" class="sp-sh"/>' + bands
+        + '<circle cx=".6" cy="0" r="1.65"' + spPaint(o, 'head') + '/>'
+        + wing(-1) + wing(1)
+        + '<circle cx="2.9" cy="0" r="1.5" fill="#1f2937" stroke="rgba(226,232,240,.8)" stroke-width=".5"/>'
+        + '<circle cx="3.5" cy="-.85" r=".5" fill="#fff"/><circle cx="3.5" cy=".85" r=".5" fill="#fff"/>'
+        + '<circle cx="3.65" cy="-.85" r=".2" fill="#0b1220"/><circle cx="3.65" cy=".85" r=".2" fill="#0b1220"/>'
+        + '<path class="sp-fang" d="M4.1 -.5 L5.7 -1.3 M4.1 .5 L5.7 1.3"/>';
+    },
+  },
 };
 function spSkin(id) { return SP_SKINS[id] || SP_SKINS[spOptions.skin] || SP_SKINS.classic; }
 
@@ -384,6 +541,27 @@ function spSkinCss() {
     + ufo + '#spiderScanner .spider:before{border-radius:50%;background:linear-gradient(135deg,#e0e7ff,#6366f1);box-shadow:0 0 8px #818cf8}'
     + ufo + '#spiderScanner .spider:after{background:#fde68a;box-shadow:0 0 8px #fde68a}'
     + ufo + '#spiderScanner .sp-legs i{background:#a5b4fc}'
+    // Động vật: animation riêng
+    + '.sp-puff{animation:spPuff 1s ease-in-out infinite alternate}@keyframes spPuff{from{transform:scale(.88)}to{transform:scale(1.12)}}'
+    + '.sp-earL{animation:spEarL .9s ease-in-out infinite alternate}.sp-earR{animation:spEarR .9s ease-in-out infinite alternate}'
+    + '@keyframes spEarL{from{transform:rotate(-14deg)}to{transform:rotate(6deg)}}@keyframes spEarR{from{transform:rotate(14deg)}to{transform:rotate(-6deg)}}'
+    + '.sp-nose{transform-box:fill-box;transform-origin:center;animation:spNose .25s ease-in-out infinite alternate}@keyframes spNose{to{transform:scale(1.3)}}'
+    + '.sp-tail{animation:spTail 1.2s ease-in-out infinite alternate}@keyframes spTail{from{transform:rotate(-20deg)}to{transform:rotate(20deg)}}'
+    + '.sp-acorn{animation:spAcorn .7s ease-in-out infinite alternate}@keyframes spAcorn{to{transform:translateX(.5px)}}'
+    + '.sp-cat-tail{animation:spCatTail .9s ease-in-out infinite alternate}@keyframes spCatTail{from{transform:rotate(-30deg)}to{transform:rotate(30deg)}}'
+    + '.sp-bee-wing{fill:rgba(226,240,255,.55);stroke:rgba(255,255,255,.8);stroke-width:.3}'
+    + '.sp-bwL{animation:spBwL .12s linear infinite alternate}.sp-bwR{animation:spBwR .12s linear infinite alternate}'
+    + '@keyframes spBwL{from{transform:rotate(-10deg)}to{transform:rotate(-50deg)}}@keyframes spBwR{from{transform:rotate(10deg)}to{transform:rotate(50deg)}}'
+    + 'html[data-sp-skin="rabbit"] .sp-tibx{stroke:#fff;stroke-width:.9}html[data-sp-skin="squirrel"] .sp-tibx{stroke:#fde68a;stroke-width:.8}'
+    + 'html[data-sp-skin="cat"] .sp-tibx{stroke:#fbcfe8;stroke-width:.8}html[data-sp-skin="bee"] .sp-tibx{stroke:#fde68a;stroke-width:.5}'
+    + 'html[data-sp-skin="rabbit"] #spiderScanner .spider:before{border-radius:50%;background:linear-gradient(135deg,#fff,#cbd5e1)}'
+    + 'html[data-sp-skin="rabbit"] #spiderScanner .spider:after{background:#f9a8d4;box-shadow:0 0 8px #f9a8d4}html[data-sp-skin="rabbit"] #spiderScanner .sp-legs i{background:#e2e8f0}'
+    + 'html[data-sp-skin="squirrel"] #spiderScanner .spider:before{background:linear-gradient(135deg,#fdba74,#9a3412)}'
+    + 'html[data-sp-skin="squirrel"] #spiderScanner .spider:after{background:#fde68a;box-shadow:0 0 8px #fb923c}html[data-sp-skin="squirrel"] #spiderScanner .sp-legs i{background:#fdba74}'
+    + 'html[data-sp-skin="cat"] #spiderScanner .spider:before{background:linear-gradient(135deg,#e2e8f0,#64748b)}'
+    + 'html[data-sp-skin="cat"] #spiderScanner .spider:after{background:#a3e635;box-shadow:0 0 8px #a3e635}html[data-sp-skin="cat"] #spiderScanner .sp-legs i{background:#fbcfe8}'
+    + 'html[data-sp-skin="bee"] #spiderScanner .spider:before{background:repeating-linear-gradient(90deg,#fde047 0 3px,#1f2937 3px 5px);box-shadow:0 0 8px #facc15}'
+    + 'html[data-sp-skin="bee"] #spiderScanner .spider:after{background:#1f2937;box-shadow:0 0 6px #fde047}html[data-sp-skin="bee"] #spiderScanner .sp-legs i{background:#fde047;height:1px}'
     // Bảng chọn skin trong Cài đặt giao dịch
     + '.sp-set-skins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}'
     + '.sp-set-skins button{padding:6px 2px 5px;border:1px solid #27405e;border-radius:9px;background:#0d1a2b;color:#dce9f7;font:700 10px/1.25 system-ui;cursor:pointer;min-width:0}'
@@ -392,7 +570,7 @@ function spSkinCss() {
     + '.sp-set-skins canvas{display:block;width:56px;height:46px;margin:0 auto 2px}'
     + '.sp-set-reset{width:100%;margin-top:8px;padding:7px 10px}'
     + 'html[data-sp-fx="off"] #spiderScanner{animation:none!important}'
-    + '@media(prefers-reduced-motion:reduce){.sp-gear,.sp-core,.sp-scan-eye,.sp-prong-a,.sp-prong-b,.sp-elyL,.sp-elyR,.sp-beetle-wing,.sp-ufo-ring,.sp-ufo-ring circle,.sp-ufo-head{animation:none}}';
+    + '@media(prefers-reduced-motion:reduce){.sp-gear,.sp-core,.sp-scan-eye,.sp-prong-a,.sp-prong-b,.sp-elyL,.sp-elyR,.sp-beetle-wing,.sp-ufo-ring,.sp-ufo-ring circle,.sp-ufo-head,.sp-puff,.sp-earL,.sp-earR,.sp-nose,.sp-tail,.sp-acorn,.sp-cat-tail,.sp-bwL,.sp-bwR{animation:none}}';
   document.head.appendChild(st);
 }
 
