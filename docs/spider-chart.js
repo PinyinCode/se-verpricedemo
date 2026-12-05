@@ -2116,9 +2116,9 @@ function stopSpiderSignalAnimation() {
   spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
   $('spiderWebFx')?.remove();
   spiderFxMode = 'idle';
-  spiderPatrolBars = null;
 }
 function resetSpiderForSymbolChange() {
+  stopSpiderZigZagPatrol();
   // Mỗi lần đổi symbol, xoá toàn bộ trạng thái hiển thị của mã trước
   // để panel bắt đầu đọc dữ liệu mới từ đầu, không giữ tín hiệu cũ.
   stopSpiderSignalAnimation();
@@ -2145,26 +2145,33 @@ function restartSpiderSignalAnimation() {
 let spiderFxMode = 'idle';
 let spiderPatrolBars = null;
 let spiderPatrolSymbol = '';
+let spiderPatrolRaf = 0;
+function stopSpiderZigZagPatrol() {
+  if (spiderPatrolRaf) cancelAnimationFrame(spiderPatrolRaf);
+  spiderPatrolRaf = 0;
+  spiderPatrolBars = null;
+  spiderPatrolSymbol = '';
+  $('spiderPivotPatrolFx')?.remove();
+}
 function startSpiderZigZagPatrol(bars) {
   if (!Array.isArray(bars) || bars.length < 12) {
-    stopSpiderSignalAnimation();
+    stopSpiderZigZagPatrol();
     return;
   }
   const symbol = String($('symbol')?.value || '').toUpperCase();
-  if (spiderFxFrame && spiderFxMode === 'patrol' && spiderPatrolSymbol === symbol) {
+  if (spiderPatrolRaf && spiderPatrolSymbol === symbol) {
     spiderPatrolBars = bars;
     return;
   }
-  stopSpiderSignalAnimation();
+  stopSpiderZigZagPatrol();
   spiderPatrolBars = bars;
-  spiderFxMode = 'patrol';
   spiderPatrolSymbol = symbol;
   const stage = document.querySelector('.chart-stage');
   if (!stage) return;
-  let svg = $('spiderWebFx');
+  let svg = $('spiderPivotPatrolFx');
   if (!svg) {
     svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.id = 'spiderWebFx';
+    svg.id = 'spiderPivotPatrolFx';
     svg.setAttribute('aria-hidden', 'true');
     stage.appendChild(svg);
   }
@@ -2273,7 +2280,7 @@ function startSpiderZigZagPatrol(bars) {
   };
   rebuildRoute();
   const tick = now => {
-    if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
+    if (!svg.isConnected) { spiderPatrolRaf=0; return; }
     const motionNow = spiderFxActiveTime(now);
 
     // Đóng băng tiến trình bò, nhưng vẫn cập nhật tọa độ theo chart mỗi frame.
@@ -2292,7 +2299,7 @@ function startSpiderZigZagPatrol(bars) {
     // Trong lúc kéo/zoom, cập nhật đường và tọa độ ở mọi frame để ZigZag
     // bám sát vị trí mới của nến; trạng thái bò vẫn được đóng băng.
     if (!chartBeingDragged && !freezePatrolClock && now-lastPaintAt < 33) {
-      spiderFxFrame=requestAnimationFrame(tick);
+      spiderPatrolRaf=requestAnimationFrame(tick);
       return;
     }
     lastPaintAt=now;
@@ -2632,7 +2639,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     }
     // Giới hạn animation 30 FPS: giảm tải CPU trên điện thoại, không tạo thêm timer.
     if (now - lastPaintAt < 33) {
-      spiderFxFrame = requestAnimationFrame(tick);
+      spiderPatrolRaf = requestAnimationFrame(tick);
       return;
     }
     lastPaintAt = now;
