@@ -1515,7 +1515,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
                 </select>
                 <select id="tf">
                   <option>M15</option>
-                  <option>H1</option>
+                  <option>D1</option>
                 </select>
                 <button id="indicatorManagerButton" type="button" aria-expanded="false" aria-label="Chỉ báo kỹ thuật" title="Chỉ báo kỹ thuật"><span aria-hidden="true">ƒx</span></button>
                 
@@ -5327,14 +5327,14 @@ async function refreshCandleStatusList(force = false) {
     [...select.options].forEach(option => {
       const symbol = option.value;
       const m15 = candleLoadStatusMap.get(symbol + '|M15');
-      const h1 = candleLoadStatusMap.get(symbol + '|H1');
+      const d1 = candleLoadStatusMap.get(symbol + '|D1');
       const m15Ok = !!m15 && Number(m15.stored_count) >= 500;
       const h1Ok = !!h1 && Number(h1.stored_count) >= 500;
-      const known = !!m15 || !!h1;
+      const known = !!m15 || !!d1;
       const mark = m15Ok && h1Ok ? ' ✓' : known ? ' !' : ' …';
       option.textContent = symbol + mark;
       option.title = 'M15: ' + (m15 ? m15.stored_count + '/500' : 'chưa có')
-        + ' · H1: ' + (h1 ? h1.stored_count + '/500' : 'chưa có');
+        + ' · D1: ' + (d1 ? d1.stored_count + '/10' : 'chưa có');
     });
     renderCandleLoadStatus();
   } catch (_) {
