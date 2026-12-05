@@ -513,7 +513,11 @@ function spVolumeRsiPatrolTick(now) {
     return;
   }
   spVolRsiPatrol.raf = requestAnimationFrame(spVolumeRsiPatrolTick);
-  const route = spVolRsiBuildRoute(stage);
+  if (!spVolRsiPatrol.route.length || now - spVolRsiPatrol.lastBuild >= 700) {
+    spVolRsiPatrol.route = spVolRsiBuildRoute(stage);
+    spVolRsiPatrol.lastBuild = now;
+  }
+  const route = spVolRsiPatrol.route;
   if (route.length < 4) return;
   let canvas = spVolRsiPatrol.canvas;
   if (!canvas || !canvas.isConnected) {
