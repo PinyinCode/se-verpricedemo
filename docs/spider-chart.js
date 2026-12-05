@@ -2930,6 +2930,38 @@ function spProbeUpdate(clientX, clientY, instant = false) {
 }
 
 // ----- vẽ / vòng lặp -----
+function spProbeFindVolumeHotspots() {
+  const bars = candleSeries && typeof candleSeries.data === 'function' ? (candleSeries.data() || []) : [];
+  if (bars.length < 22) return [];
+  const pr = document.getElementById('priceChart').getBoundingClientRect();
+  const visible = priceChart.timeScale().getVisibleLogicalRange();
+  if (!visible) return [];
+  const lo = Math.max(20, Math.floor(visible.from));
+  const hi = Math.min(bars.length - 1, Math.ceil(visible.to));
+  if (hi <= lo) return [];
+  // Chỉ quét phiên của cây nến mới nhất (theo GMT+7), không nhặt volume từ ngày cũ.
+  const off = typeof brokerOffsetSec === 'number' ? brokerOffsetSec : 0;
+  const dayKey = t => {
+    const d = new Date((Number(t) - off + 7 * 3600) * 1000);
+    return d.getUTCFullYear() + '-' + d.getUTCMonth() + '-' + d.getUTCDate();
+  };
+  const today = dayKey(bars[bars.length - 1].time);
+  const found = [];
+  for (let i = lo; i <= hi; i++) {
+    if (dayKey(bars[i].time) !== today) continue;
+    const vol = Number(bars[i].volume) || 0;
+    const prev = bars.slice(Math.max(0, i - 20), i).map(x => Number(x.volume) || 0);
+    if (!prev.length) continue;
+    const avg = prev.reduce((a,b) => a+b, 0) / prev.length;
+    const ratio = avg > 0 ? vol / avg : 0;
+    if (ratio < 1.8) continue;
+    const x = priceChart.timeScale().logicalToCoordinate(i);
+    if (x == null || !Number.isFinite(x)) continue;
+    found.push({ index:i, x:x + pr.left - spProbeStageRect().left, ratio, time:bars[i].time, volume:vol });
+  }
+  return found.sort((a,b) => b.ratio - a.ratio).slice(0, 5);
+}
+
 function spProbeFrame(now) {
   spProbe.raf = 0;
   if (!spProbe.active) return;
@@ -2946,15 +2978,32 @@ function spProbeFrame(now) {
     spProbe.x = Math.max(r.left + 9, Math.min(r.right - 9, nx));
     spProbe.y = Math.max(r.top + 9, Math.min(r.bottom - 9, ny));
     if (now >= spProbe.scanAt) {
-      spProbe.scanAt = now + 520;
+      spProbe.scanAt = now + (r.zone === 'volume' ? 1900 : 520);
       const sr = spProbeStageRect();
+      if (r.zone === 'volume') {
+        const hot = spProbeFindVolumeHotspots();
+        if (hot.length) {
+          // Tuần tra luân phiên các cột volume nổi bật trong phiên, không bò ngẫu nhiên vô nghĩa.
+          const pick = hot[Math.floor((now / 1900) % Math.min(hot.length, 4))];
+          r.targetX = pick.x;
+          r.targetY = Math.max(r.top + 8, Math.min(r.bottom - 8, r.top + (r.bottom-r.top) * 0.52));
+          r.hotRatio = pick.ratio;
+          spProbe.guide.setAttribute('x1', pick.x); spProbe.guide.setAttribute('x2', pick.x);
+          spProbe.guide.setAttribute('y1', r.top); spProbe.guide.setAttribute('y2', r.bottom);
+          spProbe.guide.style.display = '';
+        }
+      }
+      if (Number.isFinite(r.targetX)) {
+        const dx = r.targetX - spProbe.x, dy = r.targetY - spProbe.y;
+        spProbe.x += dx * 0.24; spProbe.y += dy * 0.24;
+      }
       spProbeUpdate(spProbe.x + sr.left, spProbe.y + sr.top, false);
     }
   }
   spProbe.vx += ((spProbe.dragging ? spProbe.vxT || 0 : (spProbe.parked ? Math.cos(now/1000*.82)*18 : 0)) - spProbe.vx) * Math.min(1, dt * 8);
   const tilt = Math.max(-28, Math.min(28, spProbe.vx * 0.12));
   // Scale nhỏ, tương đương nhện gốc trên chart.
-  spProbe.g.setAttribute('transform', 'translate(' + spProbe.x.toFixed(1) + ' ' + spProbe.y.toFixed(1) + ') rotate(' + tilt.toFixed(1) + ') rotate(90) scale(1.45)');
+  spProbe.g.setAttribute('transform', 'translate(' + spProbe.x.toFixed(1) + ' ' + spProbe.y.toFixed(1) + ') rotate(' + tilt.toFixed(1) + ') rotate(90) scale(2.7)');
   spSvgLegs(spProbe.legs, spProbe.tibs, spProbe.phase, spProbe.dragging ? 0.62 : 0.42, true);
   const mx = (spProbe.ax + spProbe.x) / 2, my = Math.max(spProbe.ay, spProbe.y) + 14 + Math.min(40, Math.hypot(spProbe.x - spProbe.ax, spProbe.y - spProbe.ay) * 0.08);
   spProbe.thread.setAttribute('d', 'M' + spProbe.ax.toFixed(1) + ' ' + spProbe.ay.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + spProbe.x.toFixed(1) + ' ' + (spProbe.y - 6).toFixed(1));
