@@ -59,6 +59,14 @@ function spLegPhase(skinId, k, side, phase) {
   return spSkin(skinId).gait === 'hop' ? phase : phase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0);
 }
 
+// Ma trận bù để hình luôn đứng thẳng (đầu ở trên), chỉ lật trái/phải theo flip
+function spUprightMatrix(m, flip) {
+  const det = m.a * m.d - m.b * m.c;
+  if (!det) return null;
+  const q = Math.sqrt(Math.abs(det)) / det;
+  return [flip * m.d * q, -flip * m.b * q, -m.c * q, m.a * q];
+}
+
 // ---------- Công cụ vẽ canvas ----------
 function spShape(ctx, pts, fill, stroke = 'rgba(236,254,255,.8)', width = 0.5) {
   ctx.beginPath();
@@ -123,6 +131,17 @@ const SP_RAB_EAR = 'M0 0 C-1.6 -1 -3.4 -4 -2.8 -5.2 C-1.4 -5.8 .8 -2.6 1.1 -.4 Z
 const SP_RAB_EAR_IN = 'M0 -.8 C-1 -1.8 -2.4 -4 -2.2 -4.6 C-1.4 -4.7 .1 -2.4 .4 -.9 Z';
 const SP_CAT_BODY = 'M-4.6 0 C-4.4 -2.2 -2 -2.2 -.4 -1.8 C1.2 -2.2 2.8 -1.2 2.6 .6 C2.2 2.4 -.2 2 -1.6 2.1 C-3.6 2.6 -4.8 1.8 -4.6 0 Z';
 const SP_CAT_TAIL = 'M0 0 C-2.6 .2 -3.6 -2 -2.8 -4.2';
+
+const SP_DF_WINGS = [
+  [1.4, s => 'M0 0 C.8 ' + s * 2.4 + ' .6 ' + s * 7 + ' -.6 ' + s * 7.4 + ' C-1.8 ' + s * 7 + ' -1.2 ' + s * 2.4 + ' 0 0 Z'],
+  [0, s => 'M0 0 C-.6 ' + s * 1.8 + ' -2.6 ' + s * 6.2 + ' -4 ' + s * 6.2 + ' C-5 ' + s * 5.4 + ' -2.2 ' + s * 1.6 + ' 0 0 Z'],
+];
+const SP_CRANE_BODY = 'M-4.2 .2 C-2.8 -1.8 1 -2 2.6 -.8 C3.2 .4 1.4 1.8 -.6 1.8 C-2.4 1.8 -3.4 1.2 -4.2 .2 Z';
+const SP_CRANE_NECK = 'M1.8 -.4 C4.4 .2 3.2 -3.6 5.8 -3.9';
+const SP_CRANE_WING = 'M1.4 0 C.8 -3.4 -1.6 -6.6 -5.4 -7.4 L-4.4 -5.8 L-5.6 -5.4 L-4 -4.2 C-3.4 -2 -2.4 -.4 -1.4 .2 Z';
+const SP_CRANE_TIP = 'M-2.4 -5.4 L-5.4 -7.4 L-4.4 -5.8 L-5.6 -5.4 L-4 -4.2 Z';
+const SP_CRANE_TAIL = 'M-3.4 -.4 L-6.4 -.4 L-5.4 .4 L-6 1.4 L-3.2 .9 Z';
+const SP_CRANE_LEGS = 'M-1.8 1.4 L-4.4 2.4 L-8.4 2.8 L-9.4 3.4 M-.8 1.6 L-3.2 3 L-7.2 3.6 L-8.2 4.2';
 
 // ---------- Các mẫu ----------
 const SP_SKINS = {
@@ -441,6 +460,61 @@ const SP_SKINS = {
         + spD(spOval(3.4, 0, 1.6, 1.8), '#1f2937') + face(-1) + face(1) + wing(-1) + wing(1);
     },
   },
+
+  // Chuồn chuồn: 4 cánh dài, mắt to, đuôi đốt thon
+  dragonfly: {
+    name: 'Chuồn chuồn', desc: 'Bốn cánh bay', gait: 'none',
+    leg: { width: 0.5, tibWidth: 0.4, tib: '#a5f3fc', joint: 'none' },
+    canvasBody(ctx, color, t) {
+      const flap = Math.sin(t / 28) * 0.14;
+      [0, 1, 2, 3, 4, 5].forEach(i => spEllipse(ctx, -1.4 - i * 1.45, 0, 0.9, 0.85 - i * 0.07, color, '#ecfeff'));
+      [-1, 1].forEach(s => SP_DF_WINGS.forEach(([x, d], n) => {
+        ctx.save(); ctx.translate(x, s * 0.7); ctx.rotate(s * (n ? -flap : flap));
+        spPath(ctx, d(s), 'rgba(207,250,254,.45)', 'rgba(255,255,255,.9)', 0.25);
+        ctx.restore();
+      }));
+      spEllipse(ctx, 0.8, 0, 1.9, 1.3, color, '#ecfeff');
+      [-1, 1].forEach(s => { spEllipse(ctx, 3.1, s * 0.9, 1.15, 1.1, '#10b981', '#d1fae5'); spDot(ctx, 3.5, s * 1.05, 0.4, '#06121f'); });
+    },
+    svgBody(o) {
+      let tail = '';
+      for (let i = 0; i < 6; i++) tail += spBodyPath(o, spOval(-1.4 - i * 1.45, 0, .9, .85 - i * .07), 'abd');
+      const wings = s => SP_DF_WINGS.map(([x, d], n) => '<g transform="translate(' + x + ' ' + s * .7 + ')"><g class="'
+        + ((s < 0) !== (n === 1) ? 'sp-bwL2' : 'sp-bwR2') + '"><path class="sp-bee-wing" d="' + d(s) + '"/></g></g>').join('');
+      const eye = s => spD(spOval(3.1, s * .9, 1.15, 1.1), '#10b981') + spC(3.5, s * 1.05, .4, '#06121f');
+      return tail + wings(-1) + wings(1) + spBodyPath(o, spOval(.8, 0, 1.9, 1.3), 'head') + eye(-1) + eye(1);
+    },
+  },
+
+  // Chim hạc (nhìn ngang): cổ dài, mỏ nhọn, mào đỏ, cánh vỗ, chân duỗi ra sau
+  crane: {
+    name: 'Chim hạc', desc: 'Sải cánh bay', gait: 'none', side: true,
+    leg: { width: 0.5, tibWidth: 0.4, tib: '#fda4af', joint: 'none' },
+    canvasBody(ctx, color, t) {
+      const flap = Math.sin(t / 170);
+      const wing = (fill, x) => {
+        ctx.save(); ctx.translate(x, -0.6); ctx.scale(1, 0.25 + flap * 0.85);
+        spPath(ctx, SP_CRANE_WING, fill); spPath(ctx, SP_CRANE_TIP, '#1f2937', null);
+        ctx.restore();
+      };
+      wing('#cbd5e1', 0.9);                                        // cánh phía xa
+      spPath(ctx, SP_CRANE_LEGS, null, '#fb7185', 0.45);
+      spPath(ctx, SP_CRANE_TAIL, '#1f2937', null);
+      spPath(ctx, SP_CRANE_NECK, null, color, 1.2);
+      spPath(ctx, SP_CRANE_BODY, spShadeAt(ctx, color, -0.8, 0, 3.4));
+      spEllipse(ctx, 6.2, -3.9, 1.2, 1, color, '#ffffff');
+      spPath(ctx, 'M7.1 -4.2 L10 -3.4 L7.1 -3.4 Z', '#fbbf24', null);
+      spDot(ctx, 6.1, -4.75, 0.55, '#ef4444'); spDot(ctx, 6.5, -4, 0.28, '#0b1220');
+      wing(color, 0);                                              // cánh phía gần
+    },
+    svgBody(o) {
+      const wing = (fill, x) => '<g transform="translate(' + x + ' -.6)"><g class="sp-crane-wing"><path d="' + SP_CRANE_WING + '"' + fill + '/>' + spD(SP_CRANE_TIP, '#1f2937', null) + '</g></g>';
+      return wing(' fill="#cbd5e1"', .9) + spD(SP_CRANE_LEGS, null, '#fb7185', .45) + spD(SP_CRANE_TAIL, '#1f2937', null)
+        + spD(SP_CRANE_NECK, null, o.headFill || '#e2e8f0', 1.2) + spBodyPath(o, SP_CRANE_BODY, 'abd')
+        + spBodyPath(o, spOval(6.2, -3.9, 1.2, 1), 'head') + spD('M7.1 -4.2 L10 -3.4 L7.1 -3.4 Z', '#fbbf24', null)
+        + spC(6.1, -4.75, .55, '#ef4444') + spC(6.5, -4, .28, '#0b1220') + wing(spPaint(o, 'abd'), 0);
+    },
+  },
 };
 function spSkin(id) { return SP_SKINS[id] || SP_SKINS[spOptions.skin] || SP_SKINS.classic; }
 
@@ -449,8 +523,11 @@ function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0,
   const skin = spSkin(skinId), L = skin.leg, k = r / 5.2;
   ctx.save();
   ctx.translate(x, y);
-  if (skin.side) ctx.scale(Math.cos(heading) < -0.01 ? -k : k, k);
-  else { ctx.rotate(heading); ctx.scale(k, k); }
+  ctx.rotate(heading); ctx.scale(k, k);
+  if (skin.side) {
+    const m = ctx.getTransform(), n = spUprightMatrix(m, m.a < -0.01 * Math.hypot(m.a, m.b) ? -1 : 1);
+    if (n) ctx.transform(...n, 0, 0);
+  }
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, 10);
   halo.addColorStop(0, color + '55'); halo.addColorStop(1, color + '00');
@@ -518,9 +595,10 @@ function spKeepUpright() {
     if (!side) { el.removeAttribute('transform'); return; }
     const m = el.parentNode.getScreenCTM();
     if (!m) return;
-    const a = Math.atan2(m.b, m.a), c = Math.cos(a);
-    if (Math.abs(c) > 0.1) el.dataset.flip = c < 0 ? -1 : 1;
-    el.setAttribute('transform', 'rotate(' + (-a * 180 / Math.PI).toFixed(1) + ') scale(' + (el.dataset.flip || 1) + ' 1)');
+    const len = Math.hypot(m.a, m.b);
+    if (Math.abs(m.a) > 0.1 * len) el.dataset.flip = m.a < 0 ? -1 : 1;   // đi thẳng đứng thì giữ hướng cũ
+    const n = spUprightMatrix(m, +(el.dataset.flip || 1));
+    if (n) el.setAttribute('transform', 'matrix(' + n.map(v => v.toFixed(4)).join(' ') + ' 0 0)');
   });
 }
 let spUprightRaf = 0;
@@ -605,6 +683,9 @@ function spSkinCss() {
       + 'html[data-sp-skin="' + id + '"] #spiderScanner .sp-legs{display:none}').join('')
     + '.sp-bwL2{animation:spBwL2 .09s linear infinite alternate}.sp-bwR2{animation:spBwR2 .09s linear infinite alternate}'
     + '@keyframes spBwL2{from{transform:rotate(-17deg)}to{transform:rotate(17deg)}}@keyframes spBwR2{from{transform:rotate(17deg)}to{transform:rotate(-17deg)}}'
+    + '.sp-crane-wing{animation:spCrane .53s ease-in-out infinite alternate}@keyframes spCrane{from{transform:scaleY(1.1)}to{transform:scaleY(-.6)}}'
+    + 'html[data-sp-skin="dragonfly"] #spiderScanner .spider:before{background:linear-gradient(135deg,#a5f3fc,#0e7490)}'
+    + 'html[data-sp-skin="crane"] #spiderScanner .spider:before{background:linear-gradient(135deg,#fff,#94a3b8)}'
     // Bảng chọn skin trong Cài đặt giao dịch
     + '.sp-set-skins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}'
     + '.sp-set-skins button{padding:6px 2px 5px;border:1px solid #27405e;border-radius:9px;background:#0d1a2b;color:#dce9f7;font:700 10px/1.25 system-ui;cursor:pointer;min-width:0}'
@@ -613,7 +694,7 @@ function spSkinCss() {
     + '.sp-set-skins canvas{display:block;width:56px;height:46px;margin:0 auto 2px}'
     + '.sp-set-reset{width:100%;margin-top:8px;padding:7px 10px}'
     + 'html[data-sp-fx="off"] #spiderScanner{animation:none!important}'
-    + '@media(prefers-reduced-motion:reduce){.sp-gear,.sp-core,.sp-scan-eye,.sp-prong-a,.sp-prong-b,.sp-elyL,.sp-elyR,.sp-beetle-wing,.sp-ufo-ring,.sp-ufo-ring circle,.sp-ufo-head,.sp-puff,.sp-earL,.sp-earR,.sp-nose,.sp-tail,.sp-acorn,.sp-cat-tail,.sp-bwL2,.sp-bwR2{animation:none}}';
+    + '@media(prefers-reduced-motion:reduce){.sp-gear,.sp-core,.sp-scan-eye,.sp-prong-a,.sp-prong-b,.sp-elyL,.sp-elyR,.sp-beetle-wing,.sp-ufo-ring,.sp-ufo-ring circle,.sp-ufo-head,.sp-puff,.sp-earL,.sp-earR,.sp-nose,.sp-tail,.sp-acorn,.sp-cat-tail,.sp-bwL2,.sp-bwR2,.sp-crane-wing{animation:none}}';
   document.head.appendChild(st);
 }
 
