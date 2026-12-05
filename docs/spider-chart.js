@@ -434,159 +434,209 @@ function spNodes(sig, side) {
 
 /* Nhện tuần tra Volume <-> RSI: dùng nguyên bộ vẽ nhện hiện tại, chỉ đổi màu. */
 let spVolRsiAssessment = '';
-const spVolRsiPatrol = { raf:0, canvas:null, start:0, routeKey:'', route:[], lastBuild:0 };
+const spVolRsiPatrol = {
+  raf:0, canvas:null, start:0, routeKey:'', route:[], lastBuild:0,
+  paused:false, resumePending:false, anchor:null, lastX:0, lastY:0,
+  nextStop:0, dragHost:null, dragBound:false
+};
+function spVolRsiTimeLabel(time) {
+  let date = null;
+  if (typeof time === 'number') date = new Date(time * 1000);
+  else if (time && typeof time === 'object' && time.year) date = new Date(Date.UTC(time.year, (time.month || 1)-1, time.day || 1));
+  if (!date || !Number.isFinite(date.getTime())) return String(time || '');
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+  }).format(date).replace(':','h');
+}
 function spVolRsiBuildRoute(stage) {
   try {
     if (typeof priceChart === 'undefined' || typeof rsiChart === 'undefined' ||
         typeof volumeSeries === 'undefined' || typeof rsiSeries === 'undefined') return [];
-    const vols = volumeSeries.data() || [];
-    const rsis = rsiSeries.data() || [];
-    if (vols.length < 2 || rsis.length < 2) return [];
+    const vols = volumeSeries.data() || [], rsis = rsiSeries.data() || [];
+    if (vols.length < 12 || rsis.length < 2) return [];
     const stageRect = stage.getBoundingClientRect();
-    const priceRect = $('priceChart').getBoundingClientRect();
-    const rsiRect = $('rsiChart').getBoundingClientRect();
+    const priceEl = $('priceChart'), rsiEl = $('rsiChart');
+    if (!priceEl || !rsiEl) return [];
+    const priceRect = priceEl.getBoundingClientRect(), rsiRect = rsiEl.getBoundingClientRect();
     const volX = t => {
       const x = priceChart.timeScale().timeToCoordinate(t);
-      return Number.isFinite(x) ? priceRect.left - stageRect.left + x : NaN;
+      return Number.isFinite(x) ? priceRect.left-stageRect.left+x : NaN;
     };
     const rsiX = t => {
       const x = rsiChart.timeScale().timeToCoordinate(t);
-      return Number.isFinite(x) ? rsiRect.left - stageRect.left + x : NaN;
+      return Number.isFinite(x) ? rsiRect.left-stageRect.left+x : NaN;
     };
     const volPoint = v => {
-      const x = volX(v.time), y = volumeSeries.priceToCoordinate(Number(v.value));
-      return Number.isFinite(x) && Number.isFinite(y)
-        ? { x, y:priceRect.top-stageRect.top+y, time:v.time, kind:'volume', value:Number(v.value) } : null;
+      const x=volX(v.time), y=volumeSeries.priceToCoordinate(Number(v.value));
+      return Number.isFinite(x)&&Number.isFinite(y)
+        ? {x,y:priceRect.top-stageRect.top+y,time:v.time,kind:'volume',value:Number(v.value)} : null;
     };
     const rsiPoint = v => {
-      const x = rsiX(v.time), y = rsiSeries.priceToCoordinate(Number(v.value));
-      return Number.isFinite(x) && Number.isFinite(y)
-        ? { x, y:rsiRect.top-stageRect.top+y, time:v.time, kind:'rsi', value:Number(v.value) } : null;
+      const x=rsiX(v.time), y=rsiSeries.priceToCoordinate(Number(v.value));
+      return Number.isFinite(x)&&Number.isFinite(y)
+        ? {x,y:rsiRect.top-stageRect.top+y,time:v.time,kind:'rsi',value:Number(v.value)} : null;
     };
-    const currentVol = volPoint(vols[vols.length-1]);
-    const currentRsi = rsiPoint(rsis[rsis.length-1]);
-    if (!currentVol || !currentRsi) return [];
-    // Tìm cột Volume sáng gần hiện tại nhất (>=1.2 lần SMA11); nếu không có,
-    // chọn cột có tỷ lệ cao nhất trong phần dữ liệu đang hiển thị.
-    let sum = 0, best = null, fallback = null, fallbackRatio = -1;
-    const ratios = new Array(vols.length).fill(0);
-    for (let i=0;i<vols.length;i++) {
-      const value = Math.max(0, Number(vols[i].value) || 0);
-      sum += value;
-      if (i >= 11) sum -= Math.max(0, Number(vols[i-11].value) || 0);
-      const avg = i >= 10 ? sum / 11 : 0;
-      ratios[i] = avg > 0 ? value / avg : 0;
+    const avgBefore = index => {
+      const from=Math.max(0,index-11), sample=vols.slice(from,index);
+      return sample.length ? sample.reduce((s,v)=>s+Math.max(0,Number(v.value)||0),0)/sample.length : 0;
+    };
+    const ratioAt = index => {
+      const avg=avgBefore(index), value=Math.max(0,Number(vols[index]?.value)||0);
+      return avg>0 ? value/avg : 0;
+    };
+    const currentIndex=vols.length-1, currentRsiRaw=rsis[rsis.length-1];
+    const currentVol=volPoint(vols[currentIndex]), currentRsi=rsiPoint(currentRsiRaw);
+    if(!currentVol||!currentRsi)return [];
+    let best=null;
+    for(let i=currentIndex-1;i>=11;i--){
+      const x=volX(vols[i].time), ratio=ratioAt(i);
+      if(!Number.isFinite(x))continue;
+      if(ratio>=1.2){best={i,ratio};break;}
     }
-    const visible = vols.map((v,i)=>({v,i,x:volX(v.time)})).filter(o=>Number.isFinite(o.x));
-    for (let k=visible.length-2;k>=0;k--) {
-      const o=visible[k], ratio=ratios[o.i];
-      if (ratio > fallbackRatio) { fallback={...o,ratio}; fallbackRatio=ratio; }
-      if (ratio >= 1.2) { best={...o,ratio}; break; }
+    if(!best){
+      let max=0;
+      for(let i=11;i<currentIndex;i++){
+        const ratio=ratioAt(i),x=volX(vols[i].time);
+        if(Number.isFinite(x)&&ratio>max){max=ratio;best={i,ratio};}
+      }
     }
-    if (!best) best = fallback;
-    if (!best) return [];
-    const hotVol = volPoint(best.v);
-    if (!hotVol) return [];
-    const linkedRsiRaw = rsis.find(v=>v.time===best.v.time);
-    const linkedRsi = linkedRsiRaw ? rsiPoint(linkedRsiRaw) : null;
-    if (!linkedRsi) return [];
-    const rsiDelta = currentRsi.value - linkedRsi.value;
-    const rsiTone = Math.abs(rsiDelta) < 1.5 ? 'gần như đi ngang' : rsiDelta > 0 ? 'cao hơn' : 'thấp hơn';
-    spVolRsiAssessment = 'Volume nổi bật ' + best.ratio.toFixed(1) + 'x SMA11 · RSI tại cột đó ' +
-      linkedRsi.value.toFixed(1) + ', RSI hiện tại ' + currentRsi.value.toFixed(1) + ' (' + rsiTone + ').';
-    const route = [currentVol, hotVol, linkedRsi, currentRsi];
-    const key = route.map(p=>String(p.time)+':'+p.kind).join('|');
-    if (key !== spVolRsiPatrol.routeKey) {
-      spVolRsiPatrol.routeKey = key;
-      spVolRsiPatrol.start = performance.now();
+    if(!best)return [];
+    const hotRaw=vols[best.i], hotVol=volPoint(hotRaw);
+    const linkedRaw=rsis.find(v=>v.time===hotRaw.time);
+    const linkedRsi=linkedRaw?rsiPoint(linkedRaw):null;
+    if(!hotVol||!linkedRsi)return [];
+    const pct=Math.round((best.ratio-1)*100);
+    const currentRatio=ratioAt(currentIndex), currentPct=Math.round((currentRatio-1)*100);
+    const hotTime=spVolRsiTimeLabel(hotRaw.time);
+    const linkedTone=linkedRsi.value>=70?'quá mua':linkedRsi.value<=30?'quá bán':
+      linkedRsi.value>=55?'nghiêng tăng':linkedRsi.value<=45?'nghiêng giảm':'trung tính';
+    const currentTone=currentRsi.value>=70?'đang ở vùng quá mua':currentRsi.value<=30?'đang ở vùng quá bán':
+      currentRsi.value>=55?'đang nghiêng tăng':currentRsi.value<=45?'đang nghiêng giảm':'đang ở vùng trung tính';
+    const volTone=pct>=100?'đột biến rất mạnh':pct>=50?'cao rõ rệt':pct>=20?'cao hơn nền':'không quá nổi bật';
+    const currentVolTone=currentPct>=100?'đột biến':currentPct>=50?'cao rõ':currentPct>=20?'nhỉnh hơn nền':'gần mức trung bình';
+    spVolRsiAssessment='Volume gần nhất '+(currentPct>=0?'+':'')+currentPct+'% so với SMA11 ('+currentVolTone+'), RSI hiện tại '+currentRsi.value.toFixed(1)+' '+currentTone+'. Cột Volume nổi bật '+(pct>=0?'+':'')+pct+'% tại '+hotTime+' ('+volTone+'); RSI cùng thời điểm '+linkedRsi.value.toFixed(1)+' ('+linkedTone+').';
+    const route=[
+      {...currentVol,label:'VOL hiện tại '+(currentPct>=0?'+':'')+currentPct+'% · '+spVolRsiTimeLabel(vols[currentIndex].time),assessment:'Volume hiện tại '+(currentPct>=0?'+':'')+currentPct+'% so với SMA11 · '+currentVolTone+'.'},
+      {...hotVol,label:'VOL '+(pct>=0?'+':'')+pct+'% · '+hotTime,assessment:'Volume '+(pct>=0?'+':'')+pct+'% so với SMA11 · '+volTone+' · '+hotTime+'.'},
+      {...linkedRsi,label:'RSI '+linkedRsi.value.toFixed(1)+' · '+hotTime,assessment:'RSI tại thời điểm Volume nổi bật là '+linkedRsi.value.toFixed(1)+' · '+linkedTone+'.'},
+      {...currentRsi,label:'RSI hiện tại '+currentRsi.value.toFixed(1),assessment:'RSI hiện tại '+currentRsi.value.toFixed(1)+' · '+currentTone+'.'}
+    ];
+    const key=route.map(p=>String(p.time)+':'+p.kind+':'+p.value).join('|');
+    if(key!==spVolRsiPatrol.routeKey){
+      spVolRsiPatrol.routeKey=key;
+      spVolRsiPatrol.start=performance.now();
     }
     return route;
   } catch (_) { return []; }
 }
+function spVolRsiBindDrag(stage) {
+  if(spVolRsiPatrol.dragBound)return;
+  spVolRsiPatrol.dragBound=true;
+  const begin=e=>{
+    if(!e.target.closest('#priceChart, #rsiChart')||e.button>0)return;
+    spVolRsiPatrol.paused=true;
+    spVolRsiPatrol.resumePending=false;
+    spVolRsiPatrol.anchor={x:spVolRsiPatrol.lastX,y:spVolRsiPatrol.lastY};
+  };
+  const end=()=>{
+    if(!spVolRsiPatrol.paused)return;
+    spVolRsiPatrol.paused=false;
+    spVolRsiPatrol.resumePending=true;
+    spVolRsiPatrol.lastBuild=0;
+  };
+  stage.addEventListener('pointerdown',begin,true);
+  window.addEventListener('pointerup',end,true);
+  window.addEventListener('pointercancel',end,true);
+}
 function spVolumeRsiPatrolTick(now) {
-  spVolRsiPatrol.raf = 0;
-  const stage = document.querySelector('.chart-stage');
-  const panel = $('spiderScanner');
-  if (!stage || !panel || panel.hidden || document.hidden) {
-    if (spVolRsiPatrol.canvas) { spVolRsiPatrol.canvas.remove(); spVolRsiPatrol.canvas=null; }
-    spVolRsiPatrol.raf = requestAnimationFrame(spVolumeRsiPatrolTick);
-    return;
+  spVolRsiPatrol.raf=0;
+  const stage=document.querySelector('.chart-stage'), panel=$('spiderScanner');
+  if(!stage||!panel||panel.hidden||document.hidden){
+    if(spVolRsiPatrol.canvas){spVolRsiPatrol.canvas.remove();spVolRsiPatrol.canvas=null;}
+    spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);return;
   }
-  spVolRsiPatrol.raf = requestAnimationFrame(spVolumeRsiPatrolTick);
-  if (!spVolRsiPatrol.route.length || now - spVolRsiPatrol.lastBuild >= 700) {
-    spVolRsiPatrol.route = spVolRsiBuildRoute(stage);
-    spVolRsiPatrol.lastBuild = now;
+  spVolRsiBindDrag(stage);
+  spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);
+  if(spVolRsiPatrol.paused)return;
+  if(!spVolRsiPatrol.route.length||now-spVolRsiPatrol.lastBuild>=700){
+    const next=spVolRsiBuildRoute(stage);
+    if(next.length>=4){
+      if(spVolRsiPatrol.resumePending&&spVolRsiPatrol.anchor){
+        next[0]={...next[0],x:spVolRsiPatrol.anchor.x,y:spVolRsiPatrol.anchor.y};
+        spVolRsiPatrol.start=now;
+      }
+      spVolRsiPatrol.route=next;
+      spVolRsiPatrol.resumePending=false;
+      spVolRsiPatrol.anchor=null;
+    }
+    spVolRsiPatrol.lastBuild=now;
   }
-  const route = spVolRsiPatrol.route;
-  if (route.length < 4) return;
-  let canvas = spVolRsiPatrol.canvas;
-  if (!canvas || !canvas.isConnected) {
-    canvas = document.createElement('canvas');
-    canvas.id = 'spiderVolumeRsiFx';
+  const route=spVolRsiPatrol.route;
+  if(route.length<4)return;
+  let canvas=spVolRsiPatrol.canvas;
+  if(!canvas||!canvas.isConnected){
+    canvas=document.createElement('canvas');canvas.id='spiderVolumeRsiFx';
     canvas.setAttribute('aria-hidden','true');
     canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;z-index:43;pointer-events:none;overflow:visible';
-    stage.appendChild(canvas);
-    spVolRsiPatrol.canvas=canvas;
+    stage.appendChild(canvas);spVolRsiPatrol.canvas=canvas;
   }
-  const w=Math.max(1,stage.clientWidth), h=Math.max(1,stage.clientHeight);
-  const dpr=Math.min(2,window.devicePixelRatio||1);
-  if (canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)) {
-    canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
-  }
-  const ctx=canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.clearRect(0,0,w,h);
-  const phases=[], stopMs=820;
+  const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight),dpr=Math.min(2,window.devicePixelRatio||1);
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
+  const ctx=canvas.getContext('2d');if(!ctx)return;
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  // Tốc độ 78 px/s và kích thước 7.5px đồng nhất với nhện Pivot.
+  const phases=[],stopMs=4000;
   let cycle=0;
-  for(let i=0;i<route.length;i++) {
-    const a=route[i], b=route[(i+1)%route.length];
-    const distance=Math.hypot(b.x-a.x,b.y-a.y);
-    const travel=Math.max(650,distance/78*1000);
-    phases.push({kind:'move',from:a,to:b,duration:travel,index:i});
-    cycle+=travel;
-    phases.push({kind:'stop',point:b,duration:stopMs,index:(i+1)%route.length});
-    cycle+=stopMs;
+  for(let i=0;i<route.length;i++){
+    const from=route[i],to=route[(i+1)%route.length],distance=Math.hypot(to.x-from.x,to.y-from.y);
+    const travel=Math.max(1800,Math.min(3200,distance/78*1000));
+    phases.push({kind:'move',from,to,duration:travel,index:i});cycle+=travel;
+    phases.push({kind:'stop',point:to,duration:stopMs,index:(i+1)%route.length});cycle+=stopMs;
   }
   const elapsed=Math.max(0,now-spVolRsiPatrol.start)%cycle;
-  let t=elapsed, phase=phases[phases.length-1];
+  let t=elapsed,phase=phases[phases.length-1];
   for(const p of phases){if(t<p.duration){phase=p;break;}t-=p.duration;}
-  let x,y,angle=0,moving=false;
+  let x,y,angle=0,moving=false,showText=false,assessment='';
   if(phase.kind==='move'){
     const q=Math.max(0,Math.min(1,t/phase.duration));
     x=phase.from.x+(phase.to.x-phase.from.x)*q;
     y=phase.from.y+(phase.to.y-phase.from.y)*q;
-    angle=Math.atan2(phase.to.y-phase.from.y,phase.to.x-phase.from.x);
-    moving=true;
-  } else {
-    x=phase.point.x; y=phase.point.y;
+    angle=Math.atan2(phase.to.y-phase.from.y,phase.to.x-phase.from.x);moving=true;
+  }else{
+    x=phase.point.x;y=phase.point.y;
     const next=route[(phase.index+1)%route.length];
     angle=Math.atan2(next.y-y,next.x-x);
-    // Mỗi điểm dừng: vòng sáng lan ra và các tia lóe ngắn.
-    const q=t/phase.duration, radius=5+q*18;
-    ctx.save();
-    ctx.globalAlpha=1-q;
-    ctx.strokeStyle='#c4b5fd'; ctx.lineWidth=1.5;
-    ctx.shadowColor='#a78bfa'; ctx.shadowBlur=10;
-    ctx.beginPath(); ctx.arc(x,y,radius,0,Math.PI*2); ctx.stroke();
-    ctx.globalAlpha=(1-q)*.85; ctx.lineWidth=1;
-    for(let k=0;k<8;k++){
-      const a=k*Math.PI/4, r1=radius+2, r2=radius+7;
-      ctx.beginPath();ctx.moveTo(x+Math.cos(a)*r1,y+Math.sin(a)*r1);
-      ctx.lineTo(x+Math.cos(a)*r2,y+Math.sin(a)*r2);ctx.stroke();
-    }
+    showText=true;assessment=phase.point.assessment||'';
+    // Mỗi điểm dừng 4 giây: hiệu ứng sáng và đánh giá tạm thời.
+    const q=t/phase.duration,radius=5+q*18;
+    ctx.save();ctx.globalAlpha=1-q;ctx.strokeStyle='#c4b5fd';ctx.lineWidth=1.5;
+    ctx.shadowColor='#a78bfa';ctx.shadowBlur=10;ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.stroke();
+    ctx.globalAlpha=(1-q)*.85;ctx.lineWidth=1;
+    for(let k=0;k<8;k++){const a=k*Math.PI/4,r1=radius+2,r2=radius+7;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*r1,y+Math.sin(a)*r1);ctx.lineTo(x+Math.cos(a)*r2,y+Math.sin(a)*r2);ctx.stroke();}
     ctx.restore();
   }
-  // Nhện cùng nguyên mẫu 3D/8 chân với các nhện hiện tại; chỉ dùng màu tím để phân biệt.
-  const bob=moving?Math.sin(now/55)*1.1:Math.sin(now/180)*.35;
-  spDrawMiniSpider(ctx,x,y+bob,7.5,'#a78bfa',now/65,angle);
+  const bob=moving?Math.sin(now/75)*.85:Math.sin(now/180)*.3;
+  // Nhãn chỉ hiện trong thời gian dừng, tự ẩn khi nhện bò tiếp.
+  if(showText&&assessment){
+    const label=phase.point.label||assessment;
+    ctx.save();ctx.font='600 10px system-ui, sans-serif';
+    const width=Math.min(w-16,Math.max(104,ctx.measureText(label).width+16));
+    const tx=Math.max(8,Math.min(w-width-8,x-width/2));
+    const ty=Math.max(20,Math.min(h-8,y-25));
+    ctx.fillStyle='rgba(12,20,34,.94)';ctx.strokeStyle='rgba(196,181,253,.9)';ctx.lineWidth=1;
+    ctx.beginPath();ctx.roundRect(tx,ty-15,width,22,6);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#eee8ff';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(label.slice(0,90),tx+width/2,ty-4,width-12);ctx.restore();
+  }
+  spVolRsiPatrol.lastX=x;spVolRsiPatrol.lastY=y;
+  // Dùng đúng kích thước và bộ vẽ nhện của Pivot, chỉ khác màu tím.
+  spDrawMiniSpider(ctx,x,y+bob,7.5,'#a78bfa',now/75,angle);
 }
 function spVolumeRsiPatrolStart() {
-  if (spVolRsiPatrol.raf) return;
+  if(spVolRsiPatrol.raf)return;
   spVolRsiPatrol.start=performance.now();
   spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);
 }
-
 function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0) {
   // Nhện 3 đốt chân, thân bóng 3D, mắt phát sáng; cùng bộ khớp với nhện bò trên tơ SL/TP.
   const k = r / 5.2;
