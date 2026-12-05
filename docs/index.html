@@ -5410,7 +5410,8 @@ async function load(forceNetwork = false) {
     const serverHasEnough = !!serverStatus && Number(serverStatus.stored_count) >= requiredBars;
     const receivedBars = Array.isArray(data.candles) ? data.candles.length : 0;
     const lastRecoveryAt = lastFullCandleRecoveryAt.get(cacheKey) || 0;
-    if (serverHasEnough && receivedBars < requiredBars && Date.now() - lastRecoveryAt >= 300000) {
+    const stillViewingThisChart = $('symbol').value === symbol && $('tf').value === tf && seq >= appliedSeq;
+    if (stillViewingThisChart && serverHasEnough && receivedBars < requiredBars && Date.now() - lastRecoveryAt >= 300000) {
       lastFullCandleRecoveryAt.set(cacheKey, Date.now());
       try {
         const fullUrl = API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol)
