@@ -2215,9 +2215,6 @@ function startSpiderZigZagPatrol(bars) {
   svg.replaceChildren(patrolTrail, preyGlow, preyCore, preyTag, spider);
 
   let lastPaintAt = 0;
-  // null = đang chạy; số = thời điểm bắt đầu kéo thang giá.
-  // Trong lúc kéo, giữ nguyên toàn bộ SVG hiện tại và chỉ đóng băng đồng hồ tuần tra.
-  let patrolPauseStarted = null;
   let route = [];
   let routeKey = '';
   let routeLength = 0;
