@@ -21,33 +21,7 @@ function spApplySize() {
   document.documentElement.style.setProperty('--sp-size', spSize());
   document.querySelectorAll('.sp-size').forEach(el => el.setAttribute('transform', 'scale(' + spSize() + ')'));
 }
-function spStoreLocal() { try { localStorage.setItem(SP_OPT_KEY, JSON.stringify(spOptions)); } catch (_) {} }
-let spCloudSave = null, spCloudTimer = 0, spRefreshPicker = null;
-function spSaveOptions() {
-  spOptions.updatedAt = Date.now();
-  spStoreLocal();
-  spQueueCloudSave();
-}
-// Gom các lần đổi liên tiếp (kéo thanh kích thước) thành một lần ghi
-function spQueueCloudSave() {
-  clearTimeout(spCloudTimer);
-  if (spCloudSave) spCloudTimer = setTimeout(() => spCloudSave && spCloudSave(spCloudData()), 600);
-}
-function spCloudData() {
-  return { skin: spOptions.skin, fx: !!spOptions.fx, auto: !!spOptions.auto, size: spSize(), updatedAt: spOptions.updatedAt || 0 };
-}
-// spider-sync.js gọi: đặt hàm ghi lên mây (null = ngắt đồng bộ)
-function spSetCloudSave(save) { spCloudSave = save; clearTimeout(spCloudTimer); }
-// spider-sync.js gọi mỗi khi đọc được dữ liệu trên mây (null = trên mây chưa có gì). Bản mới hơn thắng.
-function spReceiveCloud(data) {
-  if (!data || (spOptions.updatedAt || 0) > (data.updatedAt || 0)) { spQueueCloudSave(); return; }
-  if ((data.updatedAt || 0) === (spOptions.updatedAt || 0) && spOptions.updatedAt) return;
-  ['skin', 'fx', 'auto', 'size', 'updatedAt'].forEach(k => { if (data[k] !== undefined) spOptions[k] = data[k]; });
-  spStoreLocal();
-  spAutoSkin = spOptions.auto ? SP_AUTO_SKINS[spTradeState()] || null : null;
-  spApplyOptions();
-  if (spRefreshPicker) spRefreshPicker();
-}
+function spSaveOptions() { try { localStorage.setItem(SP_OPT_KEY, JSON.stringify(spOptions)); } catch (_) {} }
 
 // Chân theo từng loài. Mỗi hàm trả về [gốc, khớp 1, khớp 2, bàn chân] (8 số) hoặc null nếu ô đó không có chân.
 // k = 0..3 (trước -> sau), side = ±1, sw = độ đưa chân, lift = nhấc chân. Đầu con vật hướng về +x.
@@ -963,10 +937,6 @@ function spMountSettingsPicker() {
     new MutationObserver(() => { if (dialog.open && !raf) raf = requestAnimationFrame(frame); })
       .observe(dialog, { attributes: true, attributeFilter: ['open'] });
   }
-  spRefreshPicker = () => {
-    fx.checked = !!spOptions.fx; auto.checked = !!spOptions.auto;
-    size.value = Math.round(spSize() * 100); showSize(); paint(performance.now());
-  };
   paint(performance.now());
 }
 
