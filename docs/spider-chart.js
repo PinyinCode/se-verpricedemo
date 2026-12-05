@@ -3242,6 +3242,34 @@ function spSltpTick(now) {
       spSltpWaves(ctx, fx, end.y, now, spSltp.level, rgb, null, 1);
     }
   }
+  if (item) spSltpOldBox(ctx, stage, item);
+}
+
+// Ô SL/TP cũ: trong lúc kéo vẫn giữ lại ở mức giá cũ, chỉ mờ đi
+const SP_OLD_BOX_ALPHA = 0.4;   // độ rõ của ô cũ: 0 = ẩn, 1 = rõ hẳn
+function spSltpOldBox(ctx, stage, item) {
+  const g = spGeo.find(i => i.ticket === String(item.ticketId) && i.key === item.key);
+  if (!g) return;
+  const oldY = candleSeries.priceToCoordinate(g.lvl);
+  if (!Number.isFinite(oldY)) return;
+  // Ô mới còn đè lên ô cũ thì không vẽ, tránh chồng chữ
+  const newY = candleSeries.priceToCoordinate(Number(item.currentPrice));
+  if (item.moved && Number.isFinite(newY) && Math.abs(newY - oldY) < 16) return;
+  const s = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
+  const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
+  const width = Math.max(30, Math.min(58, psw - 2));
+  const x = host.left - s.left + host.width - psw / 2;
+  const y = host.top - s.top + oldY;
+  ctx.save();
+  ctx.globalAlpha = SP_OLD_BOX_ALPHA;
+  ctx.fillStyle = 'rgb(' + SP_SLTP_RGB[g.key] + ')';
+  ctx.fillRect(x - width / 2, y - 8, width, 16);
+  ctx.fillStyle = '#06121f';
+  ctx.font = '800 10px system-ui,sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(g.key.toUpperCase() + (g.moneyText ? ' ' + g.moneyText : ''), x, y, width - 5);
+  ctx.restore();
 }
 
 // Sóng năng lượng: quầng sáng + vòng lan + tia điện. radius != null: một vòng đơn
