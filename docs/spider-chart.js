@@ -2724,7 +2724,9 @@ function spProbeEnsureUi() {
     const pulse = document.createElementNS(NS, 'circle'); pulse.setAttribute('class', 'pr-pulse'); pulse.setAttribute('r', '5');
     const thread = document.createElementNS(NS, 'path'); thread.setAttribute('class', 'pr-thread');
     const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'pr-spider');
-    const parts = spSpiderParts(g);
+    // Probe dùng đúng bộ hình nhện radar, nhưng khai báo màu tường minh để không rơi về fill đen ngoài #spiderWebFx.
+    g.innerHTML = spSpiderMarkup({ legStroke: '#bfdbfe', abdFill: '#60a5fa', headFill: '#93c5fd' });
+    const parts = { legs: [...g.querySelectorAll('.sp-fem')], tibs: [...g.querySelectorAll('.sp-tibx')] };
     svg.append(guide, thread, pulse, g);
     stage.appendChild(svg);
     spProbe.svg = svg; spProbe.g = g; spProbe.legs = parts.legs; spProbe.tibs = parts.tibs; spProbe.thread = thread; spProbe.guide = guide; spProbe.pulse = pulse;
@@ -3005,8 +3007,8 @@ function spProbeFrame(now) {
   }
   spProbe.vx += ((spProbe.dragging ? spProbe.vxT || 0 : (spProbe.parked ? Math.cos(now/1000*.82)*18 : 0)) - spProbe.vx) * Math.min(1, dt * 8);
   const tilt = Math.max(-28, Math.min(28, spProbe.vx * 0.12));
-  // Scale nhỏ, tương đương nhện gốc trên chart.
-  spProbe.g.setAttribute('transform', 'translate(' + spProbe.x.toFixed(1) + ' ' + spProbe.y.toFixed(1) + ') rotate(' + tilt.toFixed(1) + ') rotate(90) scale(2.7)');
+  // Giữ kích thước nhỏ như nhện radar gốc; không phóng đại probe.
+  spProbe.g.setAttribute('transform', 'translate(' + spProbe.x.toFixed(1) + ' ' + spProbe.y.toFixed(1) + ') rotate(' + tilt.toFixed(1) + ') rotate(90) scale(1.0)');
   spSvgLegs(spProbe.legs, spProbe.tibs, spProbe.phase, spProbe.dragging ? 0.62 : 0.42, true);
   const mx = (spProbe.ax + spProbe.x) / 2, my = Math.max(spProbe.ay, spProbe.y) + 14 + Math.min(40, Math.hypot(spProbe.x - spProbe.ax, spProbe.y - spProbe.ay) * 0.08);
   spProbe.thread.setAttribute('d', 'M' + spProbe.ax.toFixed(1) + ' ' + spProbe.ay.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + spProbe.x.toFixed(1) + ' ' + (spProbe.y - 6).toFixed(1));
