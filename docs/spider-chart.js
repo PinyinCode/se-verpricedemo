@@ -2942,14 +2942,21 @@ function spProbeAnalyzeOverview() {
   else if ((trend === 'tăng' && rsiNow != null && rsiNow < 48) || (trend === 'giảm' && rsiNow != null && rsiNow > 52)) agreement = 'giá và RSI đang bất đồng, động lượng cần xác nhận';
   const volText = volRatio > 0 ? volRatio.toFixed(2) + '× so với 20 nến trước' : 'chưa đủ volume';
   const rsiText = rsiNow == null ? 'RSI chưa có' : 'RSI ' + rsiNow.toFixed(1) + (rsiDelta == null ? '' : (rsiDelta >= 0 ? ' (động lượng +' : ' (động lượng ') + rsiDelta.toFixed(1) + ')');
-  const line1 = 'Xu hướng ' + trend + ' · ' + structure + ' · biên ' + (netPct >= 0 ? '+' : '') + netPct.toFixed(2) + '%';
-  const line2 = 'Volume ' + volState + ' ' + volText + ', ' + volSide + ' · ' + rsiText + ' (' + rsiState + ')';
-  const line3 = agreement + ' · ' + divergence;
+  const line1 = 'Xu hướng ' + trend + ' · ' + structure + ' · ' + (netPct >= 0 ? '+' : '') + netPct.toFixed(2) + '%';
+  const volShort = volRatio > 0 ? volRatio.toFixed(1) + '×' : 'n/a';
+  const rsiShort = rsiNow == null ? 'n/a' : rsiNow.toFixed(0) + (rsiDelta == null ? '' : (rsiDelta >= 1 ? ' ↑' : rsiDelta <= -1 ? ' ↓' : ' →'));
+  const agreeShort = agreement.includes('cùng nghiêng tăng') ? 'đồng thuận tăng'
+    : agreement.includes('cùng nghiêng giảm') ? 'đồng thuận giảm'
+    : agreement.includes('tích lũy') ? 'đang tích lũy'
+    : agreement.includes('bất đồng') ? 'giá/RSI bất đồng' : 'chưa đồng thuận';
+  const sideShort = upVol > downVol * 1.18 ? 'nến tăng trội' : downVol > upVol * 1.18 ? 'nến giảm trội' : 'hai phía cân bằng';
+  const divShort = near ? (String(near.s.direction).toUpperCase() === 'BUY' ? ' · phân kỳ tăng' : ' · phân kỳ giảm') : '';
+  const line2 = 'Vol ' + volShort + ' (' + volState + ', ' + sideShort + ') · RSI ' + rsiShort + ' ' + rsiState + ' · ' + agreeShort + divShort;
   return {
     zone: 'overview',
     title: sym + ' ' + tf + ' · TỔNG QUAN THỊ TRƯỜNG',
-    lines: [line1, line2, line3],
-    sum: line3,
+    lines: [line1, line2],
+    sum: line2,
     key: sym + '|' + tf + '|' + last.time + '|' + trend + '|' + Math.round(rsiNow || 0) + '|' + Math.round(volRatio * 10),
     hot: volRatio >= 1.5 || (rsiNow != null && (rsiNow >= 70 || rsiNow <= 30)) || !!near
   };
@@ -2961,7 +2968,7 @@ function spProbeRenderBubble(a, instant) {
   const state = panel && panel.querySelector('.sp-state');
   const mood = panel && panel.querySelector('.sp-mood');
   const title = String(a.title || 'NHỆN THÁM HIỂM').replace(/^[^A-Z0-9]+/i, '');
-  const detail = (a.lines || []).map(x => String(x).replace(/<[^>]*>/g, '')).slice(0, 3).join(' · ');
+  const detail = (a.lines || []).map(x => String(x).replace(/<[^>]*>/g, '')).slice(0, 2).join(' · ');
   spProbe.chatTitle = title.toUpperCase();
   spProbe.chatText = detail || String(a.sum || 'Đang rà soát vùng dữ liệu');
   if (state) state.textContent = spProbe.chatTitle;
