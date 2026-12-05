@@ -4,7 +4,7 @@
 //| Auto-syncs symbols from Market Watch without re-selecting hidden.|
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.59"
+#property version "1.60"
 
 #include <Trade\Trade.mqh>
 
