@@ -97,6 +97,11 @@ button.locked{background:rgba(251,191,36,.14);border-color:var(--amber);color:#f
 .chart-head{min-height:50px;padding:7px 10px;background:linear-gradient(180deg,#142239,#101b2c)}
 .chart-pickers,.chart-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
 .chart-pickers strong{font-size:14px;margin-right:4px;letter-spacing:.2px}
+.candle-load-status{display:inline-flex;align-items:center;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 9px/1.2 ui-monospace,SFMono-Regular,monospace;color:#fbbf24;letter-spacing:0}
+.candle-load-status.complete{color:#27c995}
+.candle-load-status.missing{color:#fbbf24}
+.candle-load-status.empty{color:#f06b7e}
+@media(max-width:600px){.chart-pickers strong{font-size:12px}.candle-load-status{max-width:76px;font-size:8px}}
 .chart-pickers select{min-width:80px;padding:6px 9px}
 .chart-actions{margin-left:auto;flex:1 1 auto;justify-content:space-between;gap:8px;background:transparent}
 .chart-actions-primary,.chart-actions-tools{display:flex;align-items:center;gap:6px;min-width:0;background:transparent}
@@ -1497,6 +1502,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
             <div class="panel-head chart-head">
               <div class="chart-pickers">
                 <strong id="chartTitle">EURUSD · M15</strong>
+                <span id="candleLoadStatus" class="candle-load-status" aria-live="polite" title="Trạng thái tải lịch sử nến">Đang kiểm tra nến</span>
                 <select id="symbol">
                   <option>EURUSD</option>
                   <option>GBPUSD</option>
@@ -5269,13 +5275,79 @@ async function syncD1Option() {
   } catch (_) {} // lỗi mạng: giữ nguyên danh sách khung
 }
 
+const candleLoadStatusMap = new Map();
+let lastCandleStatusFetchAt = 0;
+let currentChartBarsCount = 0;
+
+function renderCandleLoadStatus(symbol = $('symbol').value, tf = $('tf').value) {
+  const el = $('candleLoadStatus');
+  if (!el) return;
+  const item = candleLoadStatusMap.get(symbol + '|' + tf);
+  const required = tf === 'D1' ? 10 : 500;
+  if (!item) {
+    el.textContent = 'Chưa có dữ liệu';
+    el.className = 'candle-load-status empty';
+    el.title = symbol + ' ' + tf + ': server chưa ghi nhận lịch sử nến';
+    return;
+  }
+  const count = Number(item.stored_count) || 0;
+  if (count >= required) {
+    el.textContent = '✓ Đủ ' + count + ' nến';
+    el.className = 'candle-load-status complete';
+  } else if (count > 0) {
+    el.textContent = 'Thiếu ' + count + '/' + required;
+    el.className = 'candle-load-status missing';
+  } else {
+    el.textContent = 'Chưa có nến';
+    el.className = 'candle-load-status empty';
+  }
+  el.title = symbol + ' ' + tf + ': server ' + count + '/' + required
+    + ' nến tối thiểu; chart đang hiển thị ' + currentChartBarsCount + ' nến'
+    + (item.cache_count == null ? '; RAM chưa nạp' : '; RAM ' + item.cache_count + ' nến');
+}
+
+async function refreshCandleStatusList(force = false) {
+  if (!apiAccessGranted || document.hidden) return;
+  const now = Date.now();
+  if (!force && now - lastCandleStatusFetchAt < 60000) return;
+  lastCandleStatusFetchAt = now;
+  try {
+    const response = await apiFetch(API_BASE + '/api/mt5/candles/status', { cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    if (!data || !Array.isArray(data.items)) return;
+    candleLoadStatusMap.clear();
+    data.items.forEach(item => {
+      candleLoadStatusMap.set(item.symbol + '|' + item.timeframe, item);
+    });
+    const select = $('symbol');
+    [...select.options].forEach(option => {
+      const symbol = option.value;
+      const m15 = candleLoadStatusMap.get(symbol + '|M15');
+      const h1 = candleLoadStatusMap.get(symbol + '|H1');
+      const m15Ok = !!m15 && Number(m15.stored_count) >= 500;
+      const h1Ok = !!h1 && Number(h1.stored_count) >= 500;
+      const known = !!m15 || !!h1;
+      const mark = m15Ok && h1Ok ? ' ✓' : known ? ' !' : ' …';
+      option.textContent = symbol + mark;
+      option.title = 'M15: ' + (m15 ? m15.stored_count + '/500' : 'chưa có')
+        + ' · H1: ' + (h1 ? h1.stored_count + '/500' : 'chưa có');
+    });
+    renderCandleLoadStatus();
+  } catch (_) {
+    // Keep the last known status; a temporary status-query failure must not block chart loading.
+  }
+}
+
 async function load(forceNetwork = false) {
   if (!apiAccessGranted) {
     $('feedState').textContent = 'Nhập API key để tải dữ liệu';
     return;
   }
   const symbol = $('symbol').value, tf = $('tf').value;
+  void refreshCandleStatusList();
   $('chartTitle').textContent = symbol + ' · ' + tf;
+  renderCandleLoadStatus(symbol, tf);
   $('feedState').textContent = 'Đang tải...';
   const seq = ++loadSeq;
   try {
@@ -5355,6 +5427,8 @@ async function load(forceNetwork = false) {
     const bars = (data.candles || []).map(c => ({
       time: Number(c.time), open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close), volume: Number(c.volume ?? 0),
     }));
+    currentChartBarsCount = bars.length;
+    renderCandleLoadStatus(symbol, tf);
     volumeProfileBars = bars;
     if (bars.length) latestMarketPrice = bars[bars.length - 1].close;
 
