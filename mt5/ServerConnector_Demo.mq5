@@ -1142,7 +1142,7 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    {
       int serverCount = (int)StringToInteger(JsonValue(response, "stored_count"));
       int serverCacheCount = (int)StringToInteger(JsonValue(response, "cache_count"));
-      if(copied < want || serverCount < validCount || serverCacheCount < validCount)
+      if(validCount < want || serverCount < validCount || serverCacheCount < validCount)
       {
          Print("[CHART FEED] History incomplete ",symbol," ",tfText,
                ": MT5=",copied,"/",want,
