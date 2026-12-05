@@ -5291,7 +5291,10 @@ function renderCandleLoadStatus(symbol = $('symbol').value, tf = $('tf').value) 
     return;
   }
   const count = Number(item.stored_count) || 0;
-  if (count >= required) {
+  if (count >= required && currentChartBarsCount >= 0 && currentChartBarsCount < required) {
+    el.textContent = 'Chart thiếu ' + currentChartBarsCount + '/' + required;
+    el.className = 'candle-load-status missing';
+  } else if (count >= required) {
     el.textContent = '✓ Đủ ' + count + ' nến';
     el.className = 'candle-load-status complete';
   } else if (count > 0) {
@@ -5345,6 +5348,7 @@ async function load(forceNetwork = false) {
     return;
   }
   const symbol = $('symbol').value, tf = $('tf').value;
+  currentChartBarsCount = -1;
   void refreshCandleStatusList();
   $('chartTitle').textContent = symbol + ' · ' + tf;
   renderCandleLoadStatus(symbol, tf);
