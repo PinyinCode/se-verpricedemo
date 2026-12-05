@@ -64,6 +64,7 @@ int   g_chartCursor = 0;
 ulong g_candleFullMs[];
 ulong g_candleRetryMs[];
 ulong g_candleFastMs[];
+long  g_candleGapFrom[];
 string g_candleFullDigests[];
 string g_lastScanPayload = "";
 string g_lastTodaySignalsPayload = "";
@@ -1019,6 +1020,8 @@ int FindCandleCacheIndex(string key)
    g_candleRetryMs[n] = 0;
    ArrayResize(g_candleFastMs, n+1);
    g_candleFastMs[n] = 0;
+   ArrayResize(g_candleGapFrom, n+1);
+   g_candleGapFrom[n] = 0;
    ArrayResize(g_candleFullDigests, n+1);
    g_candleFullDigests[n] = "";
    g_candleKeys[n] = key;
@@ -1048,6 +1051,8 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
       return true;
 
    int want;
+   bool gapRepair = (g_candleGapFrom[cacheIdx] > 0 && !initialFull);
+   int startPos = 0;
    if(period == PERIOD_D1)
    {
       // D1 is only used by the compact daily-candle panel; avoid sending
@@ -1067,9 +1072,24 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
          : MathMax(2, MathMin(200, FastCandleBars));
    }
 
+   if(gapRepair)
+   {
+      int shift = iBarShift(symbol, period, (datetime)g_candleGapFrom[cacheIdx], false);
+      if(shift > 1)
+      {
+         startPos = shift - 1;
+         want = MathMin(1000, shift);
+      }
+      else
+      {
+         g_candleGapFrom[cacheIdx] = 0;
+         gapRepair = false;
+      }
+   }
+
    MqlRates rates[];
    ArraySetAsSeries(rates,false);
-   int copied = CopyRates(symbol, period, 0, want, rates);
+   int copied = CopyRates(symbol, period, startPos, want, rates);
    if(copied < 2) return false;
 
    int priceDigits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
@@ -1101,7 +1121,7 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
                                 validCount, (int)lastBar.time, lastBar.open, lastBar.high,
                                 lastBar.low, lastBar.close, (long)lastBar.tick_volume);
 
-   if(!forceFull && digest == g_candleDigests[cacheIdx])
+   if(!forceFull && !gapRepair && digest == g_candleDigests[cacheIdx])
       return true;
    // Full resync dinh ky: neu thi truong dung (nen cuoi khong doi tu lan full truoc) thi bo qua
    if(forceFull && g_candleFullDigests[cacheIdx] == digest && !ResendDue(g_candleFullMs[cacheIdx]))
@@ -1135,6 +1155,29 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    }
 
    g_candleDigests[cacheIdx] = digest;
+   if(gapRepair)
+   {
+      int remainingShift = iBarShift(symbol, period, (datetime)g_candleGapFrom[cacheIdx], false);
+      if(remainingShift > copied)
+         g_candleGapFrom[cacheIdx] = (long)rates[copied-1].time;
+      else
+         g_candleGapFrom[cacheIdx] = 0;
+   }
+   else if(!forceFull)
+   {
+      int marker = StringFind(response, "\\\"previous_latest_time\\\":");
+      if(marker >= 0)
+      {
+         int colon = StringFind(response, ":", marker);
+         long serverLatest = (colon >= 0 ? (long)StringToInteger(StringSubstr(response, colon+1)) : 0);
+         if(serverLatest > 0)
+         {
+            int serverShift = iBarShift(symbol, period, (datetime)serverLatest, false);
+            if(serverShift > MathMax(5, FastCandleBars + 2))
+               g_candleGapFrom[cacheIdx] = serverLatest;
+         }
+      }
+   }
    g_candleBatchCount++;
    if(!forceFull) g_candleFastMs[cacheIdx] = GetTickCount64();
    else g_candleFullDigests[cacheIdx] = digest;
