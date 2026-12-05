@@ -4,7 +4,7 @@
 //| Auto-syncs symbols from Market Watch without re-selecting hidden.|
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.60"
+#property version "1.61"
 
 #include <Trade\Trade.mqh>
 
@@ -268,7 +268,7 @@ void RenderConnectionComment()
       statusLabel = "MT5 DISCONNECTED";
 
    string txt =
-      "=== SERVER CONNECTOR v1.59 ===\n" +
+      "=== SERVER CONNECTOR v1.61 ===\n" +
       StringFormat("Trang thai : %s (MT5:%s | HTTP:%d)\n",
                    statusLabel, mt5Conn ? "OK" : "MAT KET NOI", g_lastConnHttp) +
       StringFormat("Consumer   : %s | Server: %s\n", ConsumerId, ServerBaseURL) +
@@ -422,20 +422,18 @@ void BufferAllTicks()
    }
 }
 
-void FlushBufferedTicks()
+// Gom cac tick dang cho gui. Tra ve chuoi JSON items ("" neu khong co) va danh sach chi so.
+string CollectDirtyTicksJson(int &chosenIndices[])
 {
-   if(!EnableFastTickPush || g_netBusy) return;
-
-   ResetDailyCountersIfNeeded();
+   ArrayResize(chosenIndices, 0);
+   if(!EnableFastTickPush) return "";
 
    ulong nowMs = GetTickCount64();
    int flushCadence = MathMax(50, TickFlushIntervalMs);
-   if(nowMs - g_lastTickFlushMs < (ulong)flushCadence) return;
+   if(nowMs - g_lastTickFlushMs < (ulong)flushCadence) return "";
 
    int minGap = MathMax(50, FastTickMinMs);
    string itemsJson = "";
-   int chosenIndices[];
-   ArrayResize(chosenIndices, 0);
 
    for(int i=0; i<ArraySize(g_bufSym); i++)
    {
@@ -459,22 +457,39 @@ void FlushBufferedTicks()
       ArrayResize(chosenIndices, k+1);
       chosenIndices[k] = i;
    }
+   return itemsJson;
+}
 
-   if(ArraySize(chosenIndices) == 0) return;
-
+void MarkTicksSent(int &chosenIndices[])
+{
+   ulong nowMs = GetTickCount64();
    g_lastTickFlushMs = nowMs;
+   g_tickBatchCount += (ulong)ArraySize(chosenIndices);
+   for(int j=0; j<ArraySize(chosenIndices); j++)
+   {
+      int idx = chosenIndices[j];
+      g_bufDirty[idx] = false;
+      g_bufLastSentMs[idx] = nowMs;
+   }
+}
+
+// Tick rieng le: chi dung khi chu ky nay khong co request nen nao de gui kem
+void FlushBufferedTicks()
+{
+   if(!EnableFastTickPush || g_netBusy) return;
+
+   ResetDailyCountersIfNeeded();
+
+   int chosenIndices[];
+   string itemsJson = CollectDirtyTicksJson(chosenIndices);
+   if(itemsJson == "") return;
+
    string body = "{\"ticks\":[" + itemsJson + "]}";
    string resp;
    int status = 0;
    if(HttpRequest("POST", "/api/mt5/ticks/batch", body, resp, status, 900, false))
    {
-      g_tickBatchCount += (ulong)ArraySize(chosenIndices);
-      for(int j=0; j<ArraySize(chosenIndices); j++)
-      {
-         int idx = chosenIndices[j];
-         g_bufDirty[idx] = false;
-         g_bufLastSentMs[idx] = nowMs;
-      }
+      MarkTicksSent(chosenIndices);
       RenderConnectionComment();
    }
 }
@@ -1169,10 +1184,15 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
 
    string askJson="";
    if(askPrice>0.0)
-      askJson=StringFormat(",\"ask\":%.10f,\"ask_price\":%.10f",askPrice,askPrice);
+      askJson=StringFormat(",\"ask\":%.*f",digits,askPrice);
 
-   string body=StringFormat("{\"symbol\":\"%s\",\"timeframe\":\"%s\",\"digits\":%d,\"tick_size\":%.10f,\"tick_value\":%.10f,\"volume_min\":%.8f,\"volume_max\":%.8f,\"volume_step\":%.8f%s,\"candles\":%s}",
-      JsonEscape(symbol),JsonEscape(tfText),digits,tickSize,tickValue,volumeMin,volumeMax,volumeStep,askJson,candles);
+   // Gui kem tick dang cho trong cung request (tiet kiem 1 request + header HTTP)
+   int tickIdx[];
+   string tickItems = CollectDirtyTicksJson(tickIdx);
+   string tickPart = (tickItems != "") ? (",\"ticks\":[" + tickItems + "]") : "";
+
+   string body=StringFormat("{\"symbol\":\"%s\",\"timeframe\":\"%s\",\"digits\":%d,\"tick_size\":%.10f,\"tick_value\":%.10f,\"volume_min\":%.8f,\"volume_max\":%.8f,\"volume_step\":%.8f%s,\"candles\":%s%s}",
+      JsonEscape(symbol),JsonEscape(tfText),digits,tickSize,tickValue,volumeMin,volumeMax,volumeStep,askJson,candles,tickPart);
 
    string response; int status;
    bool posted=HttpRequest("POST","/api/mt5/candles",body,response,status,2200);
@@ -1184,6 +1204,7 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
       return false;
    }
 
+   if(tickItems != "") MarkTicksSent(tickIdx);
    g_candleDigests[cacheIdx] = digest;
    if(period == PERIOD_M15 && !gapRepair)
    {
@@ -1269,9 +1290,8 @@ void PublishChartCandles()
             g_candleRetryMs[cacheIdx] = GetTickCount64();
       }
 
-      // Day tick xen ke de gia khong bi tre khi gui nen
+      // Cap nhat buffer tick giua cac request nen (tick duoc gui kem o request ke tiep)
       BufferAllTicks();
-      FlushBufferedTicks();
    }
 }
 
@@ -1338,7 +1358,7 @@ int OnInit()
    ResetDailyCountersIfNeeded();
    EventSetTimer(1);
    RenderConnectionComment();
-   Print("ServerConnector v1.59 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
+   Print("ServerConnector v1.61 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
    return INIT_SUCCEEDED;
 }
 
@@ -1357,7 +1377,7 @@ void OnTimer()
 {
    ResetDailyCountersIfNeeded();
    BufferAllTicks();
-   FlushBufferedTicks();
+   // Tick se duoc gui kem request nen; neu khong co request nen thi FlushBufferedTicks() ben duoi gui rieng.
 
    if(Due(g_lastHeartbeat, MathMax(5,HeartbeatSeconds))) SendHeartbeat();
 
@@ -1374,6 +1394,7 @@ void OnTimer()
    }
 
    if(EnableChartCandleFeed) PublishChartCandles();
+   FlushBufferedTicks();
 
    if(EnableRealHistorySync && Due(g_lastHistoryPost, MathMax(5,HistorySyncSeconds)))
    {
