@@ -5350,7 +5350,7 @@ async function load(forceNetwork = false) {
   }
   const symbol = $('symbol').value, tf = $('tf').value;
   currentChartBarsCount = -1;
-  const candleStatusReady = refreshCandleStatusList();
+  void refreshCandleStatusList();
   $('chartTitle').textContent = symbol + ' · ' + tf;
   renderCandleLoadStatus(symbol, tf);
   $('feedState').textContent = 'Đang tải...';
@@ -5404,7 +5404,7 @@ async function load(forceNetwork = false) {
 
     // Nếu server đã có đủ lịch sử nhưng cache/response incremental của trình duyệt bị cụt,
     // tải lại một snapshot đầy đủ chỉ cho đúng symbol + timeframe đang mở.
-    await candleStatusReady;
+    // Không chờ endpoint trạng thái: chart phải hiển thị ngay cả khi endpoint này chậm/lỗi.
     const requiredBars = tf === 'D1' ? 10 : 500;
     const serverStatus = candleLoadStatusMap.get(cacheKey);
     const serverHasEnough = !!serverStatus && Number(serverStatus.stored_count) >= requiredBars;
