@@ -1986,6 +1986,69 @@ let apiAccessGranted = false;
 let apiValidationBusy = false;
 let authorizedPollingStarted = false;
 let authorizedTimers = [];
+let initialSymbolSelectionDone = false;
+
+async function initializePreferredSymbol() {
+  if (initialSymbolSelectionDone || !apiAccessGranted) return;
+  try {
+    // refreshChartPositions đọc dashboard một lần và đồng bộ luôn danh sách symbol.
+    const dashboard = await refreshChartPositions();
+    if (!apiAccessGranted) return;
+    const select = $('symbol');
+    const symbols = [...select.options].map(option => String(option.value || '').trim().toUpperCase()).filter(Boolean);
+    if (!symbols.length) {
+      initialSymbolSelectionDone = true;
+      await load();
+      return;
+    }
+
+    const todayTickTime = symbol => {
+      const tick = dashboard?.latest_ticks?.[symbol];
+      const raw = Number(tick?.time_msc);
+      if (!(raw > 0)) return 0;
+      const seconds = raw > 1e12 ? raw / 1000 : raw;
+      return isTodaySignal({ signal_time: Math.floor(seconds) }) ? seconds : 0;
+    };
+    const positions = new Set(
+      (Array.isArray(dashboard?.mt5_positions) ? dashboard.mt5_positions : [])
+        .map(item => String(item.symbol || '').trim().toUpperCase()).filter(Boolean)
+    );
+    const signals = Array.isArray(dashboard?.today_signals) ? dashboard.today_signals : [];
+    const rtTimes = new Map(), histTimes = new Map();
+    for (const signal of signals) {
+      if (!signal || !isTodaySignal(signal)) continue;
+      const symbol = String(signal.symbol || '').trim().toUpperCase();
+      if (!symbol) continue;
+      const type = String(signal.signal_type || '').trim().toUpperCase();
+      const time = Number(signal.signal_time) || 0;
+      const target = type === 'RT' ? rtTimes : type === 'HIST' ? histTimes : null;
+      if (target) target.set(symbol, Math.max(target.get(symbol) || 0, time));
+    }
+
+    // Nhóm ưu tiên: tick hôm nay > đang có vị thế > RT > HIST > còn lại.
+    // Nếu cùng nhóm, lấy tick/tín hiệu mới hơn; nếu vẫn hòa thì giữ thứ tự Market Watch.
+    const ranked = symbols.map((symbol, index) => ({
+      symbol, index, tickTime: todayTickTime(symbol),
+      rank: todayTickTime(symbol) > 0 ? 0 : positions.has(symbol) ? 1
+        : rtTimes.has(symbol) ? 2 : histTimes.has(symbol) ? 3 : 4,
+      activityTime: todayTickTime(symbol) || rtTimes.get(symbol) || histTimes.get(symbol) || 0
+    })).sort((a, b) => a.rank - b.rank || b.activityTime - a.activityTime || a.index - b.index);
+
+    const preferred = ranked[0]?.symbol || symbols[0];
+    const changed = String(select.value || '').toUpperCase() !== preferred;
+    select.value = preferred;
+    initialSymbolSelectionDone = true;
+    if (changed) {
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    } else {
+      await load();
+    }
+  } catch (_) {
+    // Nếu dashboard tạm lỗi, vẫn mở chart mặc định thay vì để trang đứng ở trạng thái tải.
+    initialSymbolSelectionDone = true;
+    if (apiAccessGranted) await load();
+  }
+}
 
 function stopAuthorizedPolling() {
   authorizedTimers.forEach(id => clearInterval(id));
@@ -2000,8 +2063,8 @@ function startAuthorizedPolling() {
   void refreshCommissionInfo();
   void refreshEmergencyModalWarning();
   void checkServerStatus();
-  void load();
-  void refreshChartPositions();
+  // Chọn symbol ưu tiên từ snapshot server trước khi tải chart đầu tiên.
+  void initializePreferredSymbol();
   void syncD1Option();
   authorizedTimers = [
     // D1 option đồng thời cập nhật panel, tránh gọi thêm endpoint D1 trùng lặp.
@@ -5679,7 +5742,10 @@ function syncSymbolOptionsFromScanStatus(scanStatus) {
   symbols.forEach(symbol => select.add(new Option(symbol, symbol)));
   if (!symbols.includes(current)) {
     select.value = symbols[0];
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    // Trong lần khởi tạo đầu tiên, chờ xếp hạng ưu tiên xong mới tải chart.
+    if (initialSymbolSelectionDone) {
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
   } else {
     select.value = current;
   }
@@ -5710,6 +5776,7 @@ async function refreshChartPositions() {
     if (!closingIds.size && !cancelingIds.size) {
       $('positionsUpdated').textContent = 'Đồng bộ ' + new Date().toLocaleTimeString('vi-VN') + ' · ' + openList.length + ' vị thế mở · ' + pendingList.length + ' lệnh chờ' + (snapshotAge !== null ? (snapshotAge > 15 ? ' · Dữ liệu MT5 cũ ' + snapshotAge + 's' : ' · MT5 ' + snapshotAge + 's') : ' · Chưa nhận snapshot MT5');
     }
+    return d;
   } catch (e) {
     $('positionsUpdated').textContent = 'Không thể đồng bộ vị thế: ' + e.message;
   }
