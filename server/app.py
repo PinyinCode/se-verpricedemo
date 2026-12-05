@@ -2677,25 +2677,57 @@ def update_candles(payload: CandleBatchIn):
 
 @app.get("/api/mt5/candles/status", dependencies=[Depends(require_key)])
 def candle_status(
-    symbol: str = Query(min_length=3, max_length=32),
-    timeframe: Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1"] = Query(default="M15"),
+    symbol: str | None = Query(default=None, min_length=3, max_length=32),
+    timeframe: Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1"] | None = Query(default=None),
 ):
+    # No symbol: return a compact status list for every stored symbol/timeframe.
+    # This endpoint is read-only and never asks MT5 to upload candles.
+    if not symbol:
+        sql = (
+            "SELECT symbol,timeframe,COUNT(*) AS stored_count,"
+            "MIN(candle_time) AS oldest_time,MAX(candle_time) AS newest_time "
+            "FROM candles"
+        )
+        params: tuple = ()
+        if timeframe:
+            sql += " WHERE timeframe=?"
+            params = (timeframe,)
+        sql += " GROUP BY symbol,timeframe ORDER BY symbol,timeframe"
+        with db() as conn:
+            rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        with _candle_cache_lock:
+            for row in rows:
+                key = (row["symbol"], row["timeframe"])
+                ram_rows = _candle_cache.get(key)
+                row["cache_count"] = len(ram_rows) if ram_rows is not None else None
+                row["cache_oldest_time"] = int(ram_rows[0]["time"]) if ram_rows else None
+                row["cache_newest_time"] = int(ram_rows[-1]["time"]) if ram_rows else None
+        for row in rows:
+            required = 10 if row["timeframe"] == "D1" else 500
+            row["required_count"] = required
+            row["complete"] = int(row["stored_count"] or 0) >= required
+        return {"ok": True, "items": rows, "count": len(rows)}
+
     symbol = symbol.strip().upper()
-    cache_key = (symbol, timeframe)
+    tf = timeframe or "M15"
+    cache_key = (symbol, tf)
     with db() as conn:
         db_stats = conn.execute(
             "SELECT COUNT(*) AS stored_count, MIN(candle_time) AS oldest_time, "
             "MAX(candle_time) AS newest_time FROM candles WHERE symbol=? AND timeframe=?",
-            (symbol, timeframe),
+            (symbol, tf),
         ).fetchone()
     with _candle_cache_lock:
         ram_rows = _candle_cache.get(cache_key)
-        cache_count = len(ram_rows) if ram_rows is not None else 0
+        cache_count = len(ram_rows) if ram_rows is not None else None
         cache_oldest = int(ram_rows[0]["time"]) if ram_rows else None
         cache_newest = int(ram_rows[-1]["time"]) if ram_rows else None
+    stored_count = int(db_stats["stored_count"] or 0)
+    required = 10 if tf == "D1" else 500
     return {
-        "ok": True, "symbol": symbol, "timeframe": timeframe,
-        "stored_count": int(db_stats["stored_count"] or 0),
+        "ok": True, "symbol": symbol, "timeframe": tf,
+        "stored_count": stored_count, "required_count": required,
+        "complete": stored_count >= required,
         "oldest_time": int(db_stats["oldest_time"]) if db_stats["oldest_time"] is not None else None,
         "newest_time": int(db_stats["newest_time"]) if db_stats["newest_time"] is not None else None,
         "cache_count": cache_count,
