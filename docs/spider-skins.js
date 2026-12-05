@@ -1,7 +1,8 @@
 /* Spider Skins: hình dáng + dáng chân của mọi con nhện, và bảng tuỳ chọn.
  * Nạp TRƯỚC spider-chart.js.
- * Thêm mẫu mới: thêm một mục vào SP_SKINS (name, leg, canvasBody, svgBody)
+ * Thêm mẫu mới: thêm một mục vào SP_SKINS (name, desc, leg, canvasBody, svgBody)
  * và, nếu muốn, một khối CSS trong spSkinCss().
+ * Bảng chọn skin nằm trong hộp "Cài đặt giao dịch" (index.html, #spiderSkinSettings).
  */
 const SP_LEG_X = [2.4, 0.9, -0.7, -2.2], SP_LEG_B = [-0.75, -0.3, 0.2, 0.65];
 const SP_OPT_KEY = 'spiderOptions';
@@ -35,10 +36,16 @@ function spDot(ctx, x, y, r, fill, glow = 0) {
   ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
-function spShade(ctx, color, cx, r, lite = '#ffffff') {
-  const g = ctx.createRadialGradient(cx - r * 0.35, -r * 0.4, 0.2, cx, 0, r * 1.2);
+function spShadeAt(ctx, color, cx, cy, r, lite = '#ffffff') {
+  const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, 0.2, cx, cy, r * 1.2);
   g.addColorStop(0, lite); g.addColorStop(0.55, color); g.addColorStop(1, '#06121f');
   return g;
+}
+function spShade(ctx, color, cx, r, lite = '#ffffff') { return spShadeAt(ctx, color, cx, 0, r, lite); }
+function spEllipse(ctx, cx, cy, rx, ry, color, lite = '#ffffff', stroke = 'rgba(236,254,255,.75)') {
+  ctx.fillStyle = spShadeAt(ctx, color, cx, cy, Math.max(rx, ry), lite);
+  ctx.strokeStyle = stroke; ctx.lineWidth = 0.55;
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 }
 const spHex = (cx, rx, ry) => [[cx - rx, 0], [cx - rx / 2, -ry], [cx + rx / 2, -ry], [cx + rx, 0], [cx + rx / 2, ry], [cx - rx / 2, ry]];
 
@@ -49,10 +56,10 @@ function spPaint(o, part) {
     : ' class="sp-shot-' + (part === 'abd' ? 'abdomen' : 'body') + ' sp-bodyx"';
 }
 
-// ---------- Các mẫu nhện ----------
+// ---------- Các mẫu ----------
 const SP_SKINS = {
   classic: {
-    name: 'Nhện thường',
+    name: 'Nhện thường', desc: 'Cổ điển',
     leg: { width: 1.0, tibWidth: 0.65, tib: '#ecfeff', joint: 'dot' },
     canvasBody(ctx, color) {
       const body = (cx, rx, ry) => {
@@ -78,7 +85,7 @@ const SP_SKINS = {
   },
 
   mech: {
-    name: 'Nhện máy',
+    name: 'Nhện máy', desc: 'Bánh răng quay',
     leg: { width: 1.35, tibWidth: 0.9, tib: '#cbd5e1', joint: 'bolt' },
     canvasBody(ctx, color, t) {
       spShape(ctx, spHex(-2.4, 3.9, 3), spShade(ctx, color, -2.4, 3.9, '#e2e8f0'), '#e2e8f0', 0.6);
@@ -106,7 +113,7 @@ const SP_SKINS = {
   },
 
   robot: {
-    name: 'Nhện robot',
+    name: 'Nhện robot', desc: 'Mắt quét',
     leg: { width: 1.15, tibWidth: 0.75, tib: '#67e8f9', joint: 'led' },
     canvasBody(ctx, color, t) {
       const box = (x, y, w, h, r) => {
@@ -131,6 +138,134 @@ const SP_SKINS = {
         + '<circle class="sp-scan-eye" cx="3.55" cy="0" r=".6" fill="#22d3ee"/>'
         + '<path class="sp-fang" d="M1.2 -2.2 L-.2 -4.6 M1.2 2.2 L-.2 4.6"/>'
         + '<circle cx="-.2" cy="-4.6" r=".55" fill="#f472b6"/><circle cx="-.2" cy="4.6" r=".55" fill="#f472b6"/>';
+    },
+  },
+
+  // ===== Các mẫu không phải nhện =====
+
+  // Cua: mai rộng, mắt cuống, hai càng kẹp đóng mở liên tục
+  crab: {
+    name: 'Cua đỏ', desc: 'Càng kẹp cựa',
+    leg: { width: 1.3, tibWidth: 0.9, tib: '#ffe4e6', joint: 'dot' },
+    canvasBody(ctx, color, t) {
+      const snap = 0.1 + Math.abs(Math.sin(t / 260)) * 0.5;       // độ mở của càng
+      [-1, 1].forEach(s => {
+        const bx = 4.4, by = s * 3.3;
+        ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(2.4, s * 2.2); ctx.lineTo(bx, by); ctx.stroke();
+        [-1, 1].forEach(p => {
+          const a = p * snap, L = 2.9;
+          const tx = bx + L * Math.cos(a), ty = by + L * Math.sin(a);
+          const nx = -Math.sin(a) * 0.55, ny = Math.cos(a) * 0.55;
+          spShape(ctx, [[bx + nx, by + ny], [tx, ty], [bx - nx, by - ny]], color, 'rgba(255,241,242,.8)', 0.4);
+        });
+        spDot(ctx, bx, by, 0.9, color);
+      });
+      spEllipse(ctx, -0.6, 0, 4.3, 3.4, color, '#fecdd3');
+      spShape(ctx, [[-3.2, 0], [-1.3, -1.3], [-1.3, 1.3]], 'rgba(5,13,24,.32)', 'transparent');
+      [-1, 1].forEach(s => {                                        // mắt trên cuống
+        ctx.strokeStyle = '#ffe4e6'; ctx.lineWidth = 0.5;
+        ctx.beginPath(); ctx.moveTo(3.0, s * 0.9); ctx.lineTo(4.1, s * 1.5); ctx.stroke();
+        spDot(ctx, 4.1, s * 1.5, 0.75, '#ffffff', 3); spDot(ctx, 4.35, s * 1.5, 0.35, '#06121f');
+      });
+    },
+    svgBody(o) {
+      const claw = s => {
+        const y = s * 3.3, pr = spPaint(o, 'head');
+        return '<path d="M2.4 ' + s * 2.2 + ' L4.4 ' + y + '" fill="none"' + (o.headFill ? ' stroke="' + o.headFill + '"' : ' class="sp-claw-arm"') + ' stroke-width="1.3" stroke-linecap="round"/>'
+          + '<g transform="translate(4.4 ' + y + ')">'
+          + '<g class="sp-prong-a"><path d="M0 -.55 L2.9 0 L0 .55 Z"' + pr + '/></g>'
+          + '<g class="sp-prong-b"><path d="M0 -.55 L2.9 0 L0 .55 Z"' + pr + '/></g>'
+          + '<circle r=".9"' + pr + '/></g>';
+      };
+      return claw(-1) + claw(1)
+        + '<ellipse cx="-.6" cy="0" rx="4.3" ry="3.4"' + spPaint(o, 'abd') + '/><ellipse cx="-.6" cy="0" rx="4.3" ry="3.4" class="sp-sh"/>'
+        + '<path class="sp-mk" d="M-3.2 0 L-1.3 -1.3 L-1.3 1.3 Z"/>'
+        + '<path class="sp-fang" d="M3 -.9 L4.1 -1.5 M3 .9 L4.1 1.5"/>'
+        + '<circle class="sp-eyex" cx="4.1" cy="-1.5" r=".75" fill="#fff"/><circle class="sp-eyex" cx="4.1" cy="1.5" r=".75" fill="#fff"/>'
+        + '<g class="sp-shot-pupils"><circle cx="4.35" cy="-1.5" r=".35" fill="#06121f"/><circle cx="4.35" cy="1.5" r=".35" fill="#06121f"/></g>';
+    },
+  },
+
+  // Bọ rùa: mai đốm tách đôi, cánh mỏng vỗ phập phồng
+  beetle: {
+    name: 'Bọ rùa', desc: 'Vỗ cánh',
+    leg: { width: 0.9, tibWidth: 0.6, tib: '#e2e8f0', joint: 'dot' },
+    canvasBody(ctx, color, t) {
+      const open = Math.max(0, Math.sin(t / 650)) * 0.9;           // mai hé mở
+      if (open > 0.05) {                                            // cánh mỏng bên dưới
+        ctx.save(); ctx.globalAlpha = Math.min(1, open * 1.4);
+        ctx.fillStyle = 'rgba(226,240,255,.6)'; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 0.35;
+        [-1, 1].forEach(s => {
+          ctx.beginPath(); ctx.ellipse(-3.2, s * (1.5 + open * 1.9), 3.8, 0.9, s * 0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+        ctx.restore();
+      }
+      [-1, 1].forEach(s => {
+        const cy = s * (1.55 + open * 0.6);
+        spEllipse(ctx, -1.4, cy, 4.0, 1.9, color, '#fecaca');
+        spDot(ctx, -2.7, cy + s * 0.1, 0.55, '#0b1220');
+        spDot(ctx, -0.3, cy + s * 0.2, 0.45, '#0b1220');
+        spDot(ctx, -3.9, cy, 0.38, '#0b1220');
+      });
+      ctx.strokeStyle = 'rgba(5,13,24,.7)'; ctx.lineWidth = 0.5;
+      ctx.beginPath(); ctx.moveTo(-5.3, 0); ctx.lineTo(1.2, 0); ctx.stroke();
+      spEllipse(ctx, 2.9, 0, 1.7, 1.9, '#334155', '#cbd5e1');
+      [-1, 1].forEach(s => {
+        spDot(ctx, 3.55, s * 0.9, 0.5, '#ffffff');
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 0.4;
+        ctx.beginPath(); ctx.moveTo(4.2, s * 0.5); ctx.lineTo(5.8, s * 1.5); ctx.stroke();
+        spDot(ctx, 5.8, s * 1.5, 0.35, '#e2e8f0');
+      });
+    },
+    svgBody(o) {
+      const half = (s, cls) => '<g class="' + cls + '">'
+        + '<ellipse cx="-1.4" cy="' + s * 1.7 + '" rx="4" ry="1.9"' + spPaint(o, 'abd') + '/>'
+        + '<ellipse cx="-1.4" cy="' + s * 1.7 + '" rx="4" ry="1.9" class="sp-sh"/>'
+        + '<circle cx="-2.7" cy="' + s * 1.8 + '" r=".55" fill="#0b1220"/><circle cx="-.3" cy="' + s * 1.9 + '" r=".45" fill="#0b1220"/>'
+        + '<circle cx="-3.9" cy="' + s * 1.7 + '" r=".38" fill="#0b1220"/></g>';
+      return '<ellipse class="sp-beetle-wing" cx="-3.2" cy="-2.9" rx="3.8" ry=".9" transform="rotate(-20 -3.2 -2.9)"/>'
+        + '<ellipse class="sp-beetle-wing" cx="-3.2" cy="2.9" rx="3.8" ry=".9" transform="rotate(20 -3.2 2.9)"/>'
+        + half(-1, 'sp-elyL') + half(1, 'sp-elyR')
+        + '<circle cx="2.9" cy="0" r="1.85"' + spPaint(o, 'head') + '/><circle cx="2.9" cy="0" r="1.85" class="sp-sh"/>'
+        + '<circle class="sp-eyex" cx="3.55" cy="-.9" r=".5" fill="#fff"/><circle class="sp-eyex" cx="3.55" cy=".9" r=".5" fill="#fff"/>'
+        + '<path class="sp-fang" d="M4.2 -.5 L5.8 -1.5 M4.2 .5 L5.8 1.5"/>';
+    },
+  },
+
+  // Đĩa bay: đĩa kim loại, vòng đèn quay, mái vòm kính có người ngoài hành tinh
+  ufo: {
+    name: 'Đĩa bay', desc: 'Đèn xoay',
+    leg: { width: 0.9, tibWidth: 0.6, tib: '#a5f3fc', joint: 'led' },
+    canvasBody(ctx, color, t) {
+      spEllipse(ctx, -0.3, 0, 5.3, 3.9, color, '#e0e7ff');
+      ctx.strokeStyle = 'rgba(224,231,255,.6)'; ctx.lineWidth = 0.45;
+      ctx.beginPath(); ctx.arc(-0.3, 0, 3.0, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 8; i++) {                                 // vòng đèn quay và nhấp nháy
+        const a = i * Math.PI / 4 + t / 700, pulse = (Math.sin(t / 180 + i * 0.9) + 1) / 2;
+        spDot(ctx, -0.3 + Math.cos(a) * 3.0, Math.sin(a) * 3.0, 0.4 + 0.25 * pulse, i % 2 ? '#f9a8d4' : '#fde68a', 4);
+      }
+      const g = ctx.createRadialGradient(0.1, -0.5, 0.2, 0.3, 0, 1.9);   // mái vòm kính
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, 'rgba(103,232,249,.9)'); g.addColorStop(1, 'rgba(14,116,144,.95)');
+      ctx.fillStyle = g; ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 0.5;
+      ctx.beginPath(); ctx.arc(0.3, 0, 1.9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      spDot(ctx, 0.5, 0, 0.65, '#86efac');                          // người ngoài hành tinh
+      spDot(ctx, 0.95, -0.25, 0.2, '#052e16'); spDot(ctx, 0.95, 0.25, 0.2, '#052e16');
+      spDot(ctx, 5.1, 0, 0.55 + 0.15 * Math.sin(t / 150), '#fef3c7', 6);   // đèn pha phía trước
+    },
+    svgBody(o) {
+      let ring = '';
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        ring += '<circle cx="' + (Math.cos(a) * 3).toFixed(2) + '" cy="' + (Math.sin(a) * 3).toFixed(2) + '" r=".5" fill="' + (i % 2 ? '#f9a8d4' : '#fde68a') + '"/>';
+      }
+      return '<ellipse cx="-.3" cy="0" rx="5.3" ry="3.9"' + spPaint(o, 'abd') + '/><ellipse cx="-.3" cy="0" rx="5.3" ry="3.9" class="sp-sh"/>'
+        + '<circle cx="-.3" cy="0" r="3" fill="none" stroke="rgba(224,231,255,.6)" stroke-width=".45"/>'
+        + '<g transform="translate(-.3 0)"><g class="sp-ufo-ring">' + ring + '</g></g>'
+        + '<circle cx=".3" cy="0" r="1.9"' + spPaint(o, 'head') + '/><circle cx=".3" cy="0" r="1.9" class="sp-sh"/>'
+        + '<ellipse class="sp-sheen" cx="-.2" cy="-.9" rx=".9" ry=".45" transform="rotate(-20 -.2 -.9)"/>'
+        + '<circle cx=".5" cy="0" r=".65" fill="#86efac"/><circle cx=".95" cy="-.25" r=".2" fill="#052e16"/><circle cx=".95" cy=".25" r=".2" fill="#052e16"/>'
+        + '<circle class="sp-ufo-head" cx="5.1" cy="0" r=".6" fill="#fef3c7"/>';
     },
   },
 };
@@ -206,6 +341,7 @@ function spSvgLegs(legs, tibs, phase, amp, moving) {
 function spSkinCss() {
   if (document.getElementById('spSpiderStyle')) return;
   const mech = 'html[data-sp-skin="mech"] ', robot = 'html[data-sp-skin="robot"] ';
+  const crab = 'html[data-sp-skin="crab"] ', beetle = 'html[data-sp-skin="beetle"] ', ufo = 'html[data-sp-skin="ufo"] ';
   const st = document.createElement('style');
   st.id = 'spSpiderStyle';
   st.textContent = '.sp-sh{fill:url(#spShade);pointer-events:none}.sp-mk{fill:rgba(5,13,24,.5)}.sp-sheen{fill:rgba(255,255,255,.5)}'
@@ -214,9 +350,24 @@ function spSkinCss() {
     + '#spiderWebFx .sp-shot-legs{stroke-width:1.15;stroke-linejoin:round}#spiderWebFx .sp-shot-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)) drop-shadow(0 0 5px rgba(45,212,191,.8))}'
     + '#spiderWebFx.sp-sell .sp-shot-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)) drop-shadow(0 0 5px rgba(240,107,126,.85))}'
     + mech + '.sp-tibx{stroke:#cbd5e1;stroke-width:1;stroke-linecap:square}' + robot + '.sp-tibx{stroke:#67e8f9;stroke-width:.8}'
+    + crab + '.sp-tibx{stroke:#ffe4e6;stroke-width:.95}' + crab + '.sp-fem{stroke-width:1.5}'
+    + beetle + '.sp-tibx{stroke:#cbd5e1;stroke-width:.55}'
+    + ufo + '.sp-tibx{stroke:#a5f3fc;stroke-width:.6}'
+    // Animation riêng từng mẫu
     + '.sp-gear{animation:spGear 3s linear infinite}@keyframes spGear{to{transform:rotate(360deg)}}'
     + '.sp-core{animation:spCore 1.2s ease-in-out infinite alternate}@keyframes spCore{from{opacity:.45}}'
     + '.sp-scan-eye{animation:spEye 1.4s ease-in-out infinite alternate}@keyframes spEye{from{transform:translateY(-1px)}to{transform:translateY(1px)}}'
+    + '.sp-prong-a{animation:spPinchA .52s ease-in-out infinite alternate}.sp-prong-b{animation:spPinchB .52s ease-in-out infinite alternate}'
+    + '@keyframes spPinchA{from{transform:rotate(-3deg)}to{transform:rotate(-30deg)}}@keyframes spPinchB{from{transform:rotate(3deg)}to{transform:rotate(30deg)}}'
+    + '.sp-claw-arm{stroke:#fb7185}'
+    + '.sp-elyL{animation:spElyL 1.8s ease-in-out infinite alternate}.sp-elyR{animation:spElyR 1.8s ease-in-out infinite alternate}'
+    + '@keyframes spElyL{to{transform:translateY(-.9px)}}@keyframes spElyR{to{transform:translateY(.9px)}}'
+    + '.sp-beetle-wing{fill:rgba(226,240,255,.6);stroke:rgba(255,255,255,.7);stroke-width:.3;animation:spWing 1.8s ease-in-out infinite alternate}'
+    + '@keyframes spWing{from{opacity:0}to{opacity:1}}'
+    + '.sp-ufo-ring{animation:spUfoSpin 4s linear infinite}@keyframes spUfoSpin{to{transform:rotate(360deg)}}'
+    + '.sp-ufo-ring circle{animation:spUfoBlink .9s ease-in-out infinite alternate}.sp-ufo-ring circle:nth-child(odd){animation-delay:.45s}'
+    + '@keyframes spUfoBlink{from{opacity:.3}}'
+    + '.sp-ufo-head{animation:spUfoBlink .6s ease-in-out infinite alternate}'
     // Nhện nhỏ ở đầu panel
     + mech + '#spiderScanner .spider:before{border-radius:2px;background:linear-gradient(135deg,#e2e8f0,#64748b)}'
     + mech + '#spiderScanner .spider:after{background:#fb923c;box-shadow:0 0 8px #fb923c}'
@@ -224,16 +375,24 @@ function spSkinCss() {
     + robot + '#spiderScanner .spider:before{border-radius:4px;background:linear-gradient(135deg,#cffafe,#0891b2)}'
     + robot + '#spiderScanner .spider:after{border-radius:1px;background:#22d3ee;box-shadow:0 0 8px #22d3ee}'
     + robot + '#spiderScanner .sp-legs i{background:#67e8f9}'
-    // Bảng tuỳ chọn
-    + '#spiderScanner .sp-opt-btn{flex:none;width:26px}#spiderScanner.sp-collapsed .sp-opt{display:none}'
-    + '#spiderScanner .sp-opt{margin:0 0 6px;padding:6px;border:1px solid rgba(74,222,190,.3);border-radius:9px;background:rgba(10,24,42,.95)}#spiderScanner .sp-opt[hidden]{display:none}'
-    + '#spiderScanner .sp-opt-skins{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}'
-    + '#spiderScanner .sp-opt button{padding:4px 2px;border:1px solid rgba(125,160,190,.22);border-radius:8px;background:rgba(125,160,190,.08);color:#dce9f7;font:700 9px system-ui;cursor:pointer}'
-    + '#spiderScanner .sp-opt-skins button.on{border-color:#2dd4bf;background:rgba(45,212,191,.16)}'
-    + '#spiderScanner .sp-opt canvas{display:block;width:44px;height:36px;margin:0 auto 2px}'
-    + '#spiderScanner .sp-opt label{display:flex;align-items:center;gap:6px;margin:7px 0 5px;font-size:10px}#spiderScanner .sp-opt .sp-opt-reset{width:100%}'
+    + crab + '#spiderScanner .spider:before{border-radius:50% 50% 42% 42%;background:linear-gradient(135deg,#fecdd3,#e11d48);box-shadow:0 0 8px #fb7185}'
+    + crab + '#spiderScanner .spider:after{background:#ffe4e6;box-shadow:0 0 8px #fb7185}'
+    + crab + '#spiderScanner .sp-legs i{background:#fb7185;height:2px}'
+    + beetle + '#spiderScanner .spider:before{background:radial-gradient(circle at 35% 35%,#fecaca 0 10%,#ef4444 30%,#991b1b 80%);box-shadow:0 0 8px #ef4444}'
+    + beetle + '#spiderScanner .spider:after{background:#1e293b;box-shadow:0 0 6px #94a3b8}'
+    + beetle + '#spiderScanner .sp-legs i{background:#f87171;height:1px}'
+    + ufo + '#spiderScanner .spider:before{border-radius:50%;background:linear-gradient(135deg,#e0e7ff,#6366f1);box-shadow:0 0 8px #818cf8}'
+    + ufo + '#spiderScanner .spider:after{background:#fde68a;box-shadow:0 0 8px #fde68a}'
+    + ufo + '#spiderScanner .sp-legs i{background:#a5b4fc}'
+    // Bảng chọn skin trong Cài đặt giao dịch
+    + '.sp-set-skins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}'
+    + '.sp-set-skins button{padding:6px 2px 5px;border:1px solid #27405e;border-radius:9px;background:#0d1a2b;color:#dce9f7;font:700 10px/1.25 system-ui;cursor:pointer;min-width:0}'
+    + '.sp-set-skins button small{display:block;margin-top:1px;color:#7f94a8;font-weight:600;font-size:9px}'
+    + '.sp-set-skins button.on{border-color:#2dd4bf;background:rgba(45,212,191,.16)}'
+    + '.sp-set-skins canvas{display:block;width:56px;height:46px;margin:0 auto 2px}'
+    + '.sp-set-reset{width:100%;margin-top:8px;padding:7px 10px}'
     + 'html[data-sp-fx="off"] #spiderScanner{animation:none!important}'
-    + '@media(prefers-reduced-motion:reduce){.sp-gear,.sp-core,.sp-scan-eye{animation:none}}';
+    + '@media(prefers-reduced-motion:reduce){.sp-gear,.sp-core,.sp-scan-eye,.sp-prong-a,.sp-prong-b,.sp-elyL,.sp-elyR,.sp-beetle-wing,.sp-ufo-ring,.sp-ufo-ring circle,.sp-ufo-head{animation:none}}';
   document.head.appendChild(st);
 }
 
@@ -248,44 +407,56 @@ function spApplyOptions() {
   if (typeof spDrawTradeSilk === 'function' && document.getElementById('spiderScanner')) spDrawTradeSilk();
 }
 
-function spPanelOptionsInit(panel) {
+// Bảng chọn skin đặt trong hộp "Cài đặt giao dịch" (phần tử #spiderSkinSettings của index.html)
+function spMountSettingsPicker() {
+  const host = document.getElementById('spiderSkinSettings');
+  if (!host || host.dataset.ready) return;
+  host.dataset.ready = '1';
   spEnsureSpiderAssets();
-  const tabs = panel.querySelector('.sp-tabs');
-  if (!tabs || panel.querySelector('.sp-opt')) return;
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'sp-tab sp-opt-btn'; btn.textContent = '⚙';
-  btn.setAttribute('aria-label', 'Tuỳ chọn nhện'); btn.setAttribute('aria-expanded', 'false');
-  tabs.appendChild(btn);
-  const box = document.createElement('div');
-  box.className = 'sp-opt'; box.hidden = true;
-  box.innerHTML = '<div class="sp-opt-skins">' + Object.entries(SP_SKINS).map(([id, s]) =>
-    '<button type="button" data-skin="' + id + '"><canvas width="88" height="72"></canvas>' + s.name + '</button>').join('') + '</div>'
-    + '<label><input type="checkbox" class="sp-opt-fx"> Hiệu ứng sống động</label>'
-    + '<button type="button" class="sp-opt-reset">Đưa panel về góc trái</button>';
-  tabs.after(box);
-  const paint = () => box.querySelectorAll('[data-skin]').forEach(b => {
+  host.innerHTML = '<div class="sp-set-skins">' + Object.entries(SP_SKINS).map(([id, s]) =>
+    '<button type="button" data-skin="' + id + '"><canvas width="112" height="92"></canvas>' + s.name + '<small>' + (s.desc || '') + '</small></button>').join('') + '</div>'
+    + '<label class="settings-checkbox-row" style="margin-top:8px"><input type="checkbox" id="spOptFx"><span>Hiệu ứng sống động (vòng sáng, aura, thả tơ)</span></label>'
+    + '<button type="button" class="sp-set-reset">Đưa panel nhện về góc trái</button>';
+  const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const paint = now => host.querySelectorAll('[data-skin]').forEach(b => {
     b.classList.toggle('on', b.dataset.skin === spOptions.skin);
     const ctx = b.querySelector('canvas').getContext('2d');
-    ctx.setTransform(2, 0, 0, 2, 0, 0); ctx.clearRect(0, 0, 44, 36);
-    spDrawMiniSpider(ctx, 22, 18, 11, '#60a5fa', 1.2, -Math.PI / 2, 0, b.dataset.skin);
+    ctx.setTransform(2, 0, 0, 2, 0, 0); ctx.clearRect(0, 0, 56, 46);
+    spDrawMiniSpider(ctx, 28, 23, 14, '#60a5fa', now / 120, -Math.PI / 2, 0, b.dataset.skin);
   });
-  box.querySelector('.sp-opt-fx').checked = spOptions.fx;
-  panel.addEventListener('click', event => {
-    const hit = event.target.closest('.sp-opt-btn, .sp-opt');
-    if (!hit) return;
-    event.stopPropagation(); event.stopImmediatePropagation();
-    if (event.target.closest('.sp-opt-btn')) {
-      box.hidden = !box.hidden; btn.setAttribute('aria-expanded', String(!box.hidden));
-      if (!box.hidden) paint();
+  const fx = host.querySelector('#spOptFx');
+  fx.checked = spOptions.fx;
+  host.addEventListener('click', event => {
+    const pick = event.target.closest('[data-skin]');
+    if (pick) {
+      spOptions.skin = pick.dataset.skin; spSaveOptions(); spApplyOptions(); paint(performance.now());
       return;
     }
-    const pick = event.target.closest('[data-skin]');
-    if (pick) { spOptions.skin = pick.dataset.skin; spSaveOptions(); spApplyOptions(); paint(); }
-    if (event.target.closest('.sp-opt-reset') && typeof spResetPanelPosition === 'function') spResetPanelPosition();
-  }, true);
-  box.querySelector('.sp-opt-fx').addEventListener('change', event => {
-    spOptions.fx = event.target.checked; spSaveOptions(); spApplyOptions();
+    if (event.target.closest('.sp-set-reset') && typeof spResetPanelPosition === 'function') spResetPanelPosition();
   });
+  fx.addEventListener('change', () => { spOptions.fx = fx.checked; spSaveOptions(); spApplyOptions(); });
+  // Xem trước chuyển động chỉ chạy khi hộp cài đặt đang mở
+  const dialog = host.closest('dialog');
+  let raf = 0;
+  const frame = now => {
+    raf = 0;
+    if (dialog && !dialog.open) return;
+    paint(now);
+    if (!reduced) raf = requestAnimationFrame(frame);
+  };
+  if (dialog) {
+    new MutationObserver(() => { if (dialog.open && !raf) raf = requestAnimationFrame(frame); })
+      .observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  }
+  paint(performance.now());
+}
+
+// Giữ tên cũ để spider-chart.js vẫn gọi được; panel không còn nút ⚙ riêng.
+function spPanelOptionsInit() {
+  spEnsureSpiderAssets();
+  spMountSettingsPicker();
   spApplyOptions();
 }
 spApplyOptions();
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', spMountSettingsPicker);
+else spMountSettingsPicker();
