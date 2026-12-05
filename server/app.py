@@ -2621,6 +2621,7 @@ def update_candles(payload: CandleBatchIn):
         seed_rows = []
     with _candle_cache_lock:
         cached_rows = {int(item["time"]): item for item in (_candle_cache.get(cache_key) or seed_rows)}
+        previous_latest_time = max(cached_rows.keys()) if cached_rows else 0
         for row in rows:
             cached_rows[int(row[2])] = {
                 "time": int(row[2]), "open": row[3], "high": row[4], "low": row[5],
@@ -2654,6 +2655,8 @@ def update_candles(payload: CandleBatchIn):
         "ask": ask_val,
         "ask_price": ask_val,
         "received": len(rows),
+        "previous_latest_time": previous_latest_time,
+        "latest_time": max(int(row[2]) for row in rows),
         "updated_at": now,
     }
 
