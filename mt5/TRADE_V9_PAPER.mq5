@@ -2589,7 +2589,7 @@ void OnTimer()
    }
 
    if(lastSettingsPollMs == 0 ||
-      (uint)(nowMs - lastSettingsPollMs) >= (uint)(MathMax(1, g_settings.settings_poll_seconds) * 1000))
+      (uint)(nowMs - lastSettingsPollMs) >= (uint)(MathMax(15, g_settings.settings_poll_seconds) * 1000))
    {
       lastSettingsPollMs = nowMs;
       PollSettings();
@@ -2598,14 +2598,14 @@ void OnTimer()
    CheckEmergencyStop();
 
    if(lastCommissionPollMs == 0 ||
-      (uint)(nowMs - lastCommissionPollMs) >= (uint)(MathMax(5, g_settings.commission_poll_seconds) * 1000))
+      (uint)(nowMs - lastCommissionPollMs) >= (uint)(MathMax(300, g_settings.commission_poll_seconds) * 1000))
    {
       lastCommissionPollMs = nowMs;
       PollCommissions();
    }
 
    if(lastHeartbeatMs == 0 ||
-      (uint)(nowMs - lastHeartbeatMs) >= (uint)(MathMax(5, g_settings.heartbeat_seconds) * 1000))
+      (uint)(nowMs - lastHeartbeatMs) >= (uint)(MathMax(30, g_settings.heartbeat_seconds) * 1000))
       SendHeartbeat();
 
    if(g_settings.sync_real_history &&
@@ -2614,6 +2614,9 @@ void OnTimer()
       lastHistorySyncMs = nowMs;
       PublishRealClosedDeals();
    }
+
+   // Quet snapshot noi bo moi timer; chi POST khi co thay doi hoac toi han lam moi P/L.
+   SendAccountSnapshot();
 
    RenderStatusPanel();
 }
