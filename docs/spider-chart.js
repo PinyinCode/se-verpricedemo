@@ -2915,3 +2915,201 @@ function queueSpiderSignalAnimation(signals, bars, rsiData) {
   runSpiderSignalQueue();
   if (spiderFxSeen.size > 500) spiderFxSeen = new Set([...spiderFxSeen].slice(-250));
 }
+
+// ===== Nhện Entry -> năng lượng lan toả khi kéo chart / thang giá =====
+const SP_ENERGY_IDLE_MS = 180;   // đứng tay quá thời gian này thì nhện hiện lại
+const spEnergy = {
+  down: false, active: false, x: 0, y: 0,
+  lastMove: 0, level: 0, speed: 0, raf: 0, last: 0, lastRedraw: 0, cv: null
+};
+
+(function spEnergyStyle() {
+  // Tắt kiểu "lõi năng lượng" cũ (nó giữ nhện bị ẩn khi đứng tay mà chưa thả).
+  spDragAnimationStyleReady = true;
+  const style = document.createElement('style');
+  style.id = 'sp-entry-energy-style';
+  style.textContent = `
+    #spiderTradeFx .st-drag-orb { display:none; }
+    .chart-stage.sp-energy-on #spiderTradeFx .st-spider .st-sp-body,
+    .chart-stage.sp-energy-on #spiderTradeFx .st-spider .st-halo { opacity:calc(1 - var(--sp-energy, 0)) !important; }
+  `;
+  document.head.appendChild(style);
+})();
+
+function spEnergyBegin(x, y, target) {
+  if (!target?.closest?.('#priceChart, #rsiChart')) return;
+  spEnergy.down = true;
+  spEnergy.x = x; spEnergy.y = y;
+}
+function spEnergyMove(x, y) {
+  if (!spEnergy.down) return;
+  const d = Math.hypot(x - spEnergy.x, y - spEnergy.y);
+  if (d < 3) return;                       // bỏ qua chạm nhẹ / rung tay
+  spEnergy.x = x; spEnergy.y = y;
+  spEnergy.speed = Math.min(1, spEnergy.speed * 0.6 + d / 30);
+  spEnergy.lastMove = performance.now();
+  spEnergy.active = true;
+  if (!spEnergy.raf) {
+    spEnergy.last = performance.now();
+    spEnergy.raf = requestAnimationFrame(spEnergyTick);
+  }
+}
+function spEnergyEnd() {
+  spEnergy.down = false;
+  spEnergy.lastMove = 0;
+}
+
+// Chuột dùng pointer events; cảm ứng dùng touch events vì trên điện thoại
+// pointercancel thường bắn ngay khi bắt đầu pan, làm hiệu ứng tắt sớm.
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button === 0) spEnergyBegin(e.clientX, e.clientY, e.target);
+}, true);
+document.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') spEnergyMove(e.clientX, e.clientY);
+}, true);
+window.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') spEnergyEnd(); }, true);
+document.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  if (t) spEnergyBegin(t.clientX, t.clientY, e.target);
+}, { capture: true, passive: true });
+document.addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  if (t) spEnergyMove(t.clientX, t.clientY);
+}, { capture: true, passive: true });
+['touchend', 'touchcancel'].forEach(type =>
+  window.addEventListener(type, e => { if (!e.touches.length) spEnergyEnd(); }, { capture: true, passive: true }));
+window.addEventListener('blur', spEnergyEnd);
+
+function spEnergyStop(stage) {
+  spEnergy.active = false;
+  spEnergy.level = 0;
+  spEnergy.speed = 0;
+  spEnergy.cv?.remove();
+  spEnergy.cv = null;
+  stage?.classList.remove('sp-energy-on');
+  stage?.style.removeProperty('--sp-energy');
+}
+
+function spEnergyTick(now) {
+  spEnergy.raf = 0;
+  const stage = document.querySelector('.chart-stage');
+  const panel = $('spiderScanner');
+  if (!stage || !panel || panel.hidden || document.hidden) {
+    spEnergy.down = false;
+    spEnergyStop(stage);
+    return;
+  }
+  const dt = Math.max(0, Math.min(0.05, (now - spEnergy.last) / 1000));
+  spEnergy.last = now;
+  const moving = spEnergy.down && now - spEnergy.lastMove < SP_ENERGY_IDLE_MS;
+  spEnergy.level += ((moving ? 1 : 0) - spEnergy.level) * Math.min(1, dt * (moving ? 14 : 8));
+  spEnergy.speed *= Math.pow(0.15, dt);
+
+  // Vẽ lại tơ trong lúc kéo để đường SL/TP bám kịp thang giá.
+  if (moving && now - spEnergy.lastRedraw > 50) {
+    spEnergy.lastRedraw = now;
+    spDrawTradeSilk();
+  }
+  if (!moving && spEnergy.level < 0.02) {
+    spEnergyStop(stage);
+    spDrawTradeSilk();
+    return;
+  }
+
+  stage.classList.add('sp-energy-on');
+  stage.style.setProperty('--sp-energy', spEnergy.level.toFixed(3));
+
+  let cv = spEnergy.cv;
+  if (!cv || !cv.isConnected) {
+    cv = document.createElement('canvas');
+    cv.id = 'spiderEnergyFx';
+    cv.setAttribute('aria-hidden', 'true');
+    cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:44;pointer-events:none';
+    stage.appendChild(cv);
+    spEnergy.cv = cv;
+  }
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const stageRect = stage.getBoundingClientRect();
+  const priceRect = $('priceChart').getBoundingClientRect();
+  const oy = priceRect.top - stageRect.top;
+  const positions = Array.isArray(chartOpenPositions) ? chartOpenPositions : [];
+
+  document.querySelectorAll('#spiderTradeFx .st-spider').forEach(node => {
+    const ticket = node.dataset.ticket || '';
+    const p = positions.find(i => String(i.ticket ?? i.id ?? '') === ticket);
+    const es = spEntry.get(ticket);
+    if (!p || !es) return;
+    // Tính tọa độ theo giá Entry ở từng frame để năng lượng bám sát đường Entry.
+    const yEntry = candleSeries.priceToCoordinate(Number(p.entry));
+    if (!Number.isFinite(yEntry) || yEntry < 0 || yEntry > priceRect.height) return;
+    spDrawEnergy(ctx, parseFloat(node.dataset.ex) + es.dx, oy + yEntry, now, spEnergy.level, spEnergy.speed);
+  });
+
+  spEnergy.raf = requestAnimationFrame(spEnergyTick);
+}
+
+function spDrawEnergy(ctx, x, y, now, level, speed) {
+  const boost = 1 + speed * 0.6;           // kéo càng nhanh, toả càng rộng
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+
+  // Quầng sáng
+  const R = 22 * boost;
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+  glow.addColorStop(0, 'rgba(239,246,255,' + (0.95 * level) + ')');
+  glow.addColorStop(0.25, 'rgba(96,165,250,' + (0.6 * level) + ')');
+  glow.addColorStop(1, 'rgba(96,165,250,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+
+  // 3 vòng sóng lan toả
+  for (let i = 0; i < 3; i++) {
+    const q = (now / 750 + i / 3) % 1;
+    ctx.strokeStyle = 'rgba(147,197,253,' + ((1 - q) * 0.85 * level).toFixed(3) + ')';
+    ctx.lineWidth = 2.2 * (1 - q) + 0.4;
+    ctx.beginPath(); ctx.arc(0, 0, 5 + q * 40 * boost, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // 8 tia điện toả ra từ vị trí chân nhện
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + now / 900;
+    const len = (16 + 7 * Math.sin(now / 90 + i * 2.1)) * boost;
+    const jag = Math.sin(now / 45 + i * 5) * 3.5;
+    ctx.strokeStyle = 'rgba(191,219,254,' + (0.75 * level) + ')';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
+    ctx.lineTo(Math.cos(a) * len * 0.55 - Math.sin(a) * jag, Math.sin(a) * len * 0.55 + Math.cos(a) * jag);
+    ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    ctx.stroke();
+  }
+
+  // Xung năng lượng chạy dọc đường Entry sang hai phía
+  for (let i = 0; i < 2; i++) {
+    const q = (now / 600 + i / 2) % 1;
+    const reach = q * 70 * boost;
+    ctx.strokeStyle = 'rgba(125,211,252,' + ((1 - q) * level).toFixed(3) + ')';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(reach, 0); ctx.lineTo(reach + 12, 0);
+    ctx.moveTo(-reach, 0); ctx.lineTo(-reach - 12, 0);
+    ctx.stroke();
+  }
+
+  // Lõi
+  ctx.fillStyle = 'rgba(255,255,255,' + level + ')';
+  ctx.shadowColor = '#60a5fa';
+  ctx.shadowBlur = 10;
+  ctx.beginPath(); ctx.arc(0, 0, 3.5 + Math.sin(now / 80), 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
