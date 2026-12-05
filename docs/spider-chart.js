@@ -436,7 +436,7 @@ function spNodes(sig, side) {
 let spVolRsiAssessment = '';
 const spVolRsiPatrol = {
   raf:0, canvas:null, start:0, routeKey:'', route:[], lastBuild:0,
-  paused:false, resumePending:false, anchor:null, lastX:0, lastY:0,
+  paused:false, resumePending:false, anchor:null, anchorIndex:0, lastX:0, lastY:0,
   nextStop:0, dragHost:null, dragBound:false
 };
 function spVolRsiTimeLabel(time) {
@@ -534,9 +534,19 @@ function spVolRsiBindDrag(stage) {
   spVolRsiPatrol.dragBound=true;
   const begin=e=>{
     if(!e.target.closest('#priceChart, #rsiChart')||e.button>0)return;
+    const route=spVolRsiPatrol.route||[];
+    let nearest=-1,best=Infinity;
+    route.forEach((p,i)=>{
+      const d=Math.hypot(p.x-spVolRsiPatrol.lastX,p.y-spVolRsiPatrol.lastY);
+      if(d<best){best=d;nearest=i;}
+    });
+    if(nearest<0)return;
+    const p=route[nearest];
+    // Lưu mốc dữ liệu gốc (thời gian + giá trị series), tuyệt đối không lưu pixel X/Y.
+    spVolRsiPatrol.anchor={kind:p.kind,time:p.time,value:p.value};
+    spVolRsiPatrol.anchorIndex=nearest;
     spVolRsiPatrol.paused=true;
     spVolRsiPatrol.resumePending=false;
-    spVolRsiPatrol.anchor={x:spVolRsiPatrol.lastX,y:spVolRsiPatrol.lastY};
   };
   const end=()=>{
     if(!spVolRsiPatrol.paused)return;
@@ -557,17 +567,21 @@ function spVolumeRsiPatrolTick(now) {
   }
   spVolRsiBindDrag(stage);
   spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);
-  if(spVolRsiPatrol.paused)return;
-  if(!spVolRsiPatrol.route.length||now-spVolRsiPatrol.lastBuild>=700){
-    const next=spVolRsiBuildRoute(stage);
+  const mustRebuild=spVolRsiPatrol.paused||!spVolRsiPatrol.route.length||
+    now-spVolRsiPatrol.lastBuild>=700;
+  if(mustRebuild){
+    let next=spVolRsiBuildRoute(stage);
     if(next.length>=4){
-      if(spVolRsiPatrol.resumePending&&spVolRsiPatrol.anchor){
-        next[0]={...next[0],x:spVolRsiPatrol.anchor.x,y:spVolRsiPatrol.anchor.y};
-        spVolRsiPatrol.start=now;
+      if(spVolRsiPatrol.anchor){
+        const ai=next.findIndex(p=>p.kind===spVolRsiPatrol.anchor.kind&&p.time===spVolRsiPatrol.anchor.time);
+        if(ai>=0)next=next.slice(ai).concat(next.slice(0,ai));
       }
       spVolRsiPatrol.route=next;
-      spVolRsiPatrol.resumePending=false;
-      spVolRsiPatrol.anchor=null;
+      if(spVolRsiPatrol.resumePending){
+        spVolRsiPatrol.start=now;
+        spVolRsiPatrol.resumePending=false;
+        spVolRsiPatrol.anchor=null;
+      }
     }
     spVolRsiPatrol.lastBuild=now;
   }
@@ -589,9 +603,17 @@ function spVolumeRsiPatrolTick(now) {
   let cycle=0;
   for(let i=0;i<route.length;i++){
     const from=route[i],to=route[(i+1)%route.length],distance=Math.hypot(to.x-from.x,to.y-from.y);
-    const travel=Math.max(1800,Math.min(3200,1750+distance*0.35));
+    const travel=Math.max(3600,Math.min(6200,3600+distance*0.55));
     phases.push({kind:'move',from,to,duration:travel,index:i});cycle+=travel;
     phases.push({kind:'stop',point:to,duration:stopMs,index:(i+1)%route.length});cycle+=stopMs;
+  }
+  if(spVolRsiPatrol.paused&&spVolRsiPatrol.anchor){
+    const anchorPoint=route.find(p=>p.kind===spVolRsiPatrol.anchor.kind&&p.time===spVolRsiPatrol.anchor.time);
+    if(anchorPoint){
+      spVolRsiPatrol.lastX=anchorPoint.x;spVolRsiPatrol.lastY=anchorPoint.y;
+      spDrawMiniSpider(ctx,anchorPoint.x,anchorPoint.y,5.2,'#a78bfa',now/95,0);
+    }
+    return;
   }
   const elapsed=Math.max(0,now-spVolRsiPatrol.start)%cycle;
   let t=elapsed,phase=phases[phases.length-1];
@@ -630,7 +652,7 @@ function spVolumeRsiPatrolTick(now) {
   }
   spVolRsiPatrol.lastX=x;spVolRsiPatrol.lastY=y;
   // Dùng đúng kích thước và bộ vẽ nhện của Pivot, chỉ khác màu tím.
-  spDrawMiniSpider(ctx,x,y+bob,7.5,'#a78bfa',now/75,angle);
+  spDrawMiniSpider(ctx,x,y+bob,5.2,'#a78bfa',now/95,angle);
 }
 function spVolumeRsiPatrolStart() {
   if(spVolRsiPatrol.raf)return;
@@ -2296,8 +2318,11 @@ function startSpiderZigZagPatrol(bars) {
         for (let k = 1; k < path.length; k++) {
           const fromIndex = path[k-1], toIndex = path[k];
           const from = coords[fromIndex], to = coords[toIndex];
-          const d = Math.hypot(to.x-from.x,to.y-from.y);
-          const travel = Math.max(700, d/24*1000);
+          const fromTime = fromIndex < route.length ? Number(route[fromIndex].time) : Number(currentBar?.time);
+          const toTime = toIndex < route.length ? Number(route[toIndex].time) : Number(currentBar?.time);
+          const barSeconds = Math.max(1, Math.abs(toTime-fromTime));
+          // Giữ thời lượng theo dữ liệu thời gian của nến, không phụ thuộc pixel khi zoom/kéo thang giá.
+          const travel = Math.max(900, Math.min(5200, 900 + barSeconds * 0.12));
           phases.push({kind:'move',fromIndex,toIndex,duration:travel});
           cycleMs += travel;
           if (toIndex < waypointCount) {
