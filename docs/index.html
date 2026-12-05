@@ -5329,9 +5329,9 @@ async function refreshCandleStatusList(force = false) {
       const m15 = candleLoadStatusMap.get(symbol + '|M15');
       const d1 = candleLoadStatusMap.get(symbol + '|D1');
       const m15Ok = !!m15 && Number(m15.stored_count) >= 500;
-      const h1Ok = !!h1 && Number(h1.stored_count) >= 500;
+      const d1Ok = !!d1 && Number(d1.stored_count) >= 10;
       const known = !!m15 || !!d1;
-      const mark = m15Ok && h1Ok ? ' ✓' : known ? ' !' : ' …';
+      const mark = m15Ok && d1Ok ? ' ✓' : known ? ' !' : ' …';
       option.textContent = symbol + mark;
       option.title = 'M15: ' + (m15 ? m15.stored_count + '/500' : 'chưa có')
         + ' · D1: ' + (d1 ? d1.stored_count + '/10' : 'chưa có');
