@@ -1200,6 +1200,8 @@ class CandleBatchIn(BaseModel):
     ask: float | None = Field(default=None, ge=0)
     ask_price: float | None = Field(default=None, ge=0)
     candles: list[CandleItem] = Field(min_length=1, max_length=1000)
+    # Tick đi kèm request nến (EA gộp để giảm số request/header HTTP)
+    ticks: list[TickIn] = Field(default_factory=list, max_length=200)
 
     @field_validator("symbol")
     @classmethod
@@ -1633,7 +1635,8 @@ def ingest_tick(payload: TickIn):
 
 @app.post("/api/mt5/ticks/batch", dependencies=[Depends(require_key)])
 def ingest_tick_batch(payload: TickBatchIn):
-    updated = [
+    count = 0
+    for item in payload.ticks:
         _set_latest_tick(
             symbol=item.symbol,
             bid=item.bid,
@@ -1642,9 +1645,9 @@ def ingest_tick_batch(payload: TickBatchIn):
             time_msc=item.time_msc,
             source=item.consumer_id,
         )
-        for item in payload.ticks
-    ]
-    return {"ok": True, "count": len(updated), "ticks": updated}
+        count += 1
+    # Chỉ trả số lượng (EA không dùng nội dung tick) để giảm băng thông ra.
+    return {"ok": True, "count": count}
 
 
 @app.get("/api/mt5/ticks", dependencies=[Depends(require_key)])
@@ -2395,13 +2398,10 @@ def poll_mt5_bridge(consumer: str = Query(default="mt5", min_length=2, max_lengt
     pending_modify = get_pending_modify_requests()
     return {
         "ok": True,
-        "consumer": consumer,
         "signal": manual.get("signal"),
-        "reason": manual.get("reason", ""),
         "close_requests": close_items,
         "sltp_requests": sltp.get("sltp_requests", []),
         "pending_modify_requests": pending_modify.get("pending_modify_requests", []),
-        "server_time": utc_now(),
     }
 
 
@@ -2607,6 +2607,15 @@ def update_today_signals(payload: TodaySignalsIn, background_tasks: BackgroundTa
 @app.post("/api/mt5/candles", dependencies=[Depends(require_key)])
 def update_candles(payload: CandleBatchIn):
     now = utc_now()
+    for tick_item in payload.ticks:
+        _set_latest_tick(
+            symbol=tick_item.symbol,
+            bid=tick_item.bid,
+            ask=tick_item.ask,
+            last=tick_item.last,
+            time_msc=tick_item.time_msc,
+            source=tick_item.consumer_id,
+        )
     ask_val = payload.resolved_ask
     rows = []
     for candle in payload.candles:
@@ -2667,17 +2676,8 @@ def update_candles(payload: CandleBatchIn):
                 "(SELECT candle_time FROM candles WHERE symbol=? AND timeframe=? ORDER BY candle_time DESC LIMIT 2000)",
                 (payload.symbol, payload.timeframe, payload.symbol, payload.timeframe),
             )
-    return {
-        "ok": True,
-        "symbol": payload.symbol,
-        "timeframe": payload.timeframe,
-        "ask": ask_val,
-        "ask_price": ask_val,
-        "received": len(rows),
-        "previous_latest_time": previous_latest_time,
-        "latest_time": max(int(row[2]) for row in rows),
-        "updated_at": now,
-    }
+    # EA chỉ cần previous_latest_time (phát hiện hổng nến); bỏ các trường còn lại.
+    return {"ok": True, "received": len(rows), "previous_latest_time": previous_latest_time}
 
 
 @app.post("/api/mt5/commissions", dependencies=[Depends(require_key)])
