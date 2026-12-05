@@ -431,7 +431,6 @@ function spNodes(sig, side) {
   ];
 }
 
-
 /* Nhện tuần tra Volume <-> RSI: dùng nguyên bộ vẽ nhện hiện tại, chỉ đổi màu. */
 let spVolRsiAssessment = '';
 const spVolRsiPatrol = {
@@ -659,6 +658,7 @@ function spVolumeRsiPatrolStart() {
   spVolRsiPatrol.start=performance.now();
   spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);
 }
+
 function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0) {
   // Nhện 3 đốt chân, thân bóng 3D, mắt phát sáng; cùng bộ khớp với nhện bò trên tơ SL/TP.
   const k = r / 5.2;
@@ -2116,9 +2116,9 @@ function stopSpiderSignalAnimation() {
   spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
   $('spiderWebFx')?.remove();
   spiderFxMode = 'idle';
+  spiderPatrolBars = null;
 }
 function resetSpiderForSymbolChange() {
-  stopSpiderZigZagPatrol();
   // Mỗi lần đổi symbol, xoá toàn bộ trạng thái hiển thị của mã trước
   // để panel bắt đầu đọc dữ liệu mới từ đầu, không giữ tín hiệu cũ.
   stopSpiderSignalAnimation();
@@ -2145,33 +2145,26 @@ function restartSpiderSignalAnimation() {
 let spiderFxMode = 'idle';
 let spiderPatrolBars = null;
 let spiderPatrolSymbol = '';
-let spiderPatrolRaf = 0;
-function stopSpiderZigZagPatrol() {
-  if (spiderPatrolRaf) cancelAnimationFrame(spiderPatrolRaf);
-  spiderPatrolRaf = 0;
-  spiderPatrolBars = null;
-  spiderPatrolSymbol = '';
-  $('spiderPivotPatrolFx')?.remove();
-}
 function startSpiderZigZagPatrol(bars) {
   if (!Array.isArray(bars) || bars.length < 12) {
-    stopSpiderZigZagPatrol();
+    stopSpiderSignalAnimation();
     return;
   }
   const symbol = String($('symbol')?.value || '').toUpperCase();
-  if (spiderPatrolRaf && spiderPatrolSymbol === symbol) {
+  if (spiderFxFrame && spiderFxMode === 'patrol' && spiderPatrolSymbol === symbol) {
     spiderPatrolBars = bars;
     return;
   }
-  stopSpiderZigZagPatrol();
+  stopSpiderSignalAnimation();
   spiderPatrolBars = bars;
+  spiderFxMode = 'patrol';
   spiderPatrolSymbol = symbol;
   const stage = document.querySelector('.chart-stage');
   if (!stage) return;
-  let svg = $('spiderPivotPatrolFx');
+  let svg = $('spiderWebFx');
   if (!svg) {
     svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.id = 'spiderPivotPatrolFx';
+    svg.id = 'spiderWebFx';
     svg.setAttribute('aria-hidden', 'true');
     stage.appendChild(svg);
   }
@@ -2280,7 +2273,7 @@ function startSpiderZigZagPatrol(bars) {
   };
   rebuildRoute();
   const tick = now => {
-    if (!svg.isConnected) { spiderPatrolRaf=0; return; }
+    if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
     const motionNow = spiderFxActiveTime(now);
 
     // Đóng băng tiến trình bò, nhưng vẫn cập nhật tọa độ theo chart mỗi frame.
@@ -2299,7 +2292,7 @@ function startSpiderZigZagPatrol(bars) {
     // Trong lúc kéo/zoom, cập nhật đường và tọa độ ở mọi frame để ZigZag
     // bám sát vị trí mới của nến; trạng thái bò vẫn được đóng băng.
     if (!chartBeingDragged && !freezePatrolClock && now-lastPaintAt < 33) {
-      spiderPatrolRaf=requestAnimationFrame(tick);
+      spiderFxFrame=requestAnimationFrame(tick);
       return;
     }
     lastPaintAt=now;
@@ -2325,11 +2318,8 @@ function startSpiderZigZagPatrol(bars) {
         for (let k = 1; k < path.length; k++) {
           const fromIndex = path[k-1], toIndex = path[k];
           const from = coords[fromIndex], to = coords[toIndex];
-          const fromTime = fromIndex < route.length ? Number(route[fromIndex].time) : Number(spiderPatrolBars?.[spiderPatrolBars.length - 1]?.time);
-          const toTime = toIndex < route.length ? Number(route[toIndex].time) : Number(currentBar?.time);
-          const barSeconds = Math.max(1, Math.abs(toTime-fromTime));
-          // Giữ thời lượng theo dữ liệu thời gian của nến, không phụ thuộc pixel khi zoom/kéo thang giá.
-          const travel = Math.max(900, Math.min(5200, 900 + barSeconds * 0.12));
+          const d = Math.hypot(to.x-from.x,to.y-from.y);
+          const travel = Math.max(700, d/24*1000);
           phases.push({kind:'move',fromIndex,toIndex,duration:travel});
           cycleMs += travel;
           if (toIndex < waypointCount) {
@@ -2414,9 +2404,9 @@ function startSpiderZigZagPatrol(bars) {
         };
       }
     }
-    spiderPatrolRaf=requestAnimationFrame(tick);
+    spiderFxFrame=requestAnimationFrame(tick);
   };
-  spiderPatrolRaf=requestAnimationFrame(tick);
+  spiderFxFrame=requestAnimationFrame(tick);
 }
 
 function buildSpiderZigZagPivots(bars) {
