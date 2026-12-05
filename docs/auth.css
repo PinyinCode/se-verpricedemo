@@ -29,3 +29,11 @@
 #accountUserEmail{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #accountAuthDock button{flex:none;border:1px solid #64748b;border-radius:7px;padding:8px 12px;background:#263b56;color:#fff;cursor:pointer;font-weight:700}
 #accountAuthDock button:hover{background:#345477}
+
+/* ===== Giao diện mới: đăng nhập & tài khoản ===== */
+#accountAuthOverlay{background:radial-gradient(800px 480px at 50% -8%,rgba(45,212,191,.16),transparent 70%),#060b14}
+#accountAuthOverlay .account-auth-card{background:linear-gradient(180deg,#111f33,#0b1524);border-color:rgba(122,162,204,.18);box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px rgba(94,234,212,.05)}
+#accountAuthOverlay .account-auth-input:focus{border-color:#2dd4bf;box-shadow:0 0 0 3px rgba(45,212,191,.2)}
+#accountAuthOverlay #accountLoginBtn{background:linear-gradient(135deg,#0f9f8f,#2563eb)}
+#accountAuthOverlay #accountLoginBtn:hover{background:linear-gradient(135deg,#12b3a1,#2f6ff0)}
+#accountAuthDock{border-color:rgba(122,162,204,.18);background:#0f1c2e}

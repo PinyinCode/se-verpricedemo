@@ -566,6 +566,8 @@ function spVolumeRsiPatrolTick(now) {
   }
   spVolRsiBindDrag(stage);
   spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);
+  if(now-(spVolRsiPatrol.lastDraw||0)<30)return;
+  spVolRsiPatrol.lastDraw=now;
   const mustRebuild=spVolRsiPatrol.paused||!spVolRsiPatrol.route.length||
     now-spVolRsiPatrol.lastBuild>=700;
   if(mustRebuild){
@@ -719,6 +721,7 @@ let spRadarPulseAt = 0, spRadarLastRTKey = '';
 // Trạng thái dùng chung giữa nhện radar và nhện bắn tơ; không tạo RAF/timer mới.
 let spiderSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
 let spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
+let spRadarLast = 0;
 function spStopRadarAnimation() {
   if (spRadarRaf) cancelAnimationFrame(spRadarRaf);
   spRadarRaf = 0;
@@ -734,7 +737,7 @@ function spStartRadarAnimation(canvas, nodes, side) {
     if (!panel || panel.hidden || spTab !== 'radar' || document.hidden ||
         !canvas.isConnected || !panel.querySelector('.sp-pane.on .sp-radar') ||
         (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
-    spDrawRadar(canvas, spRadarNodes, spRadarSide, now);
+    if (now - spRadarLast >= 30) { spRadarLast = now; spDrawRadar(canvas, spRadarNodes, spRadarSide, now); }
     spRadarRaf = requestAnimationFrame(tick);
   };
   spRadarRaf = requestAnimationFrame(tick);
@@ -3152,6 +3155,7 @@ const SP_SLTP_RGB = { sl: '255,113,134', tp: '53,214,160' };
   style.textContent = '#spiderTradeFx .st-hit.st-selected{stroke:transparent}'
     + '#spiderTradeFx .st-preview-line{opacity:0}'
     + '#spiderTradeFx .st-hline{opacity:.25}'
+    + '#spiderTradeFx .st-line{opacity:0;animation:none!important}'
     + '#spiderCrawlFx .cw-shot,#spiderCrawlFx .cw-anchor,#spiderCrawlFx .cw-grip{display:none}';
   document.head.appendChild(style);
 
@@ -3170,6 +3174,7 @@ const SP_SLTP_RGB = { sl: '255,113,134', tp: '53,214,160' };
 
 function spSltpTick(now) {
   requestAnimationFrame(spSltpTick);
+  if (document.hidden || now - spSltp.last < 30) return;
   const dt = Math.min(0.05, Math.max(0, (now - spSltp.last) / 1000));
   spSltp.last = now;
   const stage = document.querySelector('.chart-stage');
@@ -3187,6 +3192,12 @@ function spSltpTick(now) {
     line = (item && item.moved && svg.querySelector('.st-drag-preview .st-preview-line'))
       || svg.querySelector('.st-line[data-ticket="' + ticket + '"][data-key="' + key + '"]');
   }
+  // Ô SL/TP cũ: trong lúc chọn kéo vẫn giữ tại mức giá cũ, chỉ mờ đi (ô mới giữ rõ)
+  svg?.querySelectorAll('.st-axis-label').forEach(box => {
+    const isOld = item && !box.closest('.st-drag-preview')
+      && box.dataset.ticket === ticket && box.dataset.key === key;
+    box.style.opacity = isOld ? '0.4' : '';
+  });
   const lines = visible ? [...svg.querySelectorAll('.st-line')] : [];
   // Mọi đường tơ đều do canvas vẽ; đường SVG gốc chỉ giữ để lấy tọa độ
   lines.forEach(node => { node.style.opacity = '0'; node.style.animation = 'none'; });
@@ -3242,34 +3253,6 @@ function spSltpTick(now) {
       spSltpWaves(ctx, fx, end.y, now, spSltp.level, rgb, null, 1);
     }
   }
-  if (item) spSltpOldBox(ctx, stage, item);
-}
-
-// Ô SL/TP cũ: trong lúc kéo vẫn giữ lại ở mức giá cũ, chỉ mờ đi
-const SP_OLD_BOX_ALPHA = 0.4;   // độ rõ của ô cũ: 0 = ẩn, 1 = rõ hẳn
-function spSltpOldBox(ctx, stage, item) {
-  const g = spGeo.find(i => i.ticket === String(item.ticketId) && i.key === item.key);
-  if (!g) return;
-  const oldY = candleSeries.priceToCoordinate(g.lvl);
-  if (!Number.isFinite(oldY)) return;
-  // Ô mới còn đè lên ô cũ thì không vẽ, tránh chồng chữ
-  const newY = candleSeries.priceToCoordinate(Number(item.currentPrice));
-  if (item.moved && Number.isFinite(newY) && Math.abs(newY - oldY) < 16) return;
-  const s = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
-  const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
-  const width = Math.max(30, Math.min(58, psw - 2));
-  const x = host.left - s.left + host.width - psw / 2;
-  const y = host.top - s.top + oldY;
-  ctx.save();
-  ctx.globalAlpha = SP_OLD_BOX_ALPHA;
-  ctx.fillStyle = 'rgb(' + SP_SLTP_RGB[g.key] + ')';
-  ctx.fillRect(x - width / 2, y - 8, width, 16);
-  ctx.fillStyle = '#06121f';
-  ctx.font = '800 10px system-ui,sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(g.key.toUpperCase() + (g.moneyText ? ' ' + g.moneyText : ''), x, y, width - 5);
-  ctx.restore();
 }
 
 // Sóng năng lượng: quầng sáng + vòng lan + tia điện. radius != null: một vòng đơn
@@ -3498,3 +3481,157 @@ function spBack() {
 document.addEventListener('visibilitychange', () => (document.hidden ? spAway() : spBack()));
 window.addEventListener('pagehide', spAway);
 window.addEventListener('pageshow', spBack);
+
+// ===== Hiệu ứng sống động: nhện thả tơ khi vào lệnh, neo tơ khi đổi SL/TP, báo gần SL/TP, trang trí panel =====
+const SP_LIVE_ON = true;   // đặt false để tắt toàn bộ khối này
+const spLive = { cv: null, raf: 0, last: 0, sym: '', seen: new Map(), fx: [], near: [] };
+
+function spLiveStyle() {
+  const web = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 70' fill='none' stroke='%238ee9d1' stroke-opacity='.22' stroke-width='.8'%3E%3Cpath d='M70 0L0 0M70 0L8 30M70 0L28 56M70 0L52 68M70 0V70'/%3E%3Cpath d='M50 0Q54 6 52 9Q58 11 58 17Q64 16 65 21Q68 19 70 20M30 0Q38 10 34 17Q46 20 46 33Q57 32 60 42Q65 38 70 40M10 0Q22 14 16 26Q34 29 34 50Q50 48 55 63Q63 57 70 60'/%3E%3C/svg%3E\")";
+  const st = document.createElement('style');
+  st.id = 'sp-live-style';
+  st.textContent = '#spiderScanner:not(.sp-collapsed){background-image:' + web + ';background-repeat:no-repeat;background-position:top right;background-size:70px 70px}'
+    + '#spiderScanner{transition:box-shadow .5s,border-color .5s}'
+    + '#spiderScanner.sp-m-happy{animation:spAuraHappy 2.4s ease-in-out infinite}'
+    + '#spiderScanner.sp-m-sad{animation:spAuraSad 3.2s ease-in-out infinite}'
+    + '#spiderScanner.sp-m-prey{animation:spAuraPrey 1.1s ease-in-out infinite}'
+    + '#spiderScanner.sp-m-alert{animation:spAuraAlert .8s ease-in-out infinite}'
+    + '@keyframes spAuraHappy{50%{box-shadow:0 0 16px rgba(53,214,160,.45)}}'
+    + '@keyframes spAuraSad{50%{box-shadow:0 0 14px rgba(255,113,134,.38)}}'
+    + '@keyframes spAuraPrey{50%{box-shadow:0 0 18px rgba(255,226,120,.55)}}'
+    + '@keyframes spAuraAlert{50%{box-shadow:0 0 18px rgba(240,185,90,.65)}}'
+    + '#spiderScanner.sp-m-sleep .sp-state::after{content:" z z";display:inline-block;animation:spZzz 2.2s ease-in-out infinite}'
+    + '@keyframes spZzz{0%,100%{transform:translateY(1px);opacity:.3}50%{transform:translateY(-3px);opacity:1}}'
+    + '#spiderScanner .sp-pane.on{animation:spPaneIn .28s ease-out}'
+    + '@keyframes spPaneIn{from{opacity:0;transform:translateY(5px)}}'
+    + '#spiderScanner .sp-act:active{transform:scale(.94)}'
+    + '@media(prefers-reduced-motion:reduce){#spiderScanner,#spiderScanner .sp-pane.on,#spiderScanner .sp-state::after{animation:none!important}}';
+  document.head.appendChild(st);
+}
+
+// Theo dõi lệnh: lệnh mới, SL/TP đổi, giá áp sát SL/TP
+function spLiveScan() {
+  const panel = $('spiderScanner');
+  const sym = String($('symbol')?.value || '').toUpperCase();
+  if (!panel || panel.hidden || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    spLive.fx = []; spLive.near = [];
+    return;
+  }
+  if (sym !== spLive.sym) { spLive.sym = sym; spLive.seen.clear(); spLive.fx = []; }
+  const now = performance.now(), px = Number(latestMarketPrice);
+  spLive.near = [];
+  (Array.isArray(chartOpenPositions) ? chartOpenPositions : [])
+    .filter(p => String(p.symbol || '').toUpperCase() === sym)
+    .forEach(p => {
+      const ticket = String(p.ticket ?? p.id ?? '');
+      const cur = { entry: Number(p.entry), sl: Number(p.sl), tp: Number(p.tp) };
+      const old = spLive.seen.get(ticket);
+      if (!old) {
+        // Chỉ diễn khi lệnh vừa mở (dưới 2 phút), mở lại trang không diễn lại lệnh cũ
+        const age = Date.now() / 1000 - (Number(p.opened_at) - brokerOffsetSec);
+        if (age > -60 && age < 120) spLive.fx.push({ type: 'drop', ticket, price: cur.entry, t0: now, dur: 2200 });
+      } else {
+        ['sl', 'tp'].forEach(key => {
+          if (cur[key] > 0 && cur[key] !== old[key]) spLive.fx.push({ type: 'anchor', key, price: cur[key], t0: now, dur: 1300 });
+        });
+      }
+      spLive.seen.set(ticket, cur);
+      ['sl', 'tp'].forEach(key => {
+        const dist = Math.abs(cur.entry - cur[key]);
+        if (px > 0 && cur[key] > 0 && dist > 0 && Math.abs(px - cur[key]) / dist < 0.2) spLive.near.push({ key, price: cur[key] });
+      });
+    });
+  if ((spLive.fx.length || spLive.near.length) && !spLive.raf) spLive.raf = requestAnimationFrame(spLiveTick);
+}
+
+function spLiveTick(now) {
+  spLive.raf = 0;
+  spLive.fx = spLive.fx.filter(f => now - f.t0 < f.dur);
+  const stage = document.querySelector('.chart-stage'), chart = $('priceChart');
+  if (!stage || !chart || document.hidden || (!spLive.fx.length && !spLive.near.length)) {
+    spLive.cv?.remove(); spLive.cv = null;
+    return;
+  }
+  spLive.raf = requestAnimationFrame(spLiveTick);
+  if (now - spLive.last < 30) return;   // khoảng 30 khung/giây cho nhẹ máy
+  spLive.last = now;
+  let cv = spLive.cv;
+  if (!cv || !cv.isConnected) {
+    cv = document.createElement('canvas');
+    cv.id = 'spiderLiveFx';
+    cv.setAttribute('aria-hidden', 'true');
+    cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:20;pointer-events:none';
+    stage.appendChild(cv); spLive.cv = cv;
+  }
+  const w = stage.clientWidth, h = stage.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  const s = stage.getBoundingClientRect(), host = chart.getBoundingClientRect();
+  const ox = host.left - s.left, oy = host.top - s.top;
+  const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
+  const anchorX = ox + host.width - psw - 10;
+  const yOf = price => {
+    const y = candleSeries.priceToCoordinate(price);
+    return Number.isFinite(y) && y >= 0 && y <= host.height ? oy + y : null;
+  };
+  const ring = (x, y, r, rgb, a, width = 1.4) => {
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + Math.max(0, a).toFixed(3) + ')'; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  };
+
+  // Giá áp sát SL/TP: vòng nhịp tim và đốm sáng quay quanh đầu tơ
+  if (!activeRealDragItem) spLive.near.forEach(n => {
+    const y = yOf(n.price);
+    if (y == null) return;
+    const rgb = SP_SLTP_RGB[n.key], beat = (now / (n.key === 'sl' ? 700 : 1000)) % 1;
+    ring(anchorX, y, 4 + beat * 18, rgb, 1 - beat);
+    for (let i = 0; i < 3; i++) {
+      const a = now / 380 + i * Math.PI * 2 / 3;
+      ctx.fillStyle = 'rgba(' + rgb + ',.95)';
+      ctx.beginPath(); ctx.arc(anchorX + Math.cos(a) * 10, y + Math.sin(a) * 10, 1.6, 0, Math.PI * 2); ctx.fill();
+    }
+  });
+
+  spLive.fx.forEach(f => {
+    const y = yOf(f.price);
+    if (y == null) return;
+    const q = Math.min(1, (now - f.t0) / f.dur);
+    if (f.type === 'drop') {
+      // Nhện đu tơ từ đỉnh chart xuống điểm vào lệnh
+      const node = document.querySelector('#spiderTradeFx .st-spider[data-ticket="' + f.ticket + '"]');
+      const es = spEntry.get(f.ticket);
+      if (!node || !es) return;
+      const x = parseFloat(node.dataset.ex) + es.dx;
+      const k = Math.min(1, q / 0.6);
+      const ease = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);   // nảy nhẹ khi chạm đích
+      const sway = Math.sin(q * 16) * 10 * (1 - k);
+      const sy = oy + (y - oy) * ease;
+      const fade = q < 0.8 ? 1 : (1 - q) / 0.2;
+      ctx.save(); ctx.globalAlpha = Math.max(0, fade);
+      ctx.strokeStyle = 'rgba(226,240,255,.75)'; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(x, oy); ctx.quadraticCurveTo(x - sway, (oy + sy) / 2, x + sway, sy); ctx.stroke();
+      spDrawMiniSpider(ctx, x + sway, sy, 8, '#93c5fd', now / 45, Math.PI / 2);
+      ctx.restore();
+      if (q > 0.6) { const t = (q - 0.6) / 0.4; ring(x, y, 6 + t * 30, '147,197,253', 1 - t); ring(x, y, 4 + t * 18, '239,246,255', 1 - t, 1); }
+    } else {
+      // SL/TP vừa đổi: mạng nhện nhỏ bung ra tại mức mới
+      const rgb = SP_SLTP_RGB[f.key], open = 1 - Math.pow(1 - Math.min(1, q / 0.4), 3), fade = q < 0.55 ? 1 : (1 - q) / 0.45;
+      const R = 20 * open;
+      ctx.strokeStyle = 'rgba(' + rgb + ',' + Math.max(0, fade).toFixed(3) + ')'; ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        ctx.moveTo(anchorX, y); ctx.lineTo(anchorX + Math.cos(a) * R, y + Math.sin(a) * R);
+        [0.5, 0.85].forEach(r => {
+          ctx.moveTo(anchorX + Math.cos(a) * R * r, y + Math.sin(a) * R * r);
+          ctx.lineTo(anchorX + Math.cos(a + Math.PI / 4) * R * r, y + Math.sin(a + Math.PI / 4) * R * r);
+        });
+      }
+      ctx.stroke();
+      ring(anchorX, y, 6 + q * 34, rgb, 1 - q);
+    }
+  });
+}
+
+if (SP_LIVE_ON) { spLiveStyle(); setInterval(spLiveScan, 300); }

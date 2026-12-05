@@ -220,6 +220,36 @@
 #accountAuthDock button:hover{background:#345477}
 </style>
 <link rel="stylesheet" href="./auth.css">
+<style id="ui-theme">
+/* ===== Giao diện đồng bộ với trang biểu đồ ===== */
+body{background:radial-gradient(900px 420px at 50% -10%,rgba(45,212,191,.12),transparent 70%) fixed,#060b14;color:#e9f1fb}
+h1,.card h2,.confirm-dialog h3{color:#7ee8d6}
+.back-btn,.status-bar,.card,dialog.confirm-dialog{background:linear-gradient(180deg,#101e32,#0b1524);border-color:rgba(122,162,204,.18)}
+.card{border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.card h2{letter-spacing:.09em;font-size:13px}
+.status-bar{border:1px solid rgba(122,162,204,.18);border-radius:12px}
+.toggle-row,.reset-row,.diff-table td{border-color:rgba(122,162,204,.14)}
+.input-row input,.input-row select,.field-box input,.field-box select,.tpl-bar input{background:#0d1a2b;border-color:#27405e;border-radius:8px;min-height:36px}
+.input-row input:focus,.input-row select:focus,.field-box input:focus,.field-box select:focus,.tpl-bar input:focus{border-color:#2dd4bf;box-shadow:0 0 0 2px rgba(45,212,191,.22)}
+.news-item,.tpl-item,.news-banner:not(.blocked){background:#0d1a2b;border-color:rgba(122,162,204,.16);border-radius:10px}
+.btn,.back-btn{border-radius:8px}
+.btn:not(.primary):not(.danger){background:#12223a;border-color:#2b4564}
+.btn:hover,.back-btn:hover{border-color:#2dd4bf}
+.btn.primary,.btn-add-news,.save-btn:not(:disabled){background:linear-gradient(135deg,#0f9f8f,#2563eb);border-color:transparent}
+.save-btn{border-radius:12px}
+.switch.on{background:#17b486}
+.switch.off{background:#43546d}
+@media(prefers-reduced-motion:reduce){.emergency-btn.active{animation:none}}
+
+/* ===== Giao diện mới: đăng nhập & tài khoản ===== */
+#accountAuthOverlay{background:radial-gradient(800px 480px at 50% -8%,rgba(45,212,191,.16),transparent 70%),#060b14}
+#accountAuthOverlay .account-auth-card{background:linear-gradient(180deg,#111f33,#0b1524);border-color:rgba(122,162,204,.18);box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px rgba(94,234,212,.05)}
+#accountAuthOverlay .account-auth-input:focus{border-color:#2dd4bf;box-shadow:0 0 0 3px rgba(45,212,191,.2)}
+#accountAuthOverlay #accountLoginBtn{background:linear-gradient(135deg,#0f9f8f,#2563eb)}
+#accountAuthOverlay #accountLoginBtn:hover{background:linear-gradient(135deg,#12b3a1,#2f6ff0)}
+#accountAuthDock{border-color:rgba(122,162,204,.18);background:#0f1c2e}
+</style>
+
 <!-- Đăng nhập dùng chung với trang biểu đồ -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>

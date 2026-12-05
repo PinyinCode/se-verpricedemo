@@ -1385,6 +1385,34 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="./config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+<style id="ui-theme">
+/* ===== Giao diện Spider: chỉ đổi màu, viền, bóng; giữ nguyên bố cục và kích thước nút ===== */
+:root{--bg:#060b14;--panel:#0b1422;--panel-2:#0f1c2e;--line:#1e3048;--line-soft:#17263a;--muted:#8da2bb;--text:#e9f1fb;--green:#2dd4a0;--red:#fb7189;--blue:#60a5fa;--ui-accent:#2dd4bf;--ui-edge:rgba(122,162,204,.18)}
+body{background:var(--bg)}
+.panel{border-color:var(--ui-edge)}
+select,input{background:#0d1a2b;border-color:#27405e}
+button{background:#12223a;border-color:#2b4564}
+button:hover:not(:disabled){background:#182d49;border-color:#3f6890}
+button:focus-visible,select:focus-visible,input:focus{border-color:var(--ui-accent);box-shadow:0 0 0 2px rgba(45,212,191,.22)}
+button:active:not(:disabled){filter:brightness(1.25)}
+#rsiResizeHandle{background:#0a1322;border-color:var(--line)}
+#rsiResizeHandle:after{background:#4a6382}
+#rsiResizeHandle:active:after{background:var(--ui-accent)}
+dialog{background:linear-gradient(180deg,#101e32,#0a1422);color:var(--text);border:1px solid var(--ui-edge);border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.6)}
+dialog::backdrop{background:rgba(2,6,12,.68)}
+dialog[open]{animation:uiPop .18s ease-out}
+@keyframes uiPop{from{opacity:0;scale:.97}}
+.positions-dialog-head,.cd-head,.rt-dialog-head{background:linear-gradient(90deg,rgba(45,212,191,.12),rgba(96,165,250,.05) 55%,transparent);border-bottom:1px solid var(--ui-edge)}
+.mt5-account-card,.mt5-account-cell,.stats-kpi{border-color:var(--ui-edge);background:rgba(20,38,60,.6);border-radius:10px}
+.positions-table-wrap{border-radius:10px}
+.positions-table-wrap th{background:#12223a;color:#9fc9e8}
+.positions-table-wrap tbody tr:hover{background:rgba(45,212,191,.06)}
+.entry-popup,.real-popup{border-color:rgba(45,212,191,.35);border-radius:12px;box-shadow:0 14px 36px rgba(0,0,0,.5)}
+#moreMenu,#volumeProfileMenu{border-color:var(--ui-edge);box-shadow:0 14px 36px rgba(0,0,0,.5)}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:#2b4564;border-radius:6px}
+@media(prefers-reduced-motion:reduce){dialog[open],.server-state i{animation:none}}
+</style>
 </head>
 <body class="trade-fullscreen">
 <script>
@@ -1804,7 +1832,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
   </div>
 </dialog>
 
-<script src="./spider-chart.js?v=20261205-price-scale-pause"></script>
+<script src="./spider-chart.js?v=20261205-ui2"></script>
 <script>
 let API_BASE = String(window.FOREX_API_BASE || '');
 while (API_BASE.endsWith('/')) API_BASE = API_BASE.slice(0, -1);
@@ -2384,7 +2412,7 @@ function applyLockState() {
 }
 
 const priceChart = LightweightCharts.createChart($('priceChart'), {
-  layout: { background: { color: '#111c2e' }, textColor: '#a9b8ca', attributionLogo: false },
+  layout: { background: { color: '#0b1422' }, textColor: '#a9b8ca', attributionLogo: false },
   grid: { vertLines: { color: '#1c2a3e' }, horzLines: { color: '#1c2a3e' } },
   rightPriceScale: { borderColor: '#34445c' },
   timeScale: {
@@ -3306,7 +3334,7 @@ function buildIndicatorPanel(manager) {
 
 
 const rsiChart = LightweightCharts.createChart($('rsiChart'), {
-  layout: { background: { color: '#111c2e' }, textColor: '#a9b8ca', attributionLogo: false },
+  layout: { background: { color: '#0b1422' }, textColor: '#a9b8ca', attributionLogo: false },
   grid: { vertLines: { color: '#1c2a3e' }, horzLines: { color: '#1c2a3e' } },
   rightPriceScale: { borderColor: '#34445c', scaleMargins: { top: 0.04, bottom: 0.04 }, autoScale: true },
   timeScale: {
@@ -4217,7 +4245,7 @@ function drawSpiderTradePreview(item) {
   const money = levelMoney(item.payload, item.currentPrice);
   const moneyText = money === null ? item.key.toUpperCase() : item.key.toUpperCase() + ' ' + (money > 0.004 ? '+' : money < -0.004 ? '−' : '') + Math.abs(money).toFixed(2);
   const psCenterX = hostRect.left - stageRect.left + hostRect.width - psw / 2;
-  appendSpiderAxisLabel(group, psCenterX, y1, item.key, moneyText, psw, item.ticket);
+  appendSpiderAxisLabel(group, psCenterX, y1, item.key, moneyText, psw, item.ticketId);
 }
 function updateRealDragAtClientY(clientY) {
   if (!activeRealDragItem) return;
