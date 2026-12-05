@@ -40,7 +40,7 @@ input int ChartBarsToSend = 500;
 input int D1FastCandleBars = 3;          // D1 bars sent during fast updates
 input int D1ChartBarsToSend = 10;        // D1 bars sent during full snapshots
 input string FallbackSymbols = "";      // De trong = tu dong theo Market Watch
-input string FallbackTimeframes = "M15,H1";
+input string FallbackTimeframes = "M15";      // Chart feeds: M15 + D1 only
 
 // Commission snapshot sync
 input bool EnableCommissionSync = true;
@@ -926,6 +926,7 @@ int BuildChartTargets(string &symbols[], string &timeframes[])
             if(StringSplit(entries[i],'|',pair)<2) continue;
             string s=TrimUpper(pair[0]), t=TrimUpper(pair[1]);
             if(s=="" || t=="") continue;
+            if(t!="M15" && t!="D1") continue; // Ignore H1 and all other chart feeds
             if(ChartTimeframeFromText(t)==PERIOD_CURRENT) continue;
             bool dup=false;
             for(int k=0;k<ArraySize(symbols);k++)
@@ -953,6 +954,7 @@ int BuildChartTargets(string &symbols[], string &timeframes[])
             for(int j=0;j<tc;j++)
             {
                string t=TrimUpper(tfList[j]);
+               if(t!="M15" && t!="D1") continue;
                if(ChartTimeframeFromText(t)==PERIOD_CURRENT) continue;
                bool dup=false;
                for(int k=0;k<ArraySize(symbols);k++)
