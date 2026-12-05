@@ -17,7 +17,7 @@
 //--- Connection & Identity Inputs -----------------------------------
 input string ServerBaseURL                = "https://investforex.onrender.com";
 input string ApiKey                       = "SET_A_LONG_RANDOM_API_KEY";
-input string ConsumerId                   = "trade-v9-paper";
+input string ConsumerId                   = "trade-v9";
 input long   MagicNumber                  = 20240915;
 input string OrderComment                 = "TRADE-V9";
 input string IndicatorSymbolsCsv          = ""; // Để trống = quét chart hiện tại + Market Watch; hoặc nhập "XAUUSD,EURUSD"
