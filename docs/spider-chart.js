@@ -1468,10 +1468,9 @@ function spDrawTradeSilk() {
     });
     let es = spEntry.get(ticket);
     if (!es) { es = { dx: 0, tx: 0, fx: 1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
-    // Giới hạn hành trình sang trái: không bò xuyên hết chart trên màn hình ngang.
-    // Tối đa 18% vùng chart, chặn ở 150px; vẫn giữ khoảng an toàn vùng bắt chạm.
-    const leftPatrolDistance = Math.min(150, Math.max(72, (xr - ox) * 0.18));
-    const leftPatrolX = Math.max(ox + 25, xE - leftPatrolDistance);
+    // Entry spider chỉ tuần tra trong 2/3 chiều rộng chart tính từ cạnh phải.
+    // Áp dụng theo kích thước thực tế nên vẫn đúng khi điện thoại xoay ngang.
+    const leftPatrolX = Math.max(ox + 25, xr - (xr - ox) * (2 / 3));
     es.min = leftPatrolX - xE;
     es.max = (xr - 34) - xE;
     if (es.max < es.min) es.max = es.min;
@@ -2280,22 +2279,9 @@ function startSpiderZigZagPatrol(bars) {
     if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
     const motionNow = spiderFxActiveTime(now);
 
-    // Kéo thang giá: đứng im đúng pixel đang hiển thị.
-    // Không tính lại tọa độ pivot, không vẽ lại SVG và không cho đồng hồ chạy.
-    const chartBeingDragged = typeof isChartPointerDown !== 'undefined' && isChartPointerDown;
-    if (chartBeingDragged) {
-      if (patrolPauseStarted === null) patrolPauseStarted = motionNow;
-      spiderFxFrame = requestAnimationFrame(tick);
-      return;
-    }
-
-    // Chỉ khi thả tay mới cộng thời gian tạm dừng vào mốc bắt đầu chu kỳ.
-    // Vì vậy nhện tiếp tục đúng pha cũ, không chạy bù hay nhảy tiến độ.
-    if (patrolPauseStarted !== null) {
-      routeStarted += Math.max(0, motionNow - patrolPauseStarted);
-      patrolPauseStarted = null;
-    }
-
+    // Khi pan chart hoặc kéo thang giá, vẫn chiếu lại pivot từ time/price
+    // sang pixel ở mỗi frame để nhện và zigzag luôn bám đúng cây nến.
+    // routeStarted không đổi nên tiến độ tuần tra tiếp tục liên tục, không chạy bù.
     if (now-lastPaintAt < 33) {
       spiderFxFrame=requestAnimationFrame(tick);
       return;
