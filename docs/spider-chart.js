@@ -207,6 +207,8 @@ function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
   if (typeof spProbe !== 'undefined' && spProbe.active && spProbe.chatTitle) {
+    const priorChat = moodEl._spiderChat;
+    if (priorChat && priorChat.timer) { clearTimeout(priorChat.timer); priorChat.timer = 0; }
     stateEl.textContent = spProbe.chatTitle;
     moodEl.textContent = spProbe.chatText || 'Nhện đang tuần tra vùng dữ liệu vừa chọn…';
     moodEl.classList.remove('sp-act','sp-link'); moodEl.removeAttribute('role'); delete moodEl.dataset.k;
