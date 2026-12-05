@@ -1499,6 +1499,7 @@ let spCrawlHiddenAt = 0;
 // Không tích lũy dt trong lúc kéo để nhện không chạy bù khi thả tay.
 let spPriceScaleDrag = null;
 let spChartDragPointerId = null;
+let spChartDragPending = null;
 let spDragAnimationStyleReady = false;
 function spEnsureDragAnimationStyle() {
   if (spDragAnimationStyleReady) return;
@@ -1520,20 +1521,33 @@ function spEnsureDragAnimationStyle() {
   document.head.appendChild(style);
   spDragAnimationStyleReady = true;
 }
+function spSetEntryDragAnimation(active) {
+  const svg = document.getElementById('spiderTradeFx');
+  if (!svg) return;
+  svg.querySelectorAll('.st-spider').forEach(node => node.classList.toggle('st-drag-animation', !!active));
+}
 function spIsChartPointer(event) {
   const target = event.target;
-  if (!target || !target.closest) return false;
-  const chart = target.closest('#priceChart, #rsiChart');
-  return !!(chart && target.closest('.tv-lightweight-charts'));
+  return !!(target && target.closest && target.closest('#priceChart, #rsiChart'));
 }
 document.addEventListener('pointerdown', event => {
-  if (spChartDragPointerId != null || !spIsChartPointer(event)) return;
-  spChartDragPointerId = event.pointerId;
+  if (spChartDragPending || !spIsChartPointer(event)) return;
+  spChartDragPending = { id:event.pointerId, x:event.clientX, y:event.clientY };
+}, true);
+document.addEventListener('pointermove', event => {
+  const p = spChartDragPending;
+  if (!p || event.pointerId !== p.id || spChartDragPointerId != null) return;
+  const dx = event.clientX - p.x, dy = event.clientY - p.y;
+  if (dx * dx + dy * dy < 16) return;
+  spChartDragPointerId = p.id;
   spEnsureDragAnimationStyle();
+  spSetEntryDragAnimation(true);
 }, true);
 function spEndChartDragAnimation(event) {
-  if (spChartDragPointerId == null || (event && event.pointerId != null && event.pointerId !== spChartDragPointerId)) return;
+  if (!spChartDragPending || (event && event.pointerId != null && event.pointerId !== spChartDragPending.id)) return;
+  spChartDragPending = null;
   spChartDragPointerId = null;
+  spSetEntryDragAnimation(false);
 }
 window.addEventListener('pointerup', spEndChartDragAnimation, true);
 window.addEventListener('pointercancel', spEndChartDragAnimation, true);
@@ -1730,7 +1744,7 @@ function spCrawlTick(now) {
     if (!body) continue;
     // Khi người dùng kéo chart/thang giá, đổi nhện thành lõi năng lượng chuyển động;
     // khi thả tay, bỏ class để hiện lại đúng hình nhện và animation chân.
-    node.classList.toggle('st-drag-animation', spChartDragPointerId != null || !!spPriceScaleDrag);
+    node.classList.toggle('st-drag-animation', spChartDragPointerId != null);
     const ex = parseFloat(node.dataset.ex), ey = parseFloat(node.dataset.ey);
     const g0 = byTicket.get(ticket)[0];
     const nowT = performance.now();
