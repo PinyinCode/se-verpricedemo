@@ -33,14 +33,14 @@ input int MaxLegacySignalAgeSeconds = 300;
 // Chart candle feed (smart incremental + full snapshot)
 input bool EnableChartCandleFeed = true;
 input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
-input int FullCandleSyncSeconds = 0;     // Legacy setting; ignored. Full history sends once, then only on detected recovery/retry.
+input int FullCandleSyncSeconds = 600;   // Full snapshot (500 nen) chi de dong bo lai; nen/tick realtime da co fast update lo
 input int D1FastSeconds = 0;             // 0 = tat gioi han (D1 cap nhat nhu cu); >0 = toi da 1 lan / N giay moi cap
 input int FastCandleBars = 3;           // Fast updates: current bar + recent bars
 input int ChartBarsToSend = 500;
 input int D1FastCandleBars = 3;          // D1 bars sent during fast updates
 input int D1ChartBarsToSend = 10;        // D1 bars sent during full snapshots
 input string FallbackSymbols = "";      // De trong = tu dong theo Market Watch
-input string FallbackTimeframes = "M15";      // Chart feeds: M15 + D1 only
+input string FallbackTimeframes = "M15,H1";
 
 // Commission snapshot sync
 input bool EnableCommissionSync = true;
@@ -926,7 +926,6 @@ int BuildChartTargets(string &symbols[], string &timeframes[])
             if(StringSplit(entries[i],'|',pair)<2) continue;
             string s=TrimUpper(pair[0]), t=TrimUpper(pair[1]);
             if(s=="" || t=="") continue;
-            if(t!="M15" && t!="D1") continue; // Ignore H1 and all other chart feeds
             if(ChartTimeframeFromText(t)==PERIOD_CURRENT) continue;
             bool dup=false;
             for(int k=0;k<ArraySize(symbols);k++)
@@ -954,7 +953,6 @@ int BuildChartTargets(string &symbols[], string &timeframes[])
             for(int j=0;j<tc;j++)
             {
                string t=TrimUpper(tfList[j]);
-               if(t!="M15" && t!="D1") continue;
                if(ChartTimeframeFromText(t)==PERIOD_CURRENT) continue;
                bool dup=false;
                for(int k=0;k<ArraySize(symbols);k++)
@@ -1103,8 +1101,9 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
 
    if(!forceFull && digest == g_candleDigests[cacheIdx])
       return true;
-   // Full snapshot is also the recovery handshake with the server.
-   // Do not suppress it by digest: the server may have restarted or lost this symbol cache.
+   // Full resync dinh ky: neu thi truong dung (nen cuoi khong doi tu lan full truoc) thi bo qua
+   if(forceFull && g_candleFullDigests[cacheIdx] == digest && !ResendDue(g_candleFullMs[cacheIdx]))
+      return true;
 
    int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
    double tickSize=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
@@ -1138,24 +1137,13 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    if(!forceFull) g_candleFastMs[cacheIdx] = GetTickCount64();
    else g_candleFullDigests[cacheIdx] = digest;
 
-   // Verify the server acknowledged the expected number of stored bars.
-   // This prevents a successful HTTP status from being mistaken for complete history.
-   if(forceFull)
+   // A partial full snapshot is useful, but must not be marked complete.
+   // Retry the missing history after a short cooldown.
+   if(forceFull && copied < want)
    {
-      int serverCount = (int)StringToInteger(JsonValue(response, "stored_count"));
-      int serverCacheCount = (int)StringToInteger(JsonValue(response, "cache_count"));
-      if(validCount < want || serverCount < validCount || serverCacheCount < validCount)
-      {
-         Print("[CHART FEED] History incomplete ",symbol," ",tfText,
-               ": MT5=",copied,"/",want,
-               " valid=",validCount,
-               " server_db=",serverCount,
-               " server_ram=",serverCacheCount,
-               "; retrying.");
-         return false;
-      }
-      Print("[CHART FEED] History verified ",symbol," ",tfText,
-            ": ",validCount," bars stored (DB=",serverCount,", RAM=",serverCacheCount,").");
+      Print("[CHART FEED] Partial history ",symbol," ",tfText,
+            ": copied ",copied,"/",want," bars; will retry.");
+      return false;
    }
    return true;
 }
@@ -1175,7 +1163,7 @@ void PublishChartCandles()
       int i = g_chartCursor % total;
       g_chartCursor = (i + 1) % total;
       int cacheIdx = FindCandleCacheIndex(symbols[i] + "|" + timeframes[i]);
-      bool forceFull = (g_candleFullMs[cacheIdx] == 0); // Initial full snapshot only; no blind 600s resend.
+      bool forceFull = Due(g_candleFullMs[cacheIdx], MathMax(15, FullCandleSyncSeconds));
       if(forceFull && !Due(g_candleRetryMs[cacheIdx], 15))
          forceFull = false;
 
