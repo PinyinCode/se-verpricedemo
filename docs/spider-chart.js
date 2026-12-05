@@ -2212,9 +2212,9 @@ function startSpiderZigZagPatrol(bars) {
   svg.replaceChildren(patrolTrail, preyGlow, preyCore, preyTag, spider);
 
   let lastPaintAt = 0;
-  let patrolPauseStarted = 0;
-  let patrolHoldUntil = 0;
-  let patrolClockAt = spiderFxActiveTime();
+  // null = đang chạy; số = thời điểm bắt đầu kéo thang giá.
+  // Trong lúc kéo, giữ nguyên toàn bộ SVG hiện tại và chỉ đóng băng đồng hồ tuần tra.
+  let patrolPauseStarted = null;
   let route = [];
   let routeKey = '';
   let routeLength = 0;
@@ -2276,22 +2276,23 @@ function startSpiderZigZagPatrol(bars) {
     if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
     const motionNow = spiderFxActiveTime(now);
 
-    // Đóng băng tiến trình bò, nhưng vẫn cập nhật tọa độ theo chart mỗi frame.
-    // Nhờ vậy nhện và đường ZigZag luôn neo vào đúng nến/mức giá khi kéo thang giá.
+    // Kéo thang giá: đứng im đúng pixel đang hiển thị.
+    // Không tính lại tọa độ pivot, không vẽ lại SVG và không cho đồng hồ chạy.
     const chartBeingDragged = typeof isChartPointerDown !== 'undefined' && isChartPointerDown;
     if (chartBeingDragged) {
-      if (!patrolPauseStarted) patrolPauseStarted = motionNow;
-    } else if (patrolPauseStarted) {
-      patrolPauseStarted = 0;
-      patrolHoldUntil = motionNow + 280;
+      if (patrolPauseStarted === null) patrolPauseStarted = motionNow;
+      spiderFxFrame = requestAnimationFrame(tick);
+      return;
     }
-    const freezePatrolClock = chartBeingDragged || motionNow < patrolHoldUntil;
-    if (freezePatrolClock) routeStarted += Math.max(0, motionNow - patrolClockAt);
-    patrolClockAt = motionNow;
 
-    // Trong lúc kéo/zoom, cập nhật đường và tọa độ ở mọi frame để ZigZag
-    // bám sát vị trí mới của nến; trạng thái bò vẫn được đóng băng.
-    if (!chartBeingDragged && !freezePatrolClock && now-lastPaintAt < 33) {
+    // Chỉ khi thả tay mới cộng thời gian tạm dừng vào mốc bắt đầu chu kỳ.
+    // Vì vậy nhện tiếp tục đúng pha cũ, không chạy bù hay nhảy tiến độ.
+    if (patrolPauseStarted !== null) {
+      routeStarted += Math.max(0, motionNow - patrolPauseStarted);
+      patrolPauseStarted = null;
+    }
+
+    if (now-lastPaintAt < 33) {
       spiderFxFrame=requestAnimationFrame(tick);
       return;
     }
