@@ -1826,78 +1826,17 @@ function ensureSpiderScanner() {
   }, true);
   // Nút/tab/chấm của Spider+ cũng phải bắt click ở pha capture vì panel chặn click phía dưới.
   panel.addEventListener('click', event => { spiderPlusClick(event, panel); }, true);
-  installSpiderPanelDrag(panel, host);
   positionSpiderScanner();
   spiderPlusInit();
   return panel;
 }
-function installSpiderPanelDrag(panel, host) {
-  if (!panel || panel.dataset.dragReady === '1') return;
-  panel.dataset.dragReady = '1';
-  let drag = null;
-  const stopChartEvent = event => {
-    event.stopPropagation();
-    if (event.cancelable) event.preventDefault();
-  };
-  panel.addEventListener('pointerdown', event => {
-    // Nút D1 tự chặn pointerdown ở chính nó để vẫn nhận được click.
-    if (event.target.closest('.sp-view-toggle,.sp-act,.sp-symbol-picker')) return;
-    if (event.button > 0) return;
-    stopChartEvent(event);
-    const panelRect = panel.getBoundingClientRect();
-    const hostRect = host.getBoundingClientRect();
-    drag = {
-      pointerId: event.pointerId,
-      offsetX: event.clientX - panelRect.left,
-      offsetY: event.clientY - panelRect.top,
-      hostRect,
-      width: panelRect.width,
-      height: panelRect.height
-    };
-    panel.classList.add('sp-dragging');
-    panel.style.left = (panelRect.left - hostRect.left) + 'px';
-    panel.style.top = (panelRect.top - hostRect.top) + 'px';
-    panel.style.bottom = 'auto';
-    panel.style.right = 'auto';
-    panel.dataset.userPositioned = '1';
-    try { panel.setPointerCapture(event.pointerId); } catch (_) {}
-  }, true);
-  // Chặn pointerdown của nút ở pha bubble: target vẫn nhận pointer/click,
-  // nhưng chart cha không nhận được thao tác chạm nút.
-  panel.addEventListener('pointerdown', event => {
-    if (event.target.closest('.sp-view-toggle,.sp-act')) event.stopPropagation();
-  });
-  panel.addEventListener('pointermove', event => {
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    stopChartEvent(event);
-    const maxLeft = Math.max(0, drag.hostRect.width - drag.width);
-    const maxTop = Math.max(0, drag.hostRect.height - drag.height);
-    const left = Math.min(maxLeft, Math.max(0, event.clientX - drag.hostRect.left - drag.offsetX));
-    const top = Math.min(maxTop, Math.max(0, event.clientY - drag.hostRect.top - drag.offsetY));
-    panel.style.left = left + 'px';
-    panel.style.top = top + 'px';
-  }, true);
-  const finishDrag = event => {
-    if (!drag || (event.pointerId != null && event.pointerId !== drag.pointerId)) return;
-    stopChartEvent(event);
-    const pointerId = drag.pointerId;
-    drag = null;
-    panel.classList.remove('sp-dragging');
-    try { if (panel.hasPointerCapture(pointerId)) panel.releasePointerCapture(pointerId); } catch (_) {}
-  };
-  panel.addEventListener('pointerup', finishDrag, true);
-  panel.addEventListener('pointercancel', finishDrag, true);
-  panel.addEventListener('lostpointercapture', finishDrag, true);
-  ['click','dblclick','wheel'].forEach(type => panel.addEventListener(type, event => event.stopPropagation(), true));
-}
-
 function positionSpiderScanner() {
   const panel = $('spiderScanner');
   const stage = document.querySelector('.chart-stage');
   const chart = $('priceChart');
   if (!panel || !stage || !chart) return;
   if (panel.dataset.userPositioned === '1') return;
-  // Mặc định ghim Spider ở góc trái bên trên chart-stage; người dùng vẫn kéo được.
+  // Ghim Spider cố định ở góc trái bên trên chart-stage; không hỗ trợ kéo thả.
   panel.style.left = '8px';
   panel.style.right = 'auto';
   panel.style.top = '8px';
