@@ -3588,12 +3588,11 @@ function renderRsiDivergences(signals, bars) {
     }
   });
   if (spiderRsiSignals.length) {
-    if (spiderFxMode === 'patrol') stopSpiderSignalAnimation();
     spiderFxMode = 'signal';
     queueSpiderSignalAnimation(spiderRsiSignals, bars, rsiData);
-  } else {
-    startSpiderZigZagPatrol(bars);
   }
+  // Nhện Pivot tuần tra là lớp độc lập, luôn chạy song song với hiệu ứng phân kỳ.
+  startSpiderZigZagPatrol(bars);
 }
 
 let lastBarsSignature = '';
