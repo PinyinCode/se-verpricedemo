@@ -1173,7 +1173,7 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
          if(serverLatest > 0)
          {
             int serverShift = iBarShift(symbol, period, (datetime)serverLatest, false);
-            if(serverShift > MathMax(5, FastCandleBars + 2))
+            if(serverShift > FastCandleBars)
                g_candleGapFrom[cacheIdx] = serverLatest;
          }
          else
