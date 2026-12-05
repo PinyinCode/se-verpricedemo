@@ -2639,7 +2639,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     }
     // Giới hạn animation 30 FPS: giảm tải CPU trên điện thoại, không tạo thêm timer.
     if (now - lastPaintAt < 33) {
-      spiderPatrolRaf = requestAnimationFrame(tick);
+      spiderFxFrame = requestAnimationFrame(tick);
       return;
     }
     lastPaintAt = now;
