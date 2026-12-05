@@ -1991,7 +1991,7 @@ let initialSymbolSelectionDone = false;
 async function initializePreferredSymbol() {
   if (initialSymbolSelectionDone || !apiAccessGranted) return;
   try {
-    // refreshChartPositions đọc dashboard một lần và đồng bộ luôn danh sách symbol.
+    // Lấy snapshot trạng thái giao dịch, tín hiệu và tick trước khi tải chart đầu tiên.
     const dashboard = await refreshChartPositions();
     if (!apiAccessGranted) return;
     const select = $('symbol');
@@ -2002,17 +2002,22 @@ async function initializePreferredSymbol() {
       return;
     }
 
-    const todayTickTime = symbol => {
+    // Backend chỉ coi tick còn hoạt động trong 30 giây; dùng updated_at
+    // để loại tick cũ còn nằm trong cache, không dùng "đã có tick hôm nay".
+    const now = Date.now();
+    const activeTickTime = symbol => {
       const tick = dashboard?.latest_ticks?.[symbol];
-      const raw = Number(tick?.time_msc);
-      if (!(raw > 0)) return 0;
-      const seconds = raw > 1e12 ? raw / 1000 : raw;
-      return isTodaySignal({ signal_time: Math.floor(seconds) }) ? seconds : 0;
+      if (!tick || !(Number(tick.bid) > 0 || Number(tick.ask) > 0 || Number(tick.last) > 0)) return 0;
+      const updatedAt = Date.parse(tick.updated_at || '');
+      if (!Number.isFinite(updatedAt) || updatedAt > now + 5000 || now - updatedAt > 30000) return 0;
+      return updatedAt;
     };
-    const positions = new Set(
-      (Array.isArray(dashboard?.mt5_positions) ? dashboard.mt5_positions : [])
-        .map(item => String(item.symbol || '').trim().toUpperCase()).filter(Boolean)
-    );
+
+    const activeTradeSymbols = new Set([
+      ...(Array.isArray(dashboard?.mt5_positions) ? dashboard.mt5_positions : []),
+      ...(Array.isArray(dashboard?.mt5_pending_orders) ? dashboard.mt5_pending_orders : [])
+    ].map(item => String(item?.symbol || '').trim().toUpperCase()).filter(Boolean));
+
     const signals = Array.isArray(dashboard?.today_signals) ? dashboard.today_signals : [];
     const rtTimes = new Map(), histTimes = new Map();
     for (const signal of signals) {
@@ -2025,14 +2030,23 @@ async function initializePreferredSymbol() {
       if (target) target.set(symbol, Math.max(target.get(symbol) || 0, time));
     }
 
-    // Nhóm ưu tiên: tick hôm nay > đang có vị thế > RT > HIST > còn lại.
-    // Nếu cùng nhóm, lấy tick/tín hiệu mới hơn; nếu vẫn hòa thì giữ thứ tự Market Watch.
-    const ranked = symbols.map((symbol, index) => ({
-      symbol, index, tickTime: todayTickTime(symbol),
-      rank: todayTickTime(symbol) > 0 ? 0 : positions.has(symbol) ? 1
-        : rtTimes.has(symbol) ? 2 : histTimes.has(symbol) ? 3 : 4,
-      activityTime: todayTickTime(symbol) || rtTimes.get(symbol) || histTimes.get(symbol) || 0
-    })).sort((a, b) => a.rank - b.rank || b.activityTime - a.activityTime || a.index - b.index);
+    // Xếp theo tổ hợp trạng thái + tick đang hoạt động:
+    // tick+vị thế/lệnh chờ > tick+RT > tick+HIST > tick đơn thuần
+    // > không tick+vị thế/lệnh chờ > không tick+RT > không tick+HIST > còn lại.
+    const ranked = symbols.map((symbol, index) => {
+      const tickTime = activeTickTime(symbol);
+      const hasTick = tickTime > 0;
+      const hasTrade = activeTradeSymbols.has(symbol);
+      const rtTime = rtTimes.get(symbol) || 0;
+      const histTime = histTimes.get(symbol) || 0;
+      const rank = hasTick
+        ? hasTrade ? 0 : rtTime ? 1 : histTime ? 2 : 3
+        : hasTrade ? 4 : rtTime ? 5 : histTime ? 6 : 7;
+      return {
+        symbol, index, rank,
+        activityTime: tickTime || rtTime || histTime
+      };
+    }).sort((a, b) => a.rank - b.rank || b.activityTime - a.activityTime || a.index - b.index);
 
     const preferred = ranked[0]?.symbol || symbols[0];
     const changed = String(select.value || '').toUpperCase() !== preferred;
