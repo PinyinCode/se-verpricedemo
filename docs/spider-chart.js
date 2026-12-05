@@ -1,5 +1,6 @@
 /* Spider Chart module
  * Phụ trách panel/radar, chat, spider trên chart, tơ SL/TP và animation.
+ * Hình dáng nhện nằm ở spider-skins.js (nạp trước file này).
  * Dùng global bindings của index.html để giữ tương thích với chart hiện tại.
  */
 // ===== Spider+ : radar điểm, checklist, timeline, tâm trạng nhện, tơ entry/SL/TP =====
@@ -659,61 +660,6 @@ function spVolumeRsiPatrolStart() {
   if(spVolRsiPatrol.raf)return;
   spVolRsiPatrol.start=performance.now();
   spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);
-}
-
-function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0) {
-  // Nhện 3 đốt chân, thân bóng 3D, mắt phát sáng; cùng bộ khớp với nhện bò trên tơ SL/TP.
-  const k = r / 5.2;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(heading);
-  ctx.scale(k, k);
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  // quầng sáng + bóng đổ
-  const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, 10);
-  halo.addColorStop(0, color + '55'); halo.addColorStop(1, color + '00');
-  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
-  const legX = [2.4, 0.9, -0.7, -2.2], legB = [-0.75, -0.3, 0.2, 0.65];
-  for (let sideIndex = 0; sideIndex < 2; sideIndex++) {
-    const side = sideIndex === 0 ? 1 : -1;
-    for (let i = 0; i < 4; i++) {
-      const sw = Math.sin(phase + i * Math.PI / 2 + (side > 0 ? Math.PI : 0)) * 0.48;
-      const lift = Math.max(0, Math.cos(phase + i * Math.PI / 2 + (side > 0 ? Math.PI : 0))) * 0.5;
-      const a = Math.PI / 2 + legB[i] + sw;
-      const hx = legX[i], hy = side * 1.6;
-      const ls = 1 - 0.5 * curl;
-      const mx = hx + 1.6 * ls * Math.cos(a - 0.5), my = hy + side * (1.6 * ls * Math.sin(a - 0.5) + 0.6);   // khớp đùi, nhô lên
-      const kx = mx + 3.4 * ls * Math.cos(a), ky = my + side * 3.4 * ls * Math.sin(a);
-      const a2 = a + 0.85 + lift * 0.4 + curl * 1.5;
-      const fx = kx + 3.6 * ls * Math.cos(a2), fy = ky + side * 3.6 * ls * Math.sin(a2);
-      ctx.strokeStyle = color; ctx.lineWidth = 1.0;
-      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(mx, my); ctx.lineTo(kx, ky); ctx.stroke();
-      ctx.lineWidth = 0.65; ctx.strokeStyle = '#ecfeff';
-      ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();
-      ctx.fillStyle = '#ecfeff'; ctx.beginPath(); ctx.arc(kx, ky, 0.5, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  const body = (cx, rx, ry, lite) => {
-    const g = ctx.createRadialGradient(cx - rx * .35, -ry * .4, 0.2, cx, 0, Math.max(rx, ry) * 1.2);
-    g.addColorStop(0, lite); g.addColorStop(.55, color); g.addColorStop(1, '#06121f');
-    ctx.fillStyle = g; ctx.strokeStyle = 'rgba(236,254,255,.75)'; ctx.lineWidth = 0.55;
-    ctx.beginPath(); ctx.ellipse(cx, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  };
-  body(-2.1, 3.5, 2.7, '#ffffff');
-  // hoa văn lưng (đồng hồ cát)
-  ctx.fillStyle = 'rgba(5,13,24,.55)';
-  ctx.beginPath(); ctx.moveTo(-4.2, -1.1); ctx.lineTo(-2.1, 0); ctx.lineTo(-4.2, 1.1); ctx.lineTo(-0.2, 0.0); ctx.closePath(); ctx.fill();
-  body(2.7, 2.2, 2.0, '#ffffff');
-  // mắt phát sáng
-  ctx.shadowColor = '#fff'; ctx.shadowBlur = 3;
-  ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(3.7, -1.0, 0.8, 0, Math.PI * 2); ctx.arc(3.7, 1.0, 0.8, 0, Math.PI * 2); ctx.fill();
-  ctx.shadowBlur = 0; ctx.fillStyle = '#06121f';
-  ctx.beginPath(); ctx.arc(3.95, -1.0, 0.38, 0, Math.PI * 2); ctx.arc(3.95, 1.0, 0.38, 0, Math.PI * 2); ctx.fill();
-  // răng nanh
-  ctx.strokeStyle = '#ecfeff'; ctx.lineWidth = 0.5;
-  ctx.beginPath(); ctx.moveTo(4.7, -0.5); ctx.lineTo(5.6, -0.3); ctx.moveTo(4.7, 0.5); ctx.lineTo(5.6, 0.3); ctx.stroke();
-  ctx.restore();
 }
 
 let spRadarRaf = 0, spRadarCanvas = null, spRadarNodes = [], spRadarSide = null;
@@ -1627,66 +1573,6 @@ const spBezAng = (g, t) => { const mx = g.vmx ?? g.mx, my = g.vmy ?? g.my; retur
 const spVib = { px: 0, e: 0 };   // năng lượng rung theo tốc độ giá
 const spTradeSnap = new Map();
 const spEntry = new Map();       // trạng thái tuần tra của nhện entry theo ticket   // ảnh chụp nhện từng lệnh để diễn hoạt khi lệnh đóng
-const SP_LEG_X = [2.4, 0.9, -0.7, -2.2], SP_LEG_B = [-0.75, -0.3, 0.2, 0.65];
-
-// ===== Bộ nhện SVG dùng chung (cùng kiểu nhện radar): chân 3 đốt, thân bóng, mắt sáng =====
-function spEnsureSpiderAssets() {
-  if (document.getElementById('spSpiderDefs')) return;
-  const wrap = document.createElement('div');
-  wrap.innerHTML = '<svg id="spSpiderDefs" width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true"><defs><radialGradient id="spShade" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#020a14" stop-opacity=".6"/></radialGradient></defs></svg>';
-  document.body.appendChild(wrap.firstChild);
-  const st = document.createElement('style');
-  st.id = 'spSpiderStyle';
-  st.textContent = '.sp-sh{fill:url(#spShade);pointer-events:none}.sp-mk{fill:rgba(5,13,24,.5)}.sp-sheen{fill:rgba(255,255,255,.5)}'
-    + '.sp-tibx{fill:none;stroke:#ecfeff;stroke-width:.65;stroke-linecap:round;opacity:.9}.sp-eyex{filter:drop-shadow(0 0 1.2px #fff)}'
-    + '.sp-fang{fill:none;stroke:#ecfeff;stroke-width:.5;stroke-linecap:round}.sp-bodyx{stroke:rgba(236,254,255,.8);stroke-width:.55}'
-    + '#spiderWebFx .sp-shot-legs{stroke-width:1.15;stroke-linejoin:round}#spiderWebFx .sp-shot-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)) drop-shadow(0 0 5px rgba(45,212,191,.8))}'
-    + '#spiderWebFx.sp-sell .sp-shot-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)) drop-shadow(0 0 5px rgba(240,107,126,.85))}';
-  document.head.appendChild(st);
-}
-function spLegGeom(k, side, sw, lift = 0) {
-  const a = Math.PI / 2 + SP_LEG_B[k] + sw;
-  const hx = SP_LEG_X[k], hy = side * 1.6;
-  const mx = hx + 1.6 * Math.cos(a - 0.5), my = hy + side * (1.6 * Math.sin(a - 0.5) + 0.6);
-  const kx = mx + 3.4 * Math.cos(a), ky = my + side * 3.4 * Math.sin(a);
-  const a2 = a + 0.85 + lift * 0.4;
-  return [hx, hy, mx, my, kx, ky, kx + 3.6 * Math.cos(a2), ky + side * 3.6 * Math.sin(a2)];
-}
-function spSpiderMarkup(o = {}) {
-  const f = n => n.toFixed(2);
-  let fem = '', tib = '';
-  const legAttr = o.legStroke ? ' class="sp-fem" fill="none" stroke="' + o.legStroke + '" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"' : ' class="sp-shot-legs"';
-  for (let i = 0; i < 8; i++) {
-    const side = i < 4 ? 1 : -1, k = i % 4;
-    const g = spLegGeom(k, side, (k % 2 ? 1 : -1) * 0.15 * side);
-    fem += '<path' + legAttr + ' d="M' + g[0] + ' ' + g[1] + ' L' + f(g[2]) + ' ' + f(g[3]) + ' L' + f(g[4]) + ' ' + f(g[5]) + '"/>';
-    tib += '<path class="sp-tibx" d="M' + f(g[4]) + ' ' + f(g[5]) + ' L' + f(g[6]) + ' ' + f(g[7]) + '"/>';
-  }
-  const abd = o.abdFill ? ' fill="' + o.abdFill + '"' : ' class="sp-shot-abdomen sp-bodyx"';
-  const head = o.headFill ? ' fill="' + o.headFill + '"' : ' class="sp-shot-body sp-bodyx"';
-  const bx = o.abdFill ? ' stroke="rgba(236,254,255,.8)" stroke-width=".55"' : '';
-  return fem + tib
-    + '<ellipse cx="-2.1" cy="0" rx="3.5" ry="2.7"' + abd + bx + '/><ellipse cx="-2.1" cy="0" rx="3.5" ry="2.7" class="sp-sh"/>'
-    + '<path class="sp-mk" d="M-4.2 -1.1 L-2.1 0 L-4.2 1.1 L-0.2 0 Z"/>'
-    + '<ellipse class="sp-sheen" cx="-3" cy="-1.1" rx="1.4" ry=".6" transform="rotate(-18 -3 -1.1)"/>'
-    + '<circle cx="2.7" cy="0" r="2.1"' + head + bx + '/><circle cx="2.7" cy="0" r="2.1" class="sp-sh"/>'
-    + '<circle class="sp-eyex" cx="3.7" cy="-1" r=".8" fill="#fff"/><circle class="sp-eyex" cx="3.7" cy="1" r=".8" fill="#fff"/>'
-    + '<g class="sp-shot-pupils"><circle cx="3.95" cy="-1" r=".38" fill="#06121f"/><circle cx="3.95" cy="1" r=".38" fill="#06121f"/></g>'
-    + '<path class="sp-fang" d="M4.7 -.5 L5.6 -.3 M4.7 .5 L5.6 .3"/>';
-}
-function spSpiderParts(g) {
-  spEnsureSpiderAssets();
-  g.innerHTML = spSpiderMarkup();
-  return { legs: [...g.querySelectorAll('.sp-shot-legs')], tibs: [...g.querySelectorAll('.sp-tibx')] };
-}
-function spSvgLegs(legs, tibs, phase, amp, moving) {
-  for (let i = 0; i < 8; i++) {
-    const side = i < 4 ? 1 : -1, k = i % 4, ph = phase + k * Math.PI / 2 + (side > 0 ? Math.PI : 0);
-    const g = spLegGeom(k, side, Math.sin(ph) * amp, moving ? Math.max(0, Math.cos(ph)) * 0.5 : 0);
-    legs[i].setAttribute('d', 'M' + g[0] + ' ' + g[1] + ' L' + g[2].toFixed(2) + ' ' + g[3].toFixed(2) + ' L' + g[4].toFixed(2) + ' ' + g[5].toFixed(2));
-    tibs[i].setAttribute('d', 'M' + g[4].toFixed(2) + ' ' + g[5].toFixed(2) + ' L' + g[6].toFixed(2) + ' ' + g[7].toFixed(2));
-  }
-}
 
 function spCrawlStop() {
   if (spCrawl.raf) cancelAnimationFrame(spCrawl.raf);
@@ -2087,6 +1973,8 @@ function ensureSpiderScanner() {
   panel.setAttribute('aria-label', 'Spider scanner - dữ liệu phân kỳ');
   panel.innerHTML = spiderSkeleton();
   host.appendChild(panel);
+  spBindPanelDrag(panel);   // đăng ký trước các trình xử lý click khác
+  spPanelOptionsInit(panel);
   const chartSymbolSelect = $('symbol');
   const spiderSymbolSelect = panel.querySelector('.sp-symbol-picker');
   const syncSpiderSymbolOptions = () => {
@@ -2146,17 +2034,79 @@ function ensureSpiderScanner() {
   spiderPlusInit();
   return panel;
 }
+// ===== Vị trí panel: kéo thả bằng thanh tiêu đề (khi thu gọn: kéo cả panel), nhớ vị trí =====
+const SP_POS_KEY = 'spiderPanelPos';
+let spPanelDrag = null;
+function spReadPanelPos() {
+  try { const p = JSON.parse(localStorage.getItem(SP_POS_KEY)); return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null; } catch (_) { return null; }
+}
+let spPanelPos = spReadPanelPos();
+function spPlacePanel(panel, x, y) {
+  const stage = document.querySelector('.chart-stage');
+  const maxX = Math.max(0, stage.clientWidth - panel.offsetWidth);
+  const maxY = Math.max(0, stage.clientHeight - panel.offsetHeight);
+  const pos = { x: Math.min(maxX, Math.max(0, x)), y: Math.min(maxY, Math.max(0, y)) };
+  panel.style.left = pos.x + 'px'; panel.style.top = pos.y + 'px';
+  panel.style.right = 'auto'; panel.style.bottom = 'auto';
+  return pos;
+}
 function positionSpiderScanner() {
   const panel = $('spiderScanner');
   const stage = document.querySelector('.chart-stage');
-  const chart = $('priceChart');
-  if (!panel || !stage || !chart) return;
-  if (panel.dataset.userPositioned === '1') return;
-  // Ghim Spider cố định ở góc trái bên trên chart-stage; không hỗ trợ kéo thả.
-  panel.style.left = '8px';
-  panel.style.right = 'auto';
-  panel.style.top = '8px';
-  panel.style.bottom = 'auto';
+  if (!panel || !stage || panel.hidden || spPanelDrag) return;
+  // Chỉ kẹp trong khung khi hiển thị, không ghi đè vị trí đã lưu (xoay máy rồi xoay lại vẫn đúng chỗ)
+  spPlacePanel(panel, spPanelPos ? spPanelPos.x : 8, spPanelPos ? spPanelPos.y : 8);
+}
+function spResetPanelPosition() {
+  spPanelPos = null;
+  try { localStorage.removeItem(SP_POS_KEY); } catch (_) {}
+  positionSpiderScanner();
+}
+function spBindPanelDrag(panel) {
+  const style = document.createElement('style');
+  style.textContent = '#spiderScanner .sp-head{cursor:grab;touch-action:none}#spiderScanner.sp-collapsed{touch-action:none;cursor:grab}';
+  document.head.appendChild(style);
+  let swallowClickUntil = 0;
+  const move = event => {
+    const d = spPanelDrag;
+    if (!d || event.pointerId !== d.id) return;
+    const dx = event.clientX - d.x, dy = event.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 6) return;   // chạm nhẹ vẫn là bấm
+    d.moved = true;
+    panel.classList.add('sp-dragging');
+    d.pos = spPlacePanel(panel, d.left + dx, d.top + dy);
+    event.preventDefault();
+  };
+  const end = event => {
+    const d = spPanelDrag;
+    if (!d || event.pointerId !== d.id) return;
+    spPanelDrag = null;
+    panel.classList.remove('sp-dragging');
+    window.removeEventListener('pointermove', move, true);
+    window.removeEventListener('pointerup', end, true);
+    window.removeEventListener('pointercancel', end, true);
+    if (!d.moved) return;
+    swallowClickUntil = performance.now() + 350;
+    spPanelPos = d.pos;
+    try { localStorage.setItem(SP_POS_KEY, JSON.stringify(d.pos)); } catch (_) {}
+  };
+  panel.addEventListener('pointerdown', event => {
+    if (spPanelDrag || event.button > 0) return;
+    if (event.target.closest('button, select, input, label, .sp-opt')) return;
+    if (!panel.classList.contains('sp-collapsed') && !event.target.closest('.sp-head')) return;
+    event.stopPropagation();
+    spPanelDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: panel.offsetLeft, top: panel.offsetTop, moved: false, pos: null };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+  });
+  // Vừa kéo xong thì không tính là bấm
+  panel.addEventListener('click', event => {
+    if (performance.now() >= swallowClickUntil) return;
+    event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
+  }, true);
+  window.addEventListener('resize', () => setTimeout(positionSpiderScanner, 120));
+  if (window.ResizeObserver) new ResizeObserver(() => positionSpiderScanner()).observe(panel);
 }
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
@@ -3513,7 +3463,7 @@ function spLiveStyle() {
 function spLiveScan() {
   const panel = $('spiderScanner');
   const sym = String($('symbol')?.value || '').toUpperCase();
-  if (!panel || panel.hidden || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (!spOptions.fx || !panel || panel.hidden || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
     spLive.fx = []; spLive.near = [];
     return;
   }
