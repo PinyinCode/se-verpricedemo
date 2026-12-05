@@ -280,6 +280,7 @@ function spSpiderChat(panel, mood) {
     ...tradeLines.map(text => ({ state:'GIAO DỊCH', text, kind:'trade' })),
     ...quietLines.map(text => ({ state:'NHỆN QUAN SÁT', text, kind:'quiet' })),
     ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
+    ...(spVolRsiAssessment ? [{ state:'VOLUME · RSI', text:spVolRsiAssessment, kind:'volume-rsi' }] : []),
     ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' }] : []),
     ...(news ? [{ state:'LỊCH TIN', text:news.text, kind:'news' }] : [])
   ].filter(x => typeof x.state === 'string' && x.state.trim() && typeof x.text === 'string' && x.text.trim());
@@ -432,6 +433,7 @@ function spNodes(sig, side) {
 
 
 /* Nhện tuần tra Volume <-> RSI: dùng nguyên bộ vẽ nhện hiện tại, chỉ đổi màu. */
+let spVolRsiAssessment = '';
 const spVolRsiPatrol = { raf:0, canvas:null, start:0, routeKey:'', route:[], lastBuild:0 };
 function spVolRsiBuildRoute(stage) {
   try {
@@ -466,7 +468,7 @@ function spVolRsiBuildRoute(stage) {
     if (!currentVol || !currentRsi) return [];
     // Tìm cột Volume sáng gần hiện tại nhất (>=1.2 lần SMA11); nếu không có,
     // chọn cột có tỷ lệ cao nhất trong phần dữ liệu đang hiển thị.
-    let sum = 0, best = null, bestRatio = 0;
+    let sum = 0, best = null, fallback = null, fallbackRatio = -1;
     const ratios = new Array(vols.length).fill(0);
     for (let i=0;i<vols.length;i++) {
       const value = Math.max(0, Number(vols[i].value) || 0);
@@ -478,15 +480,20 @@ function spVolRsiBuildRoute(stage) {
     const visible = vols.map((v,i)=>({v,i,x:volX(v.time)})).filter(o=>Number.isFinite(o.x));
     for (let k=visible.length-2;k>=0;k--) {
       const o=visible[k], ratio=ratios[o.i];
+      if (ratio > fallbackRatio) { fallback={...o,ratio}; fallbackRatio=ratio; }
       if (ratio >= 1.2) { best={...o,ratio}; break; }
-      if (ratio > bestRatio) { bestRatio=ratio; if (!best) best={...o,ratio}; }
     }
+    if (!best) best = fallback;
     if (!best) return [];
     const hotVol = volPoint(best.v);
     if (!hotVol) return [];
     const linkedRsiRaw = rsis.find(v=>v.time===best.v.time);
     const linkedRsi = linkedRsiRaw ? rsiPoint(linkedRsiRaw) : null;
     if (!linkedRsi) return [];
+    const rsiDelta = currentRsi.value - linkedRsi.value;
+    const rsiTone = Math.abs(rsiDelta) < 1.5 ? 'gần như đi ngang' : rsiDelta > 0 ? 'cao hơn' : 'thấp hơn';
+    spVolRsiAssessment = 'Volume nổi bật ' + best.ratio.toFixed(1) + 'x SMA11 · RSI tại cột đó ' +
+      linkedRsi.value.toFixed(1) + ', RSI hiện tại ' + currentRsi.value.toFixed(1) + ' (' + rsiTone + ').';
     const route = [currentVol, hotVol, linkedRsi, currentRsi];
     const key = route.map(p=>String(p.time)+':'+p.kind).join('|');
     if (key !== spVolRsiPatrol.routeKey) {
