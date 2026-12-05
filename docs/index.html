@@ -1413,6 +1413,10 @@ dialog[open]{animation:uiPop .18s ease-out}
 ::-webkit-scrollbar-thumb{background:#2b4564;border-radius:6px}
 @media(prefers-reduced-motion:reduce){dialog[open],.server-state i{animation:none}}
 </style>
+<style id="spider-skin-settings-style">
+.spider-skin-panel{margin-top:2px;padding:11px;border:1px solid #2b4059;border-radius:10px;background:rgba(10,23,39,.72)}
+.spider-skin-panel>strong{display:block;margin-bottom:9px;font-size:11px;letter-spacing:.3px}
+</style>
 </head>
 <body class="trade-fullscreen">
 <script>
@@ -1700,6 +1704,10 @@ dialog[open]{animation:uiPop .18s ease-out}
         <div id="commissionMeta" class="small">Thông tin chỉ đọc; đơn vị và cách MT5 ghi nhận phí phụ thuộc nguồn dữ liệu.</div>
         <button type="button" id="commissionRefresh" class="commission-refresh">Làm mới dữ liệu</button>
       </section>
+      <section class="spider-skin-panel" aria-label="Animation nhện">
+        <strong>ANIMATION NHỆN</strong>
+        <div id="spiderSkinSettings"></div>
+      </section>
       <label>Chế độ
         <select id="orderMode">
           <option value="MARKET" selected>Market</option>
@@ -1832,8 +1840,8 @@ dialog[open]{animation:uiPop .18s ease-out}
   </div>
 </dialog>
 
-<script src="./spider-skins.js?v=20261205-skins"></script>
-<script src="./spider-chart.js?v=20261205-skins"></script>
+<script src="./spider-skins.js?v=20261205-skins2"></script>
+<script src="./spider-chart.js?v=20261205-skins2"></script>
 <script>
 let API_BASE = String(window.FOREX_API_BASE || '');
 while (API_BASE.endsWith('/')) API_BASE = API_BASE.slice(0, -1);
