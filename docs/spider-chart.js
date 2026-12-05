@@ -2318,7 +2318,7 @@ function startSpiderZigZagPatrol(bars) {
         for (let k = 1; k < path.length; k++) {
           const fromIndex = path[k-1], toIndex = path[k];
           const from = coords[fromIndex], to = coords[toIndex];
-          const fromTime = fromIndex < route.length ? Number(route[fromIndex].time) : Number(currentBar?.time);
+          const fromTime = fromIndex < route.length ? Number(route[fromIndex].time) : Number(spiderPatrolBars?.[spiderPatrolBars.length - 1]?.time);
           const toTime = toIndex < route.length ? Number(route[toIndex].time) : Number(currentBar?.time);
           const barSeconds = Math.max(1, Math.abs(toTime-fromTime));
           // Giữ thời lượng theo dữ liệu thời gian của nến, không phụ thuộc pixel khi zoom/kéo thang giá.
