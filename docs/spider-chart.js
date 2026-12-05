@@ -2414,9 +2414,9 @@ function startSpiderZigZagPatrol(bars) {
         };
       }
     }
-    spiderFxFrame=requestAnimationFrame(tick);
+    spiderPatrolRaf=requestAnimationFrame(tick);
   };
-  spiderFxFrame=requestAnimationFrame(tick);
+  spiderPatrolRaf=requestAnimationFrame(tick);
 }
 
 function buildSpiderZigZagPivots(bars) {
