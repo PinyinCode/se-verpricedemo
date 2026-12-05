@@ -1663,11 +1663,8 @@ function spCrawlTick(now) {
   if (!stage || !panel || panel.hidden || !spGeo.length) { spCrawlStop(); return; }
   spCrawl.raf = requestAnimationFrame(spCrawlTick);
   if (document.hidden) return;
-  if (spPriceScaleDrag) {
-    // Cập nhật mốc thời gian liên tục nhưng không chạy mô phỏng khi đang kéo trục giá.
-    spCrawl.last = now;
-    return;
-  }
+  // Không dừng RAF Entry khi kéo thang giá: nhện Entry vẫn đi/vẫy chân bình thường.
+  // dt vẫn tính theo từng frame nên không tích lũy thời gian để chạy bù sau khi thả tay.
   if (now - spCrawl.last < 33) return;
   const dt = Math.min(0.1, (now - spCrawl.last) / 1000);
   spCrawl.last = now;
@@ -2089,6 +2086,27 @@ let spiderFxFrame = 0;
 // Đồng hồ animation chỉ chạy khi trang đang hiển thị; thời gian ở nền không làm nhện tua nhanh.
 let spiderFxHiddenAt = document.hidden ? performance.now() : 0;
 let spiderFxHiddenTotal = 0;
+// Chỉ đóng băng đồng hồ tuần tra Pivot trong lúc người dùng thao tác kéo chart/thang giá.
+// Vẫn rebuild tọa độ theo time/price mỗi frame để nhện và zigzag bám nến, không chạy bù khi thả tay.
+let spiderFxDragAt = 0;
+let spiderFxDragTotal = 0;
+document.addEventListener('pointerdown', event => {
+  if (event.button > 0 || spiderFxDragAt) return;
+  if (!event.target?.closest?.('#priceChart, #rsiChart')) return;
+  spiderFxDragAt = performance.now();
+}, true);
+function spiderFxEndDrag(event) {
+  if (!spiderFxDragAt || (event?.pointerId != null && spiderFxDragPointerId != null && event.pointerId !== spiderFxDragPointerId)) return;
+  spiderFxDragTotal += Math.max(0, performance.now() - spiderFxDragAt);
+  spiderFxDragAt = 0;
+  spiderFxDragPointerId = null;
+}
+let spiderFxDragPointerId = null;
+document.addEventListener('pointerdown', event => {
+  if (spiderFxDragAt && spiderFxDragPointerId == null) spiderFxDragPointerId = event.pointerId;
+}, true);
+window.addEventListener('pointerup', spiderFxEndDrag, true);
+window.addEventListener('pointercancel', spiderFxEndDrag, true);
 document.addEventListener('visibilitychange', () => {
   const now = performance.now();
   if (document.hidden) {
@@ -2099,7 +2117,10 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 function spiderFxActiveTime(now = performance.now()) {
-  return now - spiderFxHiddenTotal - (spiderFxHiddenAt ? Math.max(0, now - spiderFxHiddenAt) : 0);
+  return now - spiderFxHiddenTotal
+    - (spiderFxHiddenAt ? Math.max(0, now - spiderFxHiddenAt) : 0)
+    - spiderFxDragTotal
+    - (spiderFxDragAt ? Math.max(0, now - spiderFxDragAt) : 0);
 }
 let spiderFxLastSignal = null;
 let spiderFxLastBars = null;
