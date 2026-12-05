@@ -2703,7 +2703,7 @@ function spProbeEnsureUi() {
     const st = document.createElement('style');
     st.id = 'spProbeStyle';
     st.textContent = '#spiderProbeFx{position:absolute;inset:0;width:100%;height:100%;z-index:60;overflow:visible;pointer-events:none}'
-      + '#spiderProbeFx .pr-thread{fill:none;stroke:rgba(190,240,235,.75);stroke-width:1;stroke-linecap:round}'
+      + '#spiderProbeFx .pr-thread{display:none}'
       + '#spiderProbeFx .pr-guide{stroke:rgba(253,230,138,.7);stroke-width:1;stroke-dasharray:3 4}'
       + '#spiderProbeFx .pr-pulse{fill:none;stroke:#facc15;stroke-width:1.5;opacity:0;filter:drop-shadow(0 0 5px rgba(250,204,21,.9))}'
       + '#spiderProbeFx .pr-spider{filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)) drop-shadow(0 0 7px rgba(45,212,191,.85))}'
@@ -2873,13 +2873,95 @@ function spProbeZoneOf(clientX, clientY) {
   return { zone: 'price', rect: pr };
 }
 
+function spProbeAnalyzeOverview() {
+  const bars = candleSeries && typeof candleSeries.data === 'function' ? (candleSeries.data() || []) : [];
+  const visible = priceChart.timeScale().getVisibleLogicalRange();
+  if (!visible || bars.length < 12) return null;
+  const lo = Math.max(0, Math.floor(visible.from));
+  const hi = Math.min(bars.length - 1, Math.ceil(visible.to));
+  if (hi - lo < 10) return null;
+  // Đánh giá cả vùng chart đang quan sát, ưu tiên 40 nến gần nhất trong vùng.
+  const end = hi;
+  const start = Math.max(lo, end - 39);
+  const sample = bars.slice(start, end + 1);
+  if (sample.length < 10) return null;
+  const first = sample[0], last = sample[sample.length - 1];
+  const pct = (a,b) => b ? (a / b - 1) * 100 : 0;
+  const mean = a => a.length ? a.reduce((x,y) => x + y, 0) / a.length : 0;
+  const ranges = sample.map(b => Math.max(0, Number(b.high) - Number(b.low)));
+  const avgRangePct = mean(sample.map(b => Number(b.close) ? (Number(b.high)-Number(b.low))/Number(b.close)*100 : 0));
+  const netPct = pct(Number(last.close), Number(first.close));
+  const half = Math.max(4, Math.floor(sample.length / 2));
+  const prevHalf = sample.slice(0, half), lastHalf = sample.slice(-half);
+  const prevHigh = Math.max(...prevHalf.map(b => Number(b.high) || -Infinity));
+  const lastHigh = Math.max(...lastHalf.map(b => Number(b.high) || -Infinity));
+  const prevLow = Math.min(...prevHalf.map(b => Number(b.low) || Infinity));
+  const lastLow = Math.min(...lastHalf.map(b => Number(b.low) || Infinity));
+  const structureUp = lastHigh > prevHigh && lastLow > prevLow;
+  const structureDown = lastHigh < prevHigh && lastLow < prevLow;
+  const threshold = Math.max(0.025, avgRangePct * 0.32);
+  let trend = Math.abs(netPct) <= threshold ? 'đi ngang' : netPct > 0 ? 'tăng' : 'giảm';
+  if (structureUp && netPct > 0) trend = 'tăng';
+  if (structureDown && netPct < 0) trend = 'giảm';
+  const trendTone = trend === 'tăng' ? 'up' : trend === 'giảm' ? 'dn' : '';
+  const structure = structureUp ? 'đỉnh/đáy sau cao hơn' : structureDown ? 'đỉnh/đáy sau thấp hơn' : 'cấu trúc chưa rõ';
+  // Volume: so trung bình 5 nến mới nhất với 20 nến trước đó trong cùng vùng dữ liệu.
+  const recent = sample.slice(-5), prior = sample.slice(-25, -5);
+  const recentVol = mean(recent.map(b => Number(b.volume) || 0));
+  const priorVol = mean(prior.map(b => Number(b.volume) || 0));
+  const volRatio = priorVol > 0 ? recentVol / priorVol : 0;
+  const upVol = recent.filter(b => Number(b.close) >= Number(b.open)).reduce((a,b) => a + (Number(b.volume)||0), 0);
+  const downVol = recent.filter(b => Number(b.close) < Number(b.open)).reduce((a,b) => a + (Number(b.volume)||0), 0);
+  const volSide = upVol > downVol * 1.18 ? 'nến tăng chiếm ưu thế' : downVol > upVol * 1.18 ? 'nến giảm chiếm ưu thế' : 'volume hai phía cân bằng';
+  const volState = volRatio >= 1.5 ? 'tăng mạnh' : volRatio >= 1.15 ? 'nhích lên' : volRatio > 0 && volRatio <= 0.7 ? 'thấp' : 'bình thường';
+  // RSI: đánh giá mức hiện tại, trung bình ngắn hạn và hướng động lượng.
+  const rsiData = typeof rsiSeries?.data === 'function' ? (rsiSeries.data() || []) : [];
+  const rsiByTime = new Map(rsiData.map(x => [String(x.time), Number(x.value)]));
+  const rv = sample.map(b => rsiByTime.get(String(b.time))).filter(Number.isFinite);
+  const rsiNow = rv.length ? rv[rv.length - 1] : null;
+  const rsiRecent = rv.slice(-5), rsiPrior = rv.slice(-10, -5);
+  const rsiAvg = mean(rsiRecent);
+  const rsiDelta = rsiPrior.length ? rsiAvg - mean(rsiPrior) : null;
+  const rsiState = rsiNow == null ? 'chưa đủ dữ liệu RSI'
+    : rsiNow >= 70 ? 'quá mua' : rsiNow <= 30 ? 'quá bán'
+    : rsiNow >= 60 ? 'động lượng tăng mạnh' : rsiNow >= 52 ? 'nghiêng tăng'
+    : rsiNow <= 40 ? 'động lượng giảm mạnh' : rsiNow <= 48 ? 'nghiêng giảm' : 'trung tính';
+  // Chỉ gọi là phân kỳ khi có tín hiệu đã được hệ thống ghi nhận trong vùng gần nhất.
+  const sym = String($('symbol')?.value || '').toUpperCase();
+  const tf = String($('tf')?.value || '').toUpperCase();
+  const signals = typeof spPool !== 'undefined' && spPool instanceof Map ? [...spPool.values()] : [];
+  const tfSec = sample.length > 1 ? Math.abs(Number(sample[sample.length-1].time) - Number(sample[sample.length-2].time)) : 900;
+  const near = signals.filter(x => String(x.symbol||'').toUpperCase() === sym && String(x.timeframe||'').toUpperCase() === tf)
+    .map(x => ({s:x, d:Math.min(Math.abs(Number(x.time2)-Number(last.time)), Math.abs(Number(x.time1)-Number(last.time)))}))
+    .filter(x => Number.isFinite(x.d) && x.d <= tfSec * 8).sort((a,b) => a.d-b.d)[0];
+  const divergence = near ? (String(near.s.direction).toUpperCase() === 'BUY' ? 'có phân kỳ tăng gần đây' : 'có phân kỳ giảm gần đây') : 'chưa thấy phân kỳ gần';
+  let agreement = 'các chỉ báo chưa đồng thuận';
+  if (trend === 'tăng' && rsiNow != null && rsiNow >= 52 && upVol >= downVol) agreement = 'giá, RSI và volume cùng nghiêng tăng';
+  else if (trend === 'giảm' && rsiNow != null && rsiNow <= 48 && downVol >= upVol) agreement = 'giá, RSI và volume cùng nghiêng giảm';
+  else if (trend === 'đi ngang') agreement = 'thị trường tích lũy, chưa có hướng rõ';
+  else if ((trend === 'tăng' && rsiNow != null && rsiNow < 48) || (trend === 'giảm' && rsiNow != null && rsiNow > 52)) agreement = 'giá và RSI đang bất đồng, động lượng cần xác nhận';
+  const volText = volRatio > 0 ? volRatio.toFixed(2) + '× so với 20 nến trước' : 'chưa đủ volume';
+  const rsiText = rsiNow == null ? 'RSI chưa có' : 'RSI ' + rsiNow.toFixed(1) + (rsiDelta == null ? '' : (rsiDelta >= 0 ? ' (động lượng +' : ' (động lượng ') + rsiDelta.toFixed(1) + ')');
+  const line1 = 'Xu hướng ' + trend + ' · ' + structure + ' · biên ' + (netPct >= 0 ? '+' : '') + netPct.toFixed(2) + '%';
+  const line2 = 'Volume ' + volState + ' ' + volText + ', ' + volSide + ' · ' + rsiText + ' (' + rsiState + ')';
+  const line3 = agreement + ' · ' + divergence;
+  return {
+    zone: 'overview',
+    title: sym + ' ' + tf + ' · TỔNG QUAN THỊ TRƯỜNG',
+    lines: [line1, line2, line3],
+    sum: line3,
+    key: sym + '|' + tf + '|' + last.time + '|' + trend + '|' + Math.round(rsiNow || 0) + '|' + Math.round(volRatio * 10),
+    hot: volRatio >= 1.5 || (rsiNow != null && (rsiNow >= 70 || rsiNow <= 30)) || !!near
+  };
+}
+
 function spProbeRenderBubble(a, instant) {
   // Dùng đúng hai dòng chat Radar, không tạo bong bóng che chart.
   const panel = $('spiderScanner');
   const state = panel && panel.querySelector('.sp-state');
   const mood = panel && panel.querySelector('.sp-mood');
   const title = String(a.title || 'NHỆN THÁM HIỂM').replace(/^[^A-Z0-9]+/i, '');
-  const detail = (a.lines || []).map(x => String(x).replace(/<[^>]*>/g, '')).slice(0, 2).join(' · ');
+  const detail = (a.lines || []).map(x => String(x).replace(/<[^>]*>/g, '')).slice(0, 3).join(' · ');
   spProbe.chatTitle = title.toUpperCase();
   spProbe.chatText = detail || String(a.sum || 'Đang rà soát vùng dữ liệu');
   if (state) state.textContent = spProbe.chatTitle;
@@ -2911,7 +2993,7 @@ function spProbeUpdate(clientX, clientY, instant = false) {
   zn.style.left = (z.rect.left - sr.left) + 'px'; zn.style.top = (z.rect.top - sr.top) + 'px';
   zn.style.width = z.rect.width + 'px'; zn.style.height = (z.rect.height || (z.rect.bottom - z.rect.top)) + 'px';
   zn.textContent = z.zone === 'volume' ? 'VOLUME' : z.zone === 'rsi' ? 'RSI' : 'GIÁ';
-  const a = spProbeAnalyze(z.zone, clientX, clientY);
+  const a = spProbeAnalyzeOverview();
   if (!a) return;
   // vạch dọc snap vào giữa nến
   const at = spProbeBarAt(clientX);
@@ -2923,10 +3005,7 @@ function spProbeUpdate(clientX, clientY, instant = false) {
   if (a.key !== spProbe.lastKey || instant) {
     spProbe.lastKey = a.key; spProbe.lastAnalysis = a;
     spProbeRenderBubble(a, instant || spProbe.dragging);
-    const hot = (z.zone === 'volume' && /rất cao|cao/.test(a.lines.join(' ')))
-      || (z.zone === 'rsi' && /quá mua|quá bán|đỉnh RSI|đáy RSI/.test(a.lines.join(' ')))
-      || (z.zone === 'price' && /đỉnh giá|đáy giá/.test(a.lines.join(' ')))
-      || /Phân kỳ|Pivot/.test(a.lines.join(' '));
+    const hot = !!a.hot;
     if (hot) { spProbe.pulseAt = performance.now(); spProbe.pulseKind = z.zone; }
   }
 }
@@ -2980,7 +3059,7 @@ function spProbeFrame(now) {
     spProbe.x = Math.max(r.left + 9, Math.min(r.right - 9, nx));
     spProbe.y = Math.max(r.top + 9, Math.min(r.bottom - 9, ny));
     if (now >= spProbe.scanAt) {
-      spProbe.scanAt = now + (r.zone === 'volume' ? 1900 : 520);
+      spProbe.scanAt = now + 2600;
       const sr = spProbeStageRect();
       if (r.zone === 'volume') {
         const hot = spProbeFindVolumeHotspots();
@@ -3010,8 +3089,8 @@ function spProbeFrame(now) {
   // Giữ kích thước nhỏ như nhện radar gốc; không phóng đại probe.
   spProbe.g.setAttribute('transform', 'translate(' + spProbe.x.toFixed(1) + ' ' + spProbe.y.toFixed(1) + ') rotate(' + tilt.toFixed(1) + ') rotate(90) scale(1.0)');
   spSvgLegs(spProbe.legs, spProbe.tibs, spProbe.phase, spProbe.dragging ? 0.62 : 0.42, true);
-  const mx = (spProbe.ax + spProbe.x) / 2, my = Math.max(spProbe.ay, spProbe.y) + 14 + Math.min(40, Math.hypot(spProbe.x - spProbe.ax, spProbe.y - spProbe.ay) * 0.08);
-  spProbe.thread.setAttribute('d', 'M' + spProbe.ax.toFixed(1) + ' ' + spProbe.ay.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + spProbe.x.toFixed(1) + ' ' + (spProbe.y - 6).toFixed(1));
+  // Không kéo tơ từ vị trí cũ: nhện tự bò độc lập trên vùng đang quét.
+  spProbe.thread.setAttribute('d', '');
   if (spProbe.pulse && spProbe.pulseAt) {
     const age = now - spProbe.pulseAt;
     if (age >= 0 && age < 850) {
