@@ -33,7 +33,7 @@ input int MaxLegacySignalAgeSeconds = 300;
 // Chart candle feed (smart incremental + full snapshot)
 input bool EnableChartCandleFeed = true;
 input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
-input int FullCandleSyncSeconds = 600;   // Full snapshot (500 nen) chi de dong bo lai; nen/tick realtime da co fast update lo
+input int FullCandleSyncSeconds = 0;     // Legacy setting; ignored. Full history sends once, then only on detected recovery/retry.
 input int D1FastSeconds = 0;             // 0 = tat gioi han (D1 cap nhat nhu cu); >0 = toi da 1 lan / N giay moi cap
 input int FastCandleBars = 3;           // Fast updates: current bar + recent bars
 input int ChartBarsToSend = 500;
@@ -1173,7 +1173,7 @@ void PublishChartCandles()
       int i = g_chartCursor % total;
       g_chartCursor = (i + 1) % total;
       int cacheIdx = FindCandleCacheIndex(symbols[i] + "|" + timeframes[i]);
-      bool forceFull = Due(g_candleFullMs[cacheIdx], MathMax(15, FullCandleSyncSeconds));
+      bool forceFull = (g_candleFullMs[cacheIdx] == 0); // Initial full snapshot only; no blind 600s resend.
       if(forceFull && !Due(g_candleRetryMs[cacheIdx], 15))
          forceFull = false;
 
