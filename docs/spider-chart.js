@@ -3007,10 +3007,10 @@ function spProbeUpdate(clientX, clientY, instant = false) {
     : spProbeAnalyzeOverview();
   if (!a) return;
   // vạch dọc snap vào giữa nến
-  const at = spProbeBarAt(clientX);
+  const snapAt = spProbeBarAt(clientX);
   const pr = document.getElementById('priceChart').getBoundingClientRect();
-  if (at) {
-    const cx = priceChart.timeScale().logicalToCoordinate(at.idx);
+  if (snapAt) {
+    const cx = priceChart.timeScale().logicalToCoordinate(snapAt.idx);
     if (cx != null) { spProbe.guide.setAttribute('x1', cx + pr.left - sr.left); spProbe.guide.setAttribute('x2', cx + pr.left - sr.left); spProbe.guide.setAttribute('y1', 0); spProbe.guide.setAttribute('y2', sr.height); spProbe.guide.style.display = ''; }
   }
   if (a.key !== spProbe.lastKey || instant) {
