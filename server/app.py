@@ -2386,6 +2386,25 @@ def get_pending_modify_requests():
     return {"ok": True, "pending_modify_requests": rows}
 
 
+@app.get("/api/mt5/poll", dependencies=[Depends(require_key)])
+def poll_mt5_bridge(consumer: str = Query(default="mt5", min_length=2, max_length=40)):
+    """One round-trip for all MT5 command queues."""
+    manual = next_signal(consumer)
+    close_items = _fetch_pending_close_requests()
+    sltp = get_sltp_requests()
+    pending_modify = get_pending_modify_requests()
+    return {
+        "ok": True,
+        "consumer": consumer,
+        "signal": manual.get("signal"),
+        "reason": manual.get("reason", ""),
+        "close_requests": close_items,
+        "sltp_requests": sltp.get("sltp_requests", []),
+        "pending_modify_requests": pending_modify.get("pending_modify_requests", []),
+        "server_time": utc_now(),
+    }
+
+
 @app.get("/api/mt5/pending-modify-requests/{request_id}", dependencies=[Depends(require_key)])
 def get_pending_modify_request_status(request_id: str):
     req_id = request_id.strip()
