@@ -2647,6 +2647,17 @@ def update_candles(payload: CandleBatchIn):
                 "(SELECT candle_time FROM candles WHERE symbol=? AND timeframe=? ORDER BY candle_time DESC LIMIT 2000)",
                 (payload.symbol, payload.timeframe, payload.symbol, payload.timeframe),
             )
+    with db() as conn:
+        db_stats = conn.execute(
+            "SELECT COUNT(*) AS stored_count, MIN(candle_time) AS oldest_time, "
+            "MAX(candle_time) AS newest_time FROM candles WHERE symbol=? AND timeframe=?",
+            (payload.symbol, payload.timeframe),
+        ).fetchone()
+    with _candle_cache_lock:
+        ram_rows = _candle_cache.get(cache_key) or []
+        cache_count = len(ram_rows)
+        cache_oldest = int(ram_rows[0]["time"]) if ram_rows else None
+        cache_newest = int(ram_rows[-1]["time"]) if ram_rows else None
     return {
         "ok": True,
         "symbol": payload.symbol,
@@ -2654,7 +2665,42 @@ def update_candles(payload: CandleBatchIn):
         "ask": ask_val,
         "ask_price": ask_val,
         "received": len(rows),
+        "stored_count": int(db_stats["stored_count"] or 0),
+        "oldest_time": int(db_stats["oldest_time"]) if db_stats["oldest_time"] is not None else None,
+        "newest_time": int(db_stats["newest_time"]) if db_stats["newest_time"] is not None else None,
+        "cache_count": cache_count,
+        "cache_oldest_time": cache_oldest,
+        "cache_newest_time": cache_newest,
         "updated_at": now,
+    }
+
+
+@app.get("/api/mt5/candles/status", dependencies=[Depends(require_key)])
+def candle_status(
+    symbol: str = Query(min_length=3, max_length=32),
+    timeframe: Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1"] = Query(default="M15"),
+):
+    symbol = symbol.strip().upper()
+    cache_key = (symbol, timeframe)
+    with db() as conn:
+        db_stats = conn.execute(
+            "SELECT COUNT(*) AS stored_count, MIN(candle_time) AS oldest_time, "
+            "MAX(candle_time) AS newest_time FROM candles WHERE symbol=? AND timeframe=?",
+            (symbol, timeframe),
+        ).fetchone()
+    with _candle_cache_lock:
+        ram_rows = _candle_cache.get(cache_key)
+        cache_count = len(ram_rows) if ram_rows is not None else 0
+        cache_oldest = int(ram_rows[0]["time"]) if ram_rows else None
+        cache_newest = int(ram_rows[-1]["time"]) if ram_rows else None
+    return {
+        "ok": True, "symbol": symbol, "timeframe": timeframe,
+        "stored_count": int(db_stats["stored_count"] or 0),
+        "oldest_time": int(db_stats["oldest_time"]) if db_stats["oldest_time"] is not None else None,
+        "newest_time": int(db_stats["newest_time"]) if db_stats["newest_time"] is not None else None,
+        "cache_count": cache_count,
+        "cache_oldest_time": cache_oldest,
+        "cache_newest_time": cache_newest,
     }
 
 
