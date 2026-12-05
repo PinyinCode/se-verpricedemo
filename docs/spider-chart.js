@@ -1485,7 +1485,7 @@ function spDrawTradeSilk() {
     const profitV = Number(p.profit);
     const profitTag = Number.isFinite(profitV)
       ? '<text class="st-profit" y="-30" text-anchor="middle" pointer-events="none" style="font:900 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.96);stroke-width:3.5px;fill:' + (profitV > 0.004 ? '#86efac' : profitV < -0.004 ? '#fda4af' : '#e2e8f0') + '">' + (profitV > 0.004 ? '+' : profitV < -0.004 ? '−' : '') + Math.abs(profitV).toFixed(2) + '</text>' : '';
-    html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-sp-body" transform="scale(1.5)"' + '>' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#bfdbfe', abdFill: '#60a5fa', headFill: '#93c5fd' })) + '</g>' + profitTag + lotTag + '</g>';
+    html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-drag-orb" pointer-events="none"><circle class="st-drag-orb-core" r="4.2"/><circle class="st-drag-orb-ring" r="9"/><path class="st-drag-orb-tail" d="M-13 0 Q0 -5 13 0"/></g><g class="st-sp-body" transform="scale(1.5)"' + '>' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#bfdbfe', abdFill: '#60a5fa', headFill: '#93c5fd' })) + '</g>' + profitTag + lotTag + '</g>';
   });
   svg.innerHTML = html;
   spGeo = geo;
@@ -1498,6 +1498,45 @@ let spCrawlHiddenAt = 0;
 // Tạm dừng chuyển động nhện khi người dùng kéo thang giá bên phải.
 // Không tích lũy dt trong lúc kéo để nhện không chạy bù khi thả tay.
 let spPriceScaleDrag = null;
+let spChartDragPointerId = null;
+let spDragAnimationStyleReady = false;
+function spEnsureDragAnimationStyle() {
+  if (spDragAnimationStyleReady) return;
+  const style = document.createElement('style');
+  style.id = 'sp-entry-drag-animation-style';
+  style.textContent = `
+    #spiderTradeFx .st-spider .st-drag-orb { opacity:0; transform-origin:0 0; }
+    #spiderTradeFx .st-spider .st-drag-orb-core { fill:#bfdbfe; stroke:#eff6ff; stroke-width:1.2; filter:drop-shadow(0 0 5px rgba(96,165,250,.95)); }
+    #spiderTradeFx .st-spider .st-drag-orb-ring { fill:none; stroke:#93c5fd; stroke-width:1.5; stroke-dasharray:7 4; transform-origin:0 0; }
+    #spiderTradeFx .st-spider .st-drag-orb-tail { fill:none; stroke:#60a5fa; stroke-width:1.4; stroke-linecap:round; stroke-dasharray:3 3; }
+    #spiderTradeFx .st-spider.st-drag-animation .st-sp-body { opacity:0; }
+    #spiderTradeFx .st-spider.st-drag-animation .st-drag-orb { opacity:1; animation:stDragOrbFloat .72s ease-in-out infinite alternate; }
+    #spiderTradeFx .st-spider.st-drag-animation .st-drag-orb-ring { animation:stDragOrbSpin 1.15s linear infinite; }
+    #spiderTradeFx .st-spider.st-drag-animation .st-halo { opacity:.95; animation:stDragOrbPulse .8s ease-in-out infinite alternate; }
+    @keyframes stDragOrbFloat { from { transform:translateY(-1px) scale(.92); } to { transform:translateY(1px) scale(1.12); } }
+    @keyframes stDragOrbSpin { to { transform:rotate(360deg); } }
+    @keyframes stDragOrbPulse { from { r:9; opacity:.35; } to { r:14; opacity:.9; } }
+  `;
+  document.head.appendChild(style);
+  spDragAnimationStyleReady = true;
+}
+function spIsChartPointer(event) {
+  const target = event.target;
+  if (!target || !target.closest) return false;
+  const chart = target.closest('#priceChart, #rsiChart');
+  return !!(chart && target.closest('.tv-lightweight-charts'));
+}
+document.addEventListener('pointerdown', event => {
+  if (spChartDragPointerId != null || !spIsChartPointer(event)) return;
+  spChartDragPointerId = event.pointerId;
+  spEnsureDragAnimationStyle();
+}, true);
+function spEndChartDragAnimation(event) {
+  if (spChartDragPointerId == null || (event && event.pointerId != null && event.pointerId !== spChartDragPointerId)) return;
+  spChartDragPointerId = null;
+}
+window.addEventListener('pointerup', spEndChartDragAnimation, true);
+window.addEventListener('pointercancel', spEndChartDragAnimation, true);
 function spIsPriceScalePointer(event) {
   const host = $('priceChart');
   if (!host || !event.target || !event.target.closest || !event.target.closest('.tv-lightweight-charts')) return false;
@@ -1689,6 +1728,9 @@ function spCrawlTick(now) {
     if (!node || node.classList.contains('st-drag-source')) continue;
     const body = node.querySelector('.st-sp-body');
     if (!body) continue;
+    // Khi người dùng kéo chart/thang giá, đổi nhện thành lõi năng lượng chuyển động;
+    // khi thả tay, bỏ class để hiện lại đúng hình nhện và animation chân.
+    node.classList.toggle('st-drag-animation', spChartDragPointerId != null || !!spPriceScaleDrag);
     const ex = parseFloat(node.dataset.ex), ey = parseFloat(node.dataset.ey);
     const g0 = byTicket.get(ticket)[0];
     const nowT = performance.now();
