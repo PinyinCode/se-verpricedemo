@@ -3000,7 +3000,11 @@ function spProbeUpdate(clientX, clientY, instant = false) {
   zn.style.left = (z.rect.left - sr.left) + 'px'; zn.style.top = (z.rect.top - sr.top) + 'px';
   zn.style.width = z.rect.width + 'px'; zn.style.height = (z.rect.height || (z.rect.bottom - z.rect.top)) + 'px';
   zn.textContent = z.zone === 'volume' ? 'VOLUME' : z.zone === 'rsi' ? 'RSI' : 'GIÁ';
-  const a = spProbeAnalyzeOverview();
+  // Ở vùng nến, đọc đúng pivot/cây nến đang được nhện chạm; RSI và Volume dùng tổng quan MA.
+  const at = spProbeBarAt(clientX);
+  const a = z.zone === 'price' && at
+    ? spProbeAnalyze('price', clientX, clientY)
+    : spProbeAnalyzeOverview();
   if (!a) return;
   // vạch dọc snap vào giữa nến
   const at = spProbeBarAt(clientX);
@@ -3018,6 +3022,58 @@ function spProbeUpdate(clientX, clientY, instant = false) {
 }
 
 // ----- vẽ / vòng lặp -----
+
+// Các điểm pivot ZigZag High/Low trong vùng chart đang nhìn thấy.
+function spProbeFindPricePivots() {
+  const bars = candleSeries?.data?.() || [];
+  const visible = priceChart.timeScale().getVisibleLogicalRange();
+  if (!visible || bars.length < 12) return [];
+  const lo = Math.max(0, Math.floor(visible.from)), hi = Math.min(bars.length - 1, Math.ceil(visible.to));
+  const pivots = buildSpiderZigZagPivots(bars.slice(Math.max(0, lo - 8), hi + 1))
+    .map(p => ({...p, index:p.index + Math.max(0, lo - 8)}));
+  const pr = document.getElementById('priceChart').getBoundingClientRect();
+  const sr = spProbeStageRect();
+  return pivots.map(p => {
+    const x = priceChart.timeScale().timeToCoordinate(p.time);
+    const y = candleSeries.priceToCoordinate(p.price);
+    if (![x,y].every(Number.isFinite)) return null;
+    return { ...p, x:x + pr.left - sr.left, y:y + pr.top - sr.top,
+      clientX:x + pr.left, clientY:y + pr.top };
+  }).filter(Boolean).slice(-12);
+}
+
+// Đường nhện tuần tra: SMA20 của volume hoặc SMA5 của RSI, lấy mẫu trên vùng nhìn thấy.
+function spProbeFindAverageTrack(zone) {
+  const bars = candleSeries?.data?.() || [];
+  const visible = priceChart.timeScale().getVisibleLogicalRange();
+  if (!visible || bars.length < 12) return [];
+  const lo = Math.max(0, Math.floor(visible.from)), hi = Math.min(bars.length - 1, Math.ceil(visible.to));
+  const pr = document.getElementById('priceChart').getBoundingClientRect();
+  const rr = document.getElementById('rsiChart').getBoundingClientRect();
+  const sr = spProbeStageRect();
+  const series = zone === 'rsi' ? rsiSeries : volumeSeries;
+  const data = zone === 'rsi' ? (rsiSeries?.data?.() || []) : (volumeSeries?.data?.() || []);
+  const byTime = new Map(data.map(p => [String(p.time), Number(p.value)]));
+  const period = zone === 'rsi' ? 5 : 20;
+  const result = [];
+  for (let i = Math.max(lo, period - 1); i <= hi; i += 2) {
+    const vals = [];
+    for (let j = i - period + 1; j <= i; j++) {
+      const v = byTime.get(String(bars[j]?.time));
+      if (Number.isFinite(v)) vals.push(v);
+    }
+    if (vals.length < Math.max(3, Math.ceil(period * .65))) continue;
+    const avg = vals.reduce((a,b) => a+b, 0) / vals.length;
+    const x = priceChart.timeScale().timeToCoordinate(bars[i].time);
+    const y = series.priceToCoordinate(avg);
+    const rect = zone === 'rsi' ? rr : pr;
+    if (![x,y].every(Number.isFinite)) continue;
+    const clientX = x + pr.left, clientY = y + rect.top;
+    result.push({ x:clientX - sr.left, y:clientY - sr.top, clientX, clientY, avg, index:i });
+  }
+  return result;
+}
+
 function spProbeFindVolumeHotspots() {
   const bars = candleSeries && typeof candleSeries.data === 'function' ? (candleSeries.data() || []) : [];
   if (bars.length < 22) return [];
@@ -3068,17 +3124,30 @@ function spProbeFrame(now) {
     if (now >= spProbe.scanAt) {
       spProbe.scanAt = now + 2600;
       const sr = spProbeStageRect();
-      if (r.zone === 'volume') {
-        const hot = spProbeFindVolumeHotspots();
-        if (hot.length) {
-          // Tuần tra luân phiên các cột volume nổi bật trong phiên, không bò ngẫu nhiên vô nghĩa.
-          const pick = hot[Math.floor((now / 1900) % Math.min(hot.length, 4))];
-          r.targetX = pick.x;
-          r.targetY = Math.max(r.top + 8, Math.min(r.bottom - 8, r.top + (r.bottom-r.top) * 0.52));
-          r.hotRatio = pick.ratio;
+      if (r.zone === 'price') {
+        // Quay về đúng cơ chế nhện pivot: lần lượt bò qua ZigZag High/Low đã xác nhận.
+        const pivots = spProbeFindPricePivots();
+        if (pivots.length) {
+          const pick = pivots[(r.pivotIndex || 0) % pivots.length];
+          r.pivotIndex = ((r.pivotIndex || 0) + 1) % pivots.length;
+          r.targetX = pick.x; r.targetY = pick.y;
+          r.targetBar = pick.index; r.targetType = pick.type;
           spProbe.guide.setAttribute('x1', pick.x); spProbe.guide.setAttribute('x2', pick.x);
           spProbe.guide.setAttribute('y1', r.top); spProbe.guide.setAttribute('y2', r.bottom);
           spProbe.guide.style.display = '';
+          spProbeUpdate(pick.clientX, pick.clientY, true);
+        }
+      } else if (r.zone === 'volume' || r.zone === 'rsi') {
+        // Tuần tra theo đường trung bình động của chính vùng được chọn.
+        const track = spProbeFindAverageTrack(r.zone);
+        if (track.length) {
+          const pick = track[(r.trackIndex || 0) % track.length];
+          r.trackIndex = ((r.trackIndex || 0) + 1) % track.length;
+          r.targetX = pick.x; r.targetY = pick.y;
+          spProbe.guide.setAttribute('x1', pick.x); spProbe.guide.setAttribute('x2', pick.x);
+          spProbe.guide.setAttribute('y1', r.top); spProbe.guide.setAttribute('y2', r.bottom);
+          spProbe.guide.style.display = '';
+          spProbeUpdate(pick.clientX, pick.clientY, true);
         }
       }
       spProbeUpdate(Number.isFinite(r.targetX) ? r.targetX + sr.left : spProbe.x + sr.left,
