@@ -521,7 +521,7 @@ function spVolRsiBuildRoute(stage) {
       {...linkedRsi,label:'RSI '+linkedRsi.value.toFixed(1)+' · '+hotTime,assessment:'RSI tại thời điểm Volume nổi bật là '+linkedRsi.value.toFixed(1)+' · '+linkedTone+'.'},
       {...currentRsi,label:'RSI hiện tại '+currentRsi.value.toFixed(1),assessment:'RSI hiện tại '+currentRsi.value.toFixed(1)+' · '+currentTone+'.'}
     ];
-    const key=route.map(p=>String(p.time)+':'+p.kind+':'+p.value).join('|');
+    const key=route.map(p=>String(p.time)+':'+p.kind).join('|');
     if(key!==spVolRsiPatrol.routeKey){
       spVolRsiPatrol.routeKey=key;
       spVolRsiPatrol.start=performance.now();
@@ -589,7 +589,7 @@ function spVolumeRsiPatrolTick(now) {
   let cycle=0;
   for(let i=0;i<route.length;i++){
     const from=route[i],to=route[(i+1)%route.length],distance=Math.hypot(to.x-from.x,to.y-from.y);
-    const travel=Math.max(1800,Math.min(3200,distance/78*1000));
+    const travel=Math.max(1800,Math.min(3200,1750+distance*0.35));
     phases.push({kind:'move',from,to,duration:travel,index:i});cycle+=travel;
     phases.push({kind:'stop',point:to,duration:stopMs,index:(i+1)%route.length});cycle+=stopMs;
   }
