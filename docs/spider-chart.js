@@ -1468,13 +1468,16 @@ function spDrawTradeSilk() {
     });
     let es = spEntry.get(ticket);
     if (!es) { es = { dx: 0, tx: 0, fx: 1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
-    // Chừa khoảng an toàn cho vùng bắt chạm, nhưng nhện vẫn áp sát mép trái chart.
-    es.min = (ox + 25) - xE; es.max = (xr - 34) - xE;
+    // Giới hạn hành trình sang trái: không bò xuyên hết chart trên màn hình ngang.
+    // Tối đa 18% vùng chart, chặn ở 150px; vẫn giữ khoảng an toàn vùng bắt chạm.
+    const leftPatrolDistance = Math.min(150, Math.max(72, (xr - ox) * 0.18));
+    const leftPatrolX = Math.max(ox + 25, xE - leftPatrolDistance);
+    es.min = leftPatrolX - xE;
+    es.max = (xr - 34) - xE;
     if (es.max < es.min) es.max = es.min;
     if (es.edgeDir == null) es.edgeDir = -1;
     es.dx = Math.min(es.max, Math.max(es.min, es.dx));
     html += '<line x1="' + (xE + es.min).toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + (xE + es.max).toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="rgba(147,197,253,.28)" stroke-width="1" stroke-dasharray="1.5 4" stroke-linecap="round" pointer-events="none"/>'
-      + '<g class="st-dead-end" transform="translate(' + (ox + 8).toFixed(1) + ' ' + y0.toFixed(1) + ')" pointer-events="none"><path d="M0 -13 V13 M-4 -10 L4 -10 M-4 10 L4 10" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" opacity=".58"/><circle r="4" fill="#fbbf24" opacity=".12"/></g>'
       + (svg.dataset.entryGuideTicket === ticket ? '<line class="st-entry-guide" x1="' + ox.toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + (xr - 2).toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="#93c5fd" stroke-width="1.35" stroke-dasharray="6 4" opacity=".95" pointer-events="none"/>' : '');
     const lotV = Number(p.volume ?? p.lots ?? p.lot);
     const isBuyP = /BUY|^0$/i.test(String(p.direction ?? p.type ?? p.side ?? ''));
@@ -1742,6 +1745,7 @@ function spCrawlTick(now) {
       edgePulse.setAttribute('r', active ? (13 + progress * 17).toFixed(1) : '18');
       edgePulse.setAttribute('stroke-width', active ? (2.8 - progress * 1.4).toFixed(2) : '2');
       edgePulse.setAttribute('opacity', active ? (0.9 * (1 - progress)).toFixed(2) : '0');
+      edgePulse.classList.toggle('st-anchor-hit', active);
     }
     // Neo đường tơ SL/TP đi theo nhện Entry trên trục Entry, không lấy nhịp nhún thân.
     // Hình học đường bò sẽ được kéo theo có độ trễ ở tick SL/TP để tránh giật.
