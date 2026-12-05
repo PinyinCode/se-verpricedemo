@@ -33,7 +33,7 @@ input int MaxLegacySignalAgeSeconds = 300;
 // Chart candle feed (smart incremental + full snapshot)
 input bool EnableChartCandleFeed = true;
 input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
-input int FullCandleSyncSeconds = 600;   // Full snapshot (500 nen) chi de dong bo lai; nen/tick realtime da co fast update lo
+input int FullCandleSyncSeconds = 3600;  // Full resync moi 60 phut; realtime van cap nhat rieng
 input int D1FastSeconds = 0;             // 0 = tat gioi han (D1 cap nhat nhu cu); >0 = toi da 1 lan / N giay moi cap
 input int FastCandleBars = 3;           // Fast updates: current bar + recent bars
 input int ChartBarsToSend = 500;
@@ -1026,7 +1026,7 @@ int FindCandleCacheIndex(string key)
    return n;
 }
 
-bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bool forceFull)
+bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bool forceFull, bool initialFull)
 {
    if(g_netBusy || symbol=="" || period==PERIOD_CURRENT) return false;
    if(!IsSymbolVisibleInMarketWatch(symbol)) return false;
@@ -1053,7 +1053,7 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
       // D1 is only used by the compact daily-candle panel; avoid sending
       // hundreds of daily bars on every full synchronization.
       want = forceFull
-         ? MathMax(2, MathMin(100, D1ChartBarsToSend))
+         ? MathMax(2, MathMin(100, initialFull ? D1ChartBarsToSend : 5))
          : MathMax(2, MathMin(20, D1FastCandleBars));
    }
    else
@@ -1061,7 +1061,9 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
       // Full snapshots retain chart history; fast updates resend only the
       // current candle and the two most recent candles for safe OHLC correction.
       want = forceFull
-         ? MathMax(50, MathMin(1000, ChartBarsToSend))
+         ? (initialFull
+            ? MathMax(50, MathMin(1000, ChartBarsToSend))
+            : 150)
          : MathMax(2, MathMin(200, FastCandleBars));
    }
 
@@ -1163,11 +1165,12 @@ void PublishChartCandles()
       int i = g_chartCursor % total;
       g_chartCursor = (i + 1) % total;
       int cacheIdx = FindCandleCacheIndex(symbols[i] + "|" + timeframes[i]);
+      bool initialFull = (g_candleFullMs[cacheIdx] == 0);
       bool forceFull = Due(g_candleFullMs[cacheIdx], MathMax(15, FullCandleSyncSeconds));
       if(forceFull && !Due(g_candleRetryMs[cacheIdx], 15))
          forceFull = false;
 
-      bool published = PublishCandleBatch(symbols[i], timeframes[i], ChartTimeframeFromText(timeframes[i]), forceFull);
+      bool published = PublishCandleBatch(symbols[i], timeframes[i], ChartTimeframeFromText(timeframes[i]), forceFull, initialFull);
       if(forceFull)
       {
          if(published)
