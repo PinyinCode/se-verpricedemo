@@ -206,6 +206,12 @@ function spQuietMarketChatLines() {
 function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
+  if (typeof spProbe !== 'undefined' && spProbe.active && spProbe.chatTitle) {
+    stateEl.textContent = spProbe.chatTitle;
+    moodEl.textContent = spProbe.chatText || 'Nhện đang tuần tra vùng dữ liệu vừa chọn…';
+    moodEl.classList.remove('sp-act','sp-link'); moodEl.removeAttribute('role'); delete moodEl.dataset.k;
+    return;
+  }
 
   // Đọc từng nguồn độc lập trước khi tạo hàng đợi; nguồn lỗi/thiếu dữ liệu bị bỏ qua.
   const readSection = (name, reader, validate) => {
@@ -2682,9 +2688,10 @@ function queueSpiderSignalAnimation(signals, bars, rsiData) {
   if (spiderFxSeen.size > 500) spiderFxSeen = new Set([...spiderFxSeen].slice(-250));
 }
 // ===== Nhện thám hiểm: kéo con nhện đang bò sang vùng Volume / RSI / Giá để đọc & "nói" giá trị phân tích =====
-const spProbe = { svg: null, g: null, legs: null, tibs: null, thread: null, guide: null, zone: null, bubble: null,
+const spProbe = { svg: null, g: null, legs: null, tibs: null, thread: null, guide: null, zone: null, bubble: null, pulse: null,
   active: false, dragging: false, parked: false, x: 0, y: 0, ax: 0, ay: 0, vx: 0, grabDx: 0, grabDy: 0,
-  raf: 0, phase: 0, hideTimer: 0, typeTimer: 0, lastKey: '', orig: null, lastAnalysis: null };
+  raf: 0, phase: 0, hideTimer: 0, typeTimer: 0, lastKey: '', orig: null, lastAnalysis: null,
+  roam: null, roamAt: 0, scanAt: 0, lastChatAt: 0, chatTitle: '', chatText: '', pulseAt: 0, pulseKind: '' };
 
 function spProbeEnsureUi() {
   const stage = document.querySelector('.chart-stage');
@@ -2696,6 +2703,7 @@ function spProbeEnsureUi() {
     st.textContent = '#spiderProbeFx{position:absolute;inset:0;width:100%;height:100%;z-index:60;overflow:visible;pointer-events:none}'
       + '#spiderProbeFx .pr-thread{fill:none;stroke:rgba(190,240,235,.75);stroke-width:1;stroke-linecap:round}'
       + '#spiderProbeFx .pr-guide{stroke:rgba(253,230,138,.7);stroke-width:1;stroke-dasharray:3 4}'
+      + '#spiderProbeFx .pr-pulse{fill:none;stroke:#facc15;stroke-width:1.5;opacity:0;filter:drop-shadow(0 0 5px rgba(250,204,21,.9))}'
       + '#spiderProbeFx .pr-spider{filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)) drop-shadow(0 0 7px rgba(45,212,191,.85))}'
       + '.sp-probe-zone{position:absolute;z-index:58;pointer-events:none;border-radius:6px;border:1px dashed rgba(253,230,138,.7);background:rgba(253,230,138,.08);box-shadow:inset 0 0 18px rgba(253,230,138,.12);display:none;font:800 10px system-ui,sans-serif;color:#fde68a;letter-spacing:.08em;padding:3px 6px}'
       + '.sp-probe-bubble{position:absolute;z-index:61;pointer-events:auto;max-width:min(260px,78%);padding:8px 10px 9px;border-radius:12px;background:rgba(10,18,30,.94);border:1px solid rgba(94,234,212,.5);color:#e5f4f2;font:12px/1.45 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.5),0 0 14px rgba(45,212,191,.18);display:none}'
@@ -2711,12 +2719,13 @@ function spProbeEnsureUi() {
     const svg = document.createElementNS(NS, 'svg');
     svg.id = 'spiderProbeFx'; svg.setAttribute('aria-hidden', 'true');
     const guide = document.createElementNS(NS, 'line'); guide.setAttribute('class', 'pr-guide'); guide.style.display = 'none';
+    const pulse = document.createElementNS(NS, 'circle'); pulse.setAttribute('class', 'pr-pulse'); pulse.setAttribute('r', '5');
     const thread = document.createElementNS(NS, 'path'); thread.setAttribute('class', 'pr-thread');
     const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'pr-spider');
     const parts = spSpiderParts(g);
-    svg.append(guide, thread, g);
+    svg.append(guide, thread, pulse, g);
     stage.appendChild(svg);
-    spProbe.svg = svg; spProbe.g = g; spProbe.legs = parts.legs; spProbe.tibs = parts.tibs; spProbe.thread = thread; spProbe.guide = guide;
+    spProbe.svg = svg; spProbe.g = g; spProbe.legs = parts.legs; spProbe.tibs = parts.tibs; spProbe.thread = thread; spProbe.guide = guide; spProbe.pulse = pulse;
     const zone = document.createElement('div'); zone.className = 'sp-probe-zone'; stage.appendChild(zone); spProbe.zone = zone;
     const bubble = document.createElement('div'); bubble.className = 'sp-probe-bubble'; stage.appendChild(bubble); spProbe.bubble = bubble;
     bubble.addEventListener('click', () => spProbeEnd(true));
@@ -2847,17 +2856,22 @@ function spProbeZoneOf(clientX, clientY) {
 }
 
 function spProbeRenderBubble(a, instant) {
-  const b = spProbe.bubble; if (!b) return;
-  const html = '<b class="t">' + a.title + '</b>' + a.lines.map(l => '<div>' + l + '</div>').join('') + '<div class="sum">' + a.sum + '</div>';
-  b.style.display = 'block';
-  const apply = () => { b.innerHTML = html; spProbePositionBubble(); };
-  if (instant || spProbe.dragging) { clearTimeout(spProbe.typeTimer); apply(); return; }
-  // gõ từng dòng như đang chat
-  clearTimeout(spProbe.typeTimer);
-  const parts = ['<b class="t">' + a.title + '</b>', ...a.lines.map(l => '<div>' + l + '</div>'), '<div class="sum">' + a.sum + '</div>'];
-  let i = 0;
-  const step = () => { b.innerHTML = parts.slice(0, ++i).join(''); spProbePositionBubble(); if (i < parts.length) spProbe.typeTimer = setTimeout(step, 320); };
-  step();
+  // Dùng đúng hai dòng chat Radar, không tạo bong bóng che chart.
+  const panel = $('spiderScanner');
+  const state = panel && panel.querySelector('.sp-state');
+  const mood = panel && panel.querySelector('.sp-mood');
+  const title = String(a.title || 'NHỆN THÁM HIỂM').replace(/^[^A-Z0-9]+/i, '');
+  const detail = (a.lines || []).map(x => String(x).replace(/<[^>]*>/g, '')).slice(0, 2).join(' · ');
+  spProbe.chatTitle = title.toUpperCase();
+  spProbe.chatText = detail || String(a.sum || 'Đang rà soát vùng dữ liệu');
+  if (state) state.textContent = spProbe.chatTitle;
+  if (mood) {
+    mood.textContent = spProbe.chatText;
+    mood.classList.remove('sp-act','sp-link');
+    mood.removeAttribute('role');
+    delete mood.dataset.k;
+  }
+  if (spProbe.bubble) spProbe.bubble.style.display = 'none';
 }
 function spProbePositionBubble() {
   const b = spProbe.bubble; if (!b || b.style.display === 'none') return;
@@ -2888,7 +2902,14 @@ function spProbeUpdate(clientX, clientY, instant = false) {
     const cx = priceChart.timeScale().logicalToCoordinate(at.idx);
     if (cx != null) { spProbe.guide.setAttribute('x1', cx + pr.left - sr.left); spProbe.guide.setAttribute('x2', cx + pr.left - sr.left); spProbe.guide.setAttribute('y1', 0); spProbe.guide.setAttribute('y2', sr.height); spProbe.guide.style.display = ''; }
   }
-  if (a.key !== spProbe.lastKey || instant) { spProbe.lastKey = a.key; spProbe.lastAnalysis = a; spProbeRenderBubble(a, instant || spProbe.dragging); }
+  if (a.key !== spProbe.lastKey || instant) {
+    spProbe.lastKey = a.key; spProbe.lastAnalysis = a;
+    spProbeRenderBubble(a, instant || spProbe.dragging);
+    const hot = (z.zone === 'volume' && /rất cao|cao/.test(a.lines.join(' ')))
+      || (z.zone === 'rsi' && /quá mua|quá bán/.test(a.lines.join(' ')))
+      || /Phân kỳ|Pivot/.test(a.lines.join(' '));
+    if (hot) { spProbe.pulseAt = performance.now(); spProbe.pulseKind = z.zone; }
+  }
 }
 
 // ----- vẽ / vòng lặp -----
@@ -2896,14 +2917,39 @@ function spProbeFrame(now) {
   spProbe.raf = 0;
   if (!spProbe.active) return;
   const dt = Math.min(0.05, (now - (spProbe.last || now)) / 1000); spProbe.last = now;
-  spProbe.phase += dt * (spProbe.dragging ? 14 : 2.2);
-  spProbe.vx += ((spProbe.dragging ? spProbe.vxT || 0 : 0) - spProbe.vx) * Math.min(1, dt * 8);
+  spProbe.phase += dt * (spProbe.dragging ? 14 : 3.4);
+  if (spProbe.parked && spProbe.roam && !spProbe.dragging) {
+    const r = spProbe.roam;
+    // Bò tuần tra theo quỹ đạo bất quy tắc nhỏ, luôn nằm trong vùng người dùng chọn.
+    const t = now / 1000;
+    const rx = Math.min(30, Math.max(9, r.width * 0.16));
+    const ry = Math.min(18, Math.max(7, r.height * 0.20));
+    const nx = r.cx + Math.cos(t * 0.82) * rx + Math.sin(t * 1.47) * rx * 0.22;
+    const ny = r.cy + Math.sin(t * 1.03) * ry + Math.cos(t * 1.71) * ry * 0.18;
+    spProbe.x = Math.max(r.left + 9, Math.min(r.right - 9, nx));
+    spProbe.y = Math.max(r.top + 9, Math.min(r.bottom - 9, ny));
+    if (now >= spProbe.scanAt) {
+      spProbe.scanAt = now + 520;
+      const sr = spProbeStageRect();
+      spProbeUpdate(spProbe.x + sr.left, spProbe.y + sr.top, false);
+    }
+  }
+  spProbe.vx += ((spProbe.dragging ? spProbe.vxT || 0 : (spProbe.parked ? Math.cos(now/1000*.82)*18 : 0)) - spProbe.vx) * Math.min(1, dt * 8);
   const tilt = Math.max(-28, Math.min(28, spProbe.vx * 0.12));
-  spProbe.g.setAttribute('transform', 'translate(' + spProbe.x.toFixed(1) + ' ' + spProbe.y.toFixed(1) + ') rotate(' + tilt.toFixed(1) + ') rotate(90) scale(2.7)');
-  spSvgLegs(spProbe.legs, spProbe.tibs, spProbe.phase, spProbe.dragging ? 0.55 : 0.12, spProbe.dragging);
-  // tơ đàn hồi từ điểm gốc tới nhện
+  // Scale nhỏ, tương đương nhện gốc trên chart.
+  spProbe.g.setAttribute('transform', 'translate(' + spProbe.x.toFixed(1) + ' ' + spProbe.y.toFixed(1) + ') rotate(' + tilt.toFixed(1) + ') rotate(90) scale(1.45)');
+  spSvgLegs(spProbe.legs, spProbe.tibs, spProbe.phase, spProbe.dragging ? 0.62 : 0.42, true);
   const mx = (spProbe.ax + spProbe.x) / 2, my = Math.max(spProbe.ay, spProbe.y) + 14 + Math.min(40, Math.hypot(spProbe.x - spProbe.ax, spProbe.y - spProbe.ay) * 0.08);
   spProbe.thread.setAttribute('d', 'M' + spProbe.ax.toFixed(1) + ' ' + spProbe.ay.toFixed(1) + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + spProbe.x.toFixed(1) + ' ' + (spProbe.y - 6).toFixed(1));
+  if (spProbe.pulse && spProbe.pulseAt) {
+    const age = now - spProbe.pulseAt;
+    if (age >= 0 && age < 850) {
+      spProbe.pulse.setAttribute('cx', spProbe.x.toFixed(1)); spProbe.pulse.setAttribute('cy', spProbe.y.toFixed(1));
+      spProbe.pulse.setAttribute('r', String(5 + age * 0.035));
+      spProbe.pulse.style.opacity = String(0.85 * (1 - age / 850));
+      spProbe.pulse.style.stroke = spProbe.pulseKind === 'rsi' ? '#a78bfa' : spProbe.pulseKind === 'volume' ? '#facc15' : '#5eead4';
+    } else spProbe.pulse.style.opacity = '0';
+  }
   const orig = spProbeOrigSpider(); if (orig) orig.style.visibility = 'hidden';
   spProbe.raf = requestAnimationFrame(spProbeFrame);
 }
@@ -2935,19 +2981,33 @@ function spProbeMove(clientX, clientY) {
 function spProbeDrop() {
   spProbe.dragging = false; spProbe.parked = true; spProbe.vxT = 0;
   const sr = spProbeStageRect();
-  spProbeUpdate(spProbe.x + sr.left, spProbe.y + sr.top, false);
-  if (spProbe.lastAnalysis) spProbeRenderBubble(spProbe.lastAnalysis, false);
+  const clientX = spProbe.x + sr.left, clientY = spProbe.y + sr.top;
+  const z = spProbeZoneOf(clientX, clientY);
+  spProbe.roam = {
+    zone:z.zone,
+    left:z.rect.left-sr.left, right:z.rect.right-sr.left,
+    top:z.rect.top-sr.top, bottom:z.rect.bottom-sr.top,
+    width:z.rect.width, height:z.rect.height,
+    cx:spProbe.x, cy:spProbe.y
+  };
+  spProbe.ax = spProbe.x; spProbe.ay = spProbe.y;
+  spProbe.scanAt = 0; spProbe.lastKey = '';
+  spProbeUpdate(clientX, clientY, true);
   clearTimeout(spProbe.hideTimer);
-  spProbe.hideTimer = setTimeout(() => spProbeEnd(true), 14000);
+  // Không tự biến mất: người dùng có thể tiếp tục kéo sang vùng khác; Escape để kết thúc.
+  spProbe.hideTimer = 0;
 }
 function spProbeEnd() {
   clearTimeout(spProbe.hideTimer); clearTimeout(spProbe.typeTimer);
-  spProbe.active = false; spProbe.dragging = false; spProbe.parked = false; spProbe.lastKey = '';
+  spProbe.active = false; spProbe.dragging = false; spProbe.parked = false; spProbe.lastKey = ''; spProbe.roam = null; spProbe.chatTitle = ''; spProbe.chatText = '';
   if (spProbe.raf) cancelAnimationFrame(spProbe.raf); spProbe.raf = 0;
   if (spProbe.svg) spProbe.svg.style.display = 'none';
   if (spProbe.bubble) spProbe.bubble.style.display = 'none';
   if (spProbe.zone) spProbe.zone.style.display = 'none';
   if (spProbe.guide) spProbe.guide.style.display = 'none';
+  if (spProbe.pulse) spProbe.pulse.style.opacity = '0';
+  const panel = $('spiderScanner');
+  if (panel) { const st = panel.querySelector('.sp-state'); const mo = panel.querySelector('.sp-mood'); if (st) st.textContent = ''; if (mo) mo.textContent = ''; }
   const orig = document.querySelector('#spiderWebFx .sp-shot-spider'); if (orig) orig.style.visibility = '';
 }
 
