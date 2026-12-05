@@ -1264,6 +1264,38 @@ function spDrawTradeSilk() {
 let spGeo = [];
 const spCrawl = { svg: null, map: new Map(), raf: 0, last: 0 };
 let spCrawlHiddenAt = 0;
+// Tạm dừng chuyển động nhện khi người dùng kéo thang giá bên phải.
+// Không tích lũy dt trong lúc kéo để nhện không chạy bù khi thả tay.
+let spPriceScaleDrag = null;
+function spIsPriceScalePointer(event) {
+  const host = $('priceChart');
+  if (!host || !event.target || !event.target.closest || !event.target.closest('.tv-lightweight-charts')) return false;
+  const rect = host.getBoundingClientRect();
+  const x = event.clientX - rect.left;
+  let axisWidth = 60;
+  try { axisWidth = Math.max(30, Number(priceChart.priceScale('right').width()) || axisWidth); } catch (_) {}
+  return x >= rect.width - axisWidth - 8 && x <= rect.width + 2
+    && event.clientY >= rect.top && event.clientY <= rect.bottom;
+}
+document.addEventListener('pointerdown', event => {
+  if (spPriceScaleDrag || !spIsPriceScalePointer(event)) return;
+  spPriceScaleDrag = { id: event.pointerId, startedAt: performance.now() };
+  spCrawl.last = performance.now();
+}, true);
+function spEndPriceScaleDrag(event) {
+  if (!spPriceScaleDrag || (event && event.pointerId != null && event.pointerId !== spPriceScaleDrag.id)) return;
+  const now = performance.now();
+  const pausedFor = Math.max(0, now - spPriceScaleDrag.startedAt);
+  // Giữ nguyên thời gian nghỉ/đổi hướng của nhện trong suốt thao tác kéo.
+  spEntry.forEach(es => {
+    if (Number.isFinite(es.until)) es.until += pausedFor;
+    if (Number.isFinite(es.edgeAlertUntil) && es.edgeAlertUntil > 0) es.edgeAlertUntil += pausedFor;
+  });
+  spPriceScaleDrag = null;
+  spCrawl.last = now;
+}
+window.addEventListener('pointerup', spEndPriceScaleDrag, true);
+window.addEventListener('pointercancel', spEndPriceScaleDrag, true);
 // Bù đồng hồ trạng thái, không bù chuyển động: nhện tiếp tục đúng trạng thái trước khi trang bị ẩn.
 document.addEventListener('visibilitychange', () => {
   const now = performance.now();
@@ -1399,7 +1431,13 @@ function spCrawlTick(now) {
   const panel = $('spiderScanner');
   if (!stage || !panel || panel.hidden || !spGeo.length) { spCrawlStop(); return; }
   spCrawl.raf = requestAnimationFrame(spCrawlTick);
-  if (document.hidden || now - spCrawl.last < 33) return;
+  if (document.hidden) return;
+  if (spPriceScaleDrag) {
+    // Cập nhật mốc thời gian liên tục nhưng không chạy mô phỏng khi đang kéo trục giá.
+    spCrawl.last = now;
+    return;
+  }
+  if (now - spCrawl.last < 33) return;
   const dt = Math.min(0.1, (now - spCrawl.last) / 1000);
   spCrawl.last = now;
   let svg = spCrawl.svg;
