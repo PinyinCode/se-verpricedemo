@@ -2787,6 +2787,9 @@ function spProbeAnalyze(zone, clientX, clientY) {
   const rsiData = typeof rsiSeries.data === 'function' ? (rsiSeries.data() || []) : [];
   const rsiAt = t => { const p = rsiData.find(x => x.time === t); return p && Number.isFinite(p.value) ? p.value : null; };
   const rsiV = rsiAt(bar.time), rsiPrev = idx >= 3 ? rsiAt(bars[idx - 3].time) : null;
+  const rsiWindow = rsiData.filter(x => Number(x.time) <= Number(bar.time) && Number.isFinite(Number(x.value))).slice(-5).map(x => Number(x.value));
+  const rsiAvg5 = rsiWindow.length ? rsiWindow.reduce((a,b) => a+b, 0) / rsiWindow.length : null;
+  const rsiVsAvg = rsiV != null && rsiAvg5 != null ? rsiV - rsiAvg5 : null;
   const rsiTag = rsiV == null ? null : rsiV >= 70 ? ['quá mua', 'dn'] : rsiV <= 30 ? ['quá bán', 'up'] : rsiV >= 55 ? ['nghiêng tăng', 'up'] : rsiV <= 45 ? ['nghiêng giảm', 'dn'] : ['trung tính', ''];
   const rsiSlope = rsiV != null && rsiPrev != null ? rsiV - rsiPrev : null;
   const rsiIndex = rsiData.findIndex(x => x.time === bar.time);
@@ -2825,6 +2828,7 @@ function spProbeAnalyze(zone, clientX, clientY) {
     if (rsiV == null) lines.push('Chưa có RSI cho nến này.');
     else {
       lines.push('RSI <span class="v">' + rsiV.toFixed(1) + '</span> → <span' + cls(rsiTag[1]) + '>' + rsiTag[0] + '</span>');
+      if (rsiAvg5 != null) lines.push('SMA5 RSI <span class="v">' + rsiAvg5.toFixed(1) + '</span> · RSI lệch <span' + cls((rsiVsAvg || 0) >= 0 ? 'up' : 'dn') + '>' + ((rsiVsAvg || 0) >= 0 ? '+' : '') + rsiVsAvg.toFixed(1) + '</span>');
       if (rsiSlope != null) lines.push('So 3 nến trước: <span' + cls(rsiSlope >= 0 ? 'up' : 'dn') + '>' + (rsiSlope >= 0 ? '+' : '') + rsiSlope.toFixed(1) + '</span> (' + (rsiSlope >= 0 ? 'đang tăng' : 'đang giảm') + ')');
       lines.push('Cách 70: <span class="v">' + (70 - rsiV).toFixed(1) + '</span> · cách 30: <span class="v">' + (rsiV - 30).toFixed(1) + '</span>');
       if (rsiPivot) lines.push('<span class="up">' + rsiPivot + '</span> · RSI ' + rsiV.toFixed(1));
@@ -3000,11 +3004,9 @@ function spProbeUpdate(clientX, clientY, instant = false) {
   zn.style.left = (z.rect.left - sr.left) + 'px'; zn.style.top = (z.rect.top - sr.top) + 'px';
   zn.style.width = z.rect.width + 'px'; zn.style.height = (z.rect.height || (z.rect.bottom - z.rect.top)) + 'px';
   zn.textContent = z.zone === 'volume' ? 'VOLUME' : z.zone === 'rsi' ? 'RSI' : 'GIÁ';
-  // Ở vùng nến, đọc đúng pivot/cây nến đang được nhện chạm; RSI và Volume dùng tổng quan MA.
+  // Mỗi vùng được đọc tại đúng cây nến mà nhện đang chạm trên đường tuần tra.
   const at = spProbeBarAt(clientX);
-  const a = z.zone === 'price' && at
-    ? spProbeAnalyze('price', clientX, clientY)
-    : spProbeAnalyzeOverview();
+  const a = at ? spProbeAnalyze(z.zone, clientX, clientY) : spProbeAnalyzeOverview();
   if (!a) return;
   // vạch dọc snap vào giữa nến
   const snapAt = spProbeBarAt(clientX);
