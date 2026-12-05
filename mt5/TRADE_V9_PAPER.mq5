@@ -1932,13 +1932,18 @@ void ExecuteManualSignalJson(string sigJson)
    }
 }
 
+void HandleManualOrdersResponse(string response)
+{
+   string sigObj = JsonObjectValue(response, "signal");
+   if(sigObj == "") return;
+   ExecuteManualSignalJson(sigObj);
+}
+
 void PollManualChartOrders()
 {
    string response; int status;
    if(!Request("GET", "/api/mt5/next?consumer=" + ConsumerId, "", response, status)) return;
-   string sigObj = JsonObjectValue(response, "signal");
-   if(sigObj == "") return;
-   ExecuteManualSignalJson(sigObj);
+   HandleManualOrdersResponse(response);
 }
 
 //--- Close / Cancel / SLTP / Pending Modify from Server Bridge ------
@@ -2053,16 +2058,21 @@ void ExecuteCloseCommand(string cmdJson)
    }
 }
 
-void PollCloseCommands()
+void HandleCloseCommandsResponse(string response)
 {
-   string response; int status;
-   if(!Request("GET", "/api/mt5/close-requests", "", response, status)) return;
    string arr = JsonArrayValue(response, "close_requests");
    if(arr == "") return;
    string items[];
    ExtractTopLevelObjects(arr, items);
    for(int i = 0; i < ArraySize(items); i++)
       ExecuteCloseCommand(items[i]);
+}
+
+void PollCloseCommands()
+{
+   string response; int status;
+   if(!Request("GET", "/api/mt5/close-requests", "", response, status)) return;
+   HandleCloseCommandsResponse(response);
 }
 
 void AckSltpCommand(string requestId, string ticket, bool ok, string detail)
@@ -2110,16 +2120,21 @@ void ExecuteSltpCommand(string cmdJson)
    if(ok) SendAccountSnapshot();
 }
 
-void PollSltpRequests()
+void HandleSltpRequestsResponse(string response)
 {
-   string response; int status;
-   if(!Request("GET", "/api/mt5/sltp-requests", "", response, status)) return;
    string arr = JsonArrayValue(response, "sltp_requests");
    if(arr == "") return;
    string items[];
    ExtractTopLevelObjects(arr, items);
    for(int i = 0; i < ArraySize(items); i++)
       ExecuteSltpCommand(items[i]);
+}
+
+void PollSltpRequests()
+{
+   string response; int status;
+   if(!Request("GET", "/api/mt5/sltp-requests", "", response, status)) return;
+   HandleSltpRequestsResponse(response);
 }
 
 void AckPendingModify(string requestId, string ticket, bool ok, string detail)
@@ -2258,16 +2273,50 @@ void ExecutePendingModify(string cmdJson)
    if(ok) SendAccountSnapshot();
 }
 
-void PollPendingModifyRequests()
+void HandlePendingModifyResponse(string response)
 {
-   string response; int status;
-   if(!Request("GET", "/api/mt5/pending-modify-requests", "", response, status)) return;
    string arr = JsonArrayValue(response, "pending_modify_requests");
    if(arr == "") return;
    string items[];
    ExtractTopLevelObjects(arr, items);
    for(int i = 0; i < ArraySize(items); i++)
       ExecutePendingModify(items[i]);
+}
+
+void PollPendingModifyRequests()
+{
+   string response; int status;
+   if(!Request("GET", "/api/mt5/pending-modify-requests", "", response, status)) return;
+   HandlePendingModifyResponse(response);
+}
+
+// Gop 4 lenh GET (next / close / sltp / pending-modify) thanh 1 request.
+// Server cu chua co /api/mt5/poll (404) -> tu dong quay ve 4 request rieng.
+bool g_pollBridge = true;
+void PollBridge()
+{
+   if(!g_pollBridge)
+   {
+      PollManualChartOrders();
+      PollCloseCommands();
+      PollSltpRequests();
+      PollPendingModifyRequests();
+      return;
+   }
+   string response; int status = 0;
+   if(!Request("GET", "/api/mt5/poll?consumer=" + ConsumerId, "", response, status))
+   {
+      if(status == 404 || status == 405)
+      {
+         g_pollBridge = false;
+         Print("[V9] /api/mt5/poll chua co tren server, dung 4 request rieng.");
+      }
+      return;
+   }
+   HandleManualOrdersResponse(response);
+   HandleCloseCommandsResponse(response);
+   HandleSltpRequestsResponse(response);
+   HandlePendingModifyResponse(response);
 }
 
 //--- Account snapshot & history -------------------------------------
@@ -2504,10 +2553,7 @@ void OnTimer()
       (uint)(nowMs - lastSltpPollMs) >= (uint)(MathMax(1, g_settings.poll_seconds) * 1000))
    {
       lastSltpPollMs = nowMs;
-      PollManualChartOrders();
-      PollCloseCommands();
-      PollSltpRequests();
-      PollPendingModifyRequests();
+      PollBridge();
    }
 
    if(lastIndicatorPollMs == 0 ||

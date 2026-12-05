@@ -4,7 +4,7 @@
 //| Auto-syncs symbols from Market Watch without re-selecting hidden.|
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.57"
+#property version "1.59"
 
 #include <Trade\Trade.mqh>
 
@@ -14,6 +14,7 @@ input string ConsumerId = "mt5-demo-vps";
 input int PollSeconds = 3;
 input int HeartbeatSeconds = 15;
 input bool ShowConnectionComment = true;
+input int UnchangedResendSeconds = 0;    // 0 = chi gui khi du lieu THAY DOI; >0 = gui lai du lieu khong doi moi N giay (keepalive)
 
 // Fast tick buffer & flush controls (de trong = tu lay tu Market Watch)
 input bool EnableFastTickPush = true;
@@ -32,7 +33,8 @@ input int MaxLegacySignalAgeSeconds = 300;
 // Chart candle feed (smart incremental + full snapshot)
 input bool EnableChartCandleFeed = true;
 input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
-input int FullCandleSyncSeconds = 60;
+input int FullCandleSyncSeconds = 600;   // Full snapshot (500 nen) chi de dong bo lai; nen/tick realtime da co fast update lo
+input int D1FastSeconds = 0;             // 0 = tat gioi han (D1 cap nhat nhu cu); >0 = toi da 1 lan / N giay moi cap
 input int FastCandleBars = 3;           // Fast updates: current bar + recent bars
 input int ChartBarsToSend = 500;
 input int D1FastCandleBars = 3;          // D1 bars sent during fast updates
@@ -61,10 +63,13 @@ ulong g_lastAccountSent = 0;
 int   g_chartCursor = 0;
 ulong g_candleFullMs[];
 ulong g_candleRetryMs[];
+ulong g_candleFastMs[];
+string g_candleFullDigests[];
 string g_lastScanPayload = "";
 string g_lastTodaySignalsPayload = "";
 ulong g_lastHistoryPost = 0;
 ulong g_lastCommissionPost = 0;
+ulong g_lastCommissionSent = 0;
 string g_queueCursorName = "DIVSERVER_QUEUE_CURSOR";
 string g_lastHistoryDigest = "";
 string g_lastChartFeedState = "";
@@ -259,7 +264,7 @@ void RenderConnectionComment()
       statusLabel = "MT5 DISCONNECTED";
 
    string txt =
-      "=== SERVER CONNECTOR v1.57 ===\n" +
+      "=== SERVER CONNECTOR v1.59 ===\n" +
       StringFormat("Trang thai : %s (MT5:%s | HTTP:%d)\n",
                    statusLabel, mt5Conn ? "OK" : "MAT KET NOI", g_lastConnHttp) +
       StringFormat("Consumer   : %s | Server: %s\n", ConsumerId, ServerBaseURL) +
@@ -325,6 +330,12 @@ bool Due(ulong lastMs, int seconds)
    return lastMs == 0 || GetTickCount64() - lastMs >= (ulong)seconds * 1000;
 }
 
+// Du lieu khong doi chi gui lai khi bat keepalive (UnchangedResendSeconds > 0)
+bool ResendDue(ulong lastMs)
+{
+   return UnchangedResendSeconds > 0 && Due(lastMs, UnchangedResendSeconds);
+}
+
 int EnsureTickSlot(string sym)
 {
    for(int i=0; i<ArraySize(g_bufSym); i++)
@@ -384,9 +395,9 @@ void BufferTick(string sym)
    if(tick.bid <= 0.0 || tick.ask <= 0.0) return;
 
    int idx = EnsureTickSlot(sym);
-   // Gia khong doi van gui lai moi 10s de cache server khong het han
+   // Gia khong doi -> khong gui lai (tru khi bat keepalive)
    if(tick.bid == g_bufBid[idx] && tick.ask == g_bufAsk[idx] &&
-      GetTickCount64() - g_bufLastSentMs[idx] < 10000) return;
+      !ResendDue(g_bufLastSentMs[idx])) return;
 
    g_bufBid[idx] = tick.bid;
    g_bufAsk[idx] = tick.ask;
@@ -498,7 +509,7 @@ void PublishAccountInfo()
    string stateSig = StringFormat("%I64d|%.2f|%.2f|%.2f|%.2f|%.2f|%d|%d|%s",
                                   login, balance, equity, margin, freeMargin, profit,
                                   posCount, ordersCount, modeText);
-   if(stateSig == g_lastAccountState && !Due(g_lastAccountSent, 10)) return;
+   if(stateSig == g_lastAccountState && !ResendDue(g_lastAccountSent)) return;
 
    string body = StringFormat(
       "{\"account_id\":\"%I64d\",\"login\":%I64d,\"name\":\"%s\",\"server\":\"%s\","
@@ -612,12 +623,15 @@ void PublishCommissionSnapshot()
    items += "]";
    if(sent <= 0) return;
 
+   if(("OK|" + stateSig) == g_lastCommissionState && !ResendDue(g_lastCommissionSent)) return;   // khong doi -> khong gui
+
    string body = "{\"account_id\":\"" + accountId + "\",\"items\":" + items + "}";
    string response;
    int status = 0;
 
    if(HttpRequest("POST", "/api/mt5/commissions", body, response, status))
    {
+      g_lastCommissionSent = GetTickCount64();
       string okState = "OK|" + stateSig;
       if(okState != g_lastCommissionState)
       {
@@ -798,7 +812,7 @@ void PublishScanStatus()
       symbolsJson="["+jsonItems+"]";
    }
    string body="{\"component\":\"AI-OOP-V8\",\"symbols\":"+symbolsJson+"}";
-   if(body == g_lastScanPayload && !Due(g_lastScanSent,10)) return;
+   if(body == g_lastScanPayload && !ResendDue(g_lastScanSent)) return;
 
    string response; int status;
    if(HttpRequest("POST","/api/scans",body,response,status))
@@ -861,7 +875,7 @@ void PublishTodaySignals()
    }
    int brokerOffset=(int)MathRound((double)(TimeTradeServer()-TimeGMT())/900.0)*900;
    string body="{\"broker_offset_sec\":"+IntegerToString(brokerOffset)+",\"signals\":["+items+"]}";
-   if(body == g_lastTodaySignalsPayload && !Due(g_lastTodaySent,30)) return;
+   if(body == g_lastTodaySignalsPayload && !ResendDue(g_lastTodaySent)) return;
 
    string response; int status;
    if(HttpRequest("POST","/api/today-signals",body,response,status))
@@ -1003,6 +1017,10 @@ int FindCandleCacheIndex(string key)
    g_candleFullMs[n] = 0;
    ArrayResize(g_candleRetryMs, n+1);
    g_candleRetryMs[n] = 0;
+   ArrayResize(g_candleFastMs, n+1);
+   g_candleFastMs[n] = 0;
+   ArrayResize(g_candleFullDigests, n+1);
+   g_candleFullDigests[n] = "";
    g_candleKeys[n] = key;
    g_candleDigests[n] = "";
    return n;
@@ -1024,6 +1042,10 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
 
    string cacheKey = symbol + "|" + tfText;
    int cacheIdx = FindCandleCacheIndex(cacheKey);
+
+   // D1 chi dung cho panel nen ngay: khong can cap nhat moi vong xoay
+   if(!forceFull && period == PERIOD_D1 && D1FastSeconds > 0 && !Due(g_candleFastMs[cacheIdx], D1FastSeconds))
+      return true;
 
    int want;
    if(period == PERIOD_D1)
@@ -1048,6 +1070,9 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    int copied = CopyRates(symbol, period, 0, want, rates);
    if(copied < 2) return false;
 
+   int priceDigits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
+   if(priceDigits<0) priceDigits=0;
+   if(priceDigits>10) priceDigits=10;
    string candles="[";
    int validCount=0;
 
@@ -1059,10 +1084,10 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
       if(validCount>0) candles+=",";
       long vol = (long)MathMax((long)0,rates[i].tick_volume);
       candles+="{\"time\":"+IntegerToString((int)rates[i].time)+
-               ",\"open\":"+DoubleToString(o,10)+
-               ",\"high\":"+DoubleToString(h,10)+
-               ",\"low\":"+DoubleToString(l,10)+
-               ",\"close\":"+DoubleToString(c,10)+
+               ",\"open\":"+DoubleToString(o,priceDigits)+
+               ",\"high\":"+DoubleToString(h,priceDigits)+
+               ",\"low\":"+DoubleToString(l,priceDigits)+
+               ",\"close\":"+DoubleToString(c,priceDigits)+
                ",\"volume\":"+IntegerToString(vol)+"}";
       validCount++;
    }
@@ -1075,6 +1100,9 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
                                 lastBar.low, lastBar.close, (long)lastBar.tick_volume);
 
    if(!forceFull && digest == g_candleDigests[cacheIdx])
+      return true;
+   // Full resync dinh ky: neu thi truong dung (nen cuoi khong doi tu lan full truoc) thi bo qua
+   if(forceFull && g_candleFullDigests[cacheIdx] == digest && !ResendDue(g_candleFullMs[cacheIdx]))
       return true;
 
    int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
@@ -1099,11 +1127,15 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    if(!posted)
    {
       Print("[CHART FEED] Upload failed for ",symbol," ",tfText,". HTTP=",status," response=",response);
+      g_candleFullMs[cacheIdx] = 0;   // loi mang/server: gui lai full snapshot o lan thanh cong ke tiep
+      g_candleFullDigests[cacheIdx] = "";
       return false;
    }
 
    g_candleDigests[cacheIdx] = digest;
    g_candleBatchCount++;
+   if(!forceFull) g_candleFastMs[cacheIdx] = GetTickCount64();
+   else g_candleFullDigests[cacheIdx] = digest;
 
    // A partial full snapshot is useful, but must not be marked complete.
    // Retry the missing history after a short cooldown.
@@ -1213,7 +1245,7 @@ int OnInit()
    ResetDailyCountersIfNeeded();
    EventSetTimer(1);
    RenderConnectionComment();
-   Print("ServerConnector v1.57 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
+   Print("ServerConnector v1.59 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
    return INIT_SUCCEEDED;
 }
 
