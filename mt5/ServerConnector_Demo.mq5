@@ -36,7 +36,7 @@ input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
 input int FullCandleSyncSeconds = 0;     // 0 = tat full sync dinh ky; chi full luc dau va khi phat hien mat du lieu
 input int D1FastSeconds = 0;             // 0 = khong gioi han; >0 = toi da 1 lan / N giay moi cap
 input int H1FastSeconds = 60;            // H1 chi cap nhat toi da 1 lan / 60 giay, khong chay lien tuc nhu M15
-input int FastCandleBars = 3;           // Fast updates: current bar + recent bars
+input int FastCandleBars = 1;           // M15 fast updates: one changed candle per request
 input int ChartBarsToSend = 500;
 input int D1FastCandleBars = 3;          // D1 bars sent during fast updates
 input int D1ChartBarsToSend = 10;        // D1 bars sent during full snapshots
@@ -104,6 +104,8 @@ ulong  g_bufLastSentMs[];
 // Per-(symbol, timeframe) last sent candle digest
 string g_candleKeys[];
 string g_candleDigests[];
+datetime g_candleLastCurrentTime[];
+datetime g_candleLastClosedTime[];
 
 string JsonEscape(string s)
 {
@@ -1015,6 +1017,10 @@ int FindCandleCacheIndex(string key)
    int n = ArraySize(g_candleKeys);
    ArrayResize(g_candleKeys, n+1);
    ArrayResize(g_candleDigests, n+1);
+   ArrayResize(g_candleLastCurrentTime, n+1);
+   g_candleLastCurrentTime[n] = 0;
+   ArrayResize(g_candleLastClosedTime, n+1);
+   g_candleLastClosedTime[n] = 0;
    ArrayResize(g_candleFullMs, n+1);
    g_candleFullMs[n] = 0;
    ArrayResize(g_candleRetryMs, n+1);
@@ -1066,13 +1072,13 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    }
    else
    {
-      // Full snapshots retain chart history; fast updates resend only the
-      // current candle and the two most recent candles for safe OHLC correction.
+      // M15 fast path sends one candle only. Closed-bar confirmation is handled
+      // separately below; full snapshots still retain the requested chart history.
       want = forceFull
          ? (initialFull
             ? MathMax(50, MathMin(1000, ChartBarsToSend))
             : 150)
-         : MathMax(2, MathMin(200, FastCandleBars));
+         : MathMax(1, MathMin(200, FastCandleBars));
    }
 
    if(gapRepair)
@@ -1090,10 +1096,31 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
       }
    }
 
+   // M15: when a new bar appears, first publish the just-closed bar once.
+   // The next rotation publishes the new live bar; each fast request carries 1 bar.
+   if(!forceFull && !gapRepair && period == PERIOD_M15)
+   {
+      datetime currentBarTime = iTime(symbol, period, 0);
+      datetime closedBarTime = iTime(symbol, period, 1);
+      if(currentBarTime > 0 && closedBarTime > 0 &&
+         g_candleLastCurrentTime[cacheIdx] > 0 &&
+         currentBarTime != g_candleLastCurrentTime[cacheIdx] &&
+         closedBarTime != g_candleLastClosedTime[cacheIdx])
+      {
+         startPos = 1;
+         want = 1;
+      }
+      else
+      {
+         startPos = 0;
+         want = 1;
+      }
+   }
+
    MqlRates rates[];
    ArraySetAsSeries(rates,false);
    int copied = CopyRates(symbol, period, startPos, want, rates);
-   if(copied < 2) return false;
+   if(copied < 1) return false;
 
    int priceDigits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
    if(priceDigits<0) priceDigits=0;
@@ -1117,7 +1144,7 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
       validCount++;
    }
    candles+="]";
-   if(validCount<2) return false;
+   if(validCount<1) return false;
 
    MqlRates lastBar = rates[copied-1];
    string digest = StringFormat("%d|%d|%.10f|%.10f|%.10f|%.10f|%I64d",
@@ -1158,6 +1185,18 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    }
 
    g_candleDigests[cacheIdx] = digest;
+   if(period == PERIOD_M15 && !gapRepair)
+   {
+      if(forceFull)
+      {
+         g_candleLastCurrentTime[cacheIdx] = iTime(symbol, period, 0);
+         g_candleLastClosedTime[cacheIdx] = iTime(symbol, period, 1);
+      }
+      else if(startPos == 1)
+         g_candleLastClosedTime[cacheIdx] = (datetime)rates[copied-1].time;
+      else
+         g_candleLastCurrentTime[cacheIdx] = (datetime)rates[copied-1].time;
+   }
    if(gapRepair)
    {
       int remainingShift = iBarShift(symbol, period, (datetime)g_candleGapFrom[cacheIdx], false);
