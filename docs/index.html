@@ -893,7 +893,7 @@ body.trade-fullscreen .chart-overlay-top .status-strip{display:inline-flex;width
 /* Thanh công cụ: màn rộng hiện đủ nút; điện thoại gom nút ít dùng vào menu ⋯ */
 #moreMenu{display:contents}
 #moreButton,#moreMenu .more-system-link{display:none}
-#settingsButton{order:2}#positionsButton{order:3}#statsButton{order:4}#tradeHistoryButton{order:5}#fitChart{order:6}#psWidthButton{order:8}
+#settingsButton{order:2}#positionsButton{order:3}#statsButton{order:4}#fitChart{order:4}#tradeHistoryButton{order:5}#psWidthButton{order:8}
 @media (pointer:coarse) and (min-width:601px){
   body.trade-fullscreen .chart-overlay-top .chart-actions-tools{gap:6px}
   body.trade-fullscreen .chart-overlay-top .chart-actions-tools button{min-width:40px;min-height:36px;font-size:16px}
@@ -1522,12 +1522,12 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
                   <span class="small" id="feedState">Đang kết nối dữ liệu...</span>
                   
                   <button id="positionsButton" type="button" aria-label="Vị thế đang mở và lệnh chờ" title="Xem vị thế đang mở và vị thế chờ">▣<span id="positionCount">0</span></button>
-                  <button id="tradeHistoryButton" type="button" aria-pressed="false" aria-label="Hiện/ẩn lịch sử giao dịch trên biểu đồ" title="Hiện/ẩn lịch sử giao dịch trên biểu đồ">⇄</button>
+                  <button id="fitChart" type="button" aria-label="Vừa khung" title="Vừa khung biểu đồ">⤢</button>
                   <button id="moreButton" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu" aria-label="Thêm công cụ" title="Thêm công cụ">⋯</button>
                   <div id="moreMenu">
                     <button id="settingsButton" type="button" aria-label="Cài đặt" title="Cài đặt API key, Risk, Entry">⚙</button>
                     <button id="statsButton" type="button" aria-label="Thống kê" title="Thống kê tín hiệu và lịch sử giao dịch">▤</button>
-                    <button id="fitChart" type="button" aria-label="Vừa khung" title="Vừa khung biểu đồ">⤢</button>
+                    <button id="tradeHistoryButton" type="button" aria-pressed="false" aria-label="Hiện/ẩn lịch sử giao dịch trên biểu đồ" title="Hiện/ẩn lịch sử giao dịch trên biểu đồ">⇄</button>
                     <button id="psWidthButton" type="button">↔</button>
                     <a class="control-link more-system-link" href="./settings.html">Điều khiển hệ thống</a>
                   </div>
