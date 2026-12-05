@@ -17,7 +17,7 @@
 //--- Connection & Identity Inputs -----------------------------------
 input string ServerBaseURL                = "https://investforex.onrender.com";
 input string ApiKey                       = "SET_A_LONG_RANDOM_API_KEY";
-input string ConsumerId                   = "trade-v9";
+input string ConsumerId                   = "trade-v9-paper";
 input long   MagicNumber                  = 20240915;
 input string OrderComment                 = "TRADE-V9";
 input string IndicatorSymbolsCsv          = ""; // Để trống = quét chart hiện tại + Market Watch; hoặc nhập "XAUUSD,EURUSD"
@@ -133,6 +133,8 @@ uint lastHistorySyncMs       = 0;
 uint lastSltpPollMs          = 0;
 uint lastPendingModifyPollMs = 0;
 uint lastTrailingCheckMs     = 0;
+uint lastAccountSnapshotMs   = 0;
+string g_lastAccountSnapshotSignature = "";
 
 int      g_brokerToGMTOffset   = 0;
 datetime g_lastBrokerOffsetSync = 0;
@@ -815,9 +817,9 @@ void InitDefaultSettings()
    g_settings.trading_end_hour               = 23;
 
    g_settings.poll_seconds                   = 1;
-   g_settings.settings_poll_seconds          = 5;
-   g_settings.commission_poll_seconds        = 60;
-   g_settings.heartbeat_seconds              = 15;
+   g_settings.settings_poll_seconds          = 15;
+   g_settings.commission_poll_seconds        = 300;
+   g_settings.heartbeat_seconds              = 30;
    g_settings.trailing_check_seconds         = 2;
    g_settings.slippage_points                = 20;
    g_settings.sync_real_history              = true;
@@ -1415,7 +1417,7 @@ void SendHeartbeat()
 {
    int openCount = CountRealExposure();
    string body = StringFormat(
-      "{\"component\":\"TRADE-V9-REAL\",\"status\":\"online\",\"details\":\"ONTIMER-GMT7 DIRECT-IND+MANUAL; positions=%d; emergency=%s; news_block=%s; gmt7=%d\"}",
+      "{\"component\":\"TRADE-V9-PAPER\",\"status\":\"online\",\"details\":\"ONTIMER-GMT7 DIRECT-IND+MANUAL; positions=%d; emergency=%s; news_block=%s; gmt7=%d\"}",
       openCount, IsEmergencyStopActive() ? "ON" : "OFF", IsNewsBlocked() ? "ON" : "OFF", (long)TimeGMT7());
    string response; int status;
    if(Request("POST", "/api/heartbeat", body, response, status))
@@ -2323,6 +2325,7 @@ void PollBridge()
 void SendAccountSnapshot()
 {
    string itemsJson = "";
+   string signature = "";
    bool first = true;
 
    for(int i = PositionsTotal()-1; i >= 0; i--)
@@ -2344,6 +2347,8 @@ void SendAccountSnapshot()
 
       if(!first) itemsJson += ",";
       first = false;
+      signature += StringFormat("P%I64u|%s|%d|%.10f|%.10f|%.10f|%.8f|%I64d|%I64d;",
+         ticket, symbol, (int)type, entry, sl, tp, volume, (long)opened, magic);
       itemsJson += StringFormat(
          "{\"id\":\"P%I64u\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"timeframe\":\"MT5\","
          "\"direction\":\"%s\",\"entry\":%.10f,\"sl\":%.10f,\"tp\":%.10f,"
@@ -2379,6 +2384,8 @@ void SendAccountSnapshot()
 
       if(!first) itemsJson += ",";
       first = false;
+      signature += StringFormat("O%I64u|%s|%s|%.10f|%.10f|%.10f|%.8f|%I64d|%I64d;",
+         ticket, symbol, orderType, entry, sl, tp, volume, (long)opened, magic);
       itemsJson += StringFormat(
          "{\"id\":\"O%I64u\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"timeframe\":\"MT5\","
          "\"direction\":\"%s\",\"entry\":%.10f,\"sl\":%.10f,\"tp\":%.10f,"
@@ -2388,9 +2395,20 @@ void SendAccountSnapshot()
          (long)opened, orderType, magic, JsonEscape(comment), source);
    }
 
+   uint nowMs = GetTickCount();
+   bool structureChanged = (signature != g_lastAccountSnapshotSignature);
+   bool refreshDue = (lastAccountSnapshotMs == 0 ||
+                      (uint)(nowMs - lastAccountSnapshotMs) >= 15000);
+   if(!structureChanged && !refreshDue) return;
+
    string body = "{\"items\":[" + itemsJson + "]}";
    string response; int status;
-   if(!Request("POST", "/api/mt5/account-snapshot", body, response, status))
+   if(Request("POST", "/api/mt5/account-snapshot", body, response, status))
+   {
+      g_lastAccountSnapshotSignature = signature;
+      lastAccountSnapshotMs = nowMs;
+   }
+   else
       Print("[V9] Account snapshot sync failed HTTP=", status);
 }
 
@@ -2589,13 +2607,6 @@ void OnTimer()
    if(lastHeartbeatMs == 0 ||
       (uint)(nowMs - lastHeartbeatMs) >= (uint)(MathMax(5, g_settings.heartbeat_seconds) * 1000))
       SendHeartbeat();
-
-   if(lastPositionsSyncMs == 0 ||
-      (uint)(nowMs - lastPositionsSyncMs) >= 3000)
-   {
-      lastPositionsSyncMs = nowMs;
-      SendAccountSnapshot();
-   }
 
    if(g_settings.sync_real_history &&
       (lastHistorySyncMs == 0 || (uint)(nowMs - lastHistorySyncMs) >= 15000))
