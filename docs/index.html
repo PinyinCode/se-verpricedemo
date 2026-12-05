@@ -5276,6 +5276,7 @@ async function syncD1Option() {
 }
 
 const candleLoadStatusMap = new Map();
+const lastFullCandleRecoveryAt = new Map();
 let lastCandleStatusFetchAt = 0;
 let currentChartBarsCount = 0;
 
@@ -5349,7 +5350,7 @@ async function load(forceNetwork = false) {
   }
   const symbol = $('symbol').value, tf = $('tf').value;
   currentChartBarsCount = -1;
-  void refreshCandleStatusList();
+  const candleStatusReady = refreshCandleStatusList();
   $('chartTitle').textContent = symbol + ' · ' + tf;
   renderCandleLoadStatus(symbol, tf);
   $('feedState').textContent = 'Đang tải...';
@@ -5400,6 +5401,38 @@ async function load(forceNetwork = false) {
         await deleteChartCache(cacheKey);
       }
     }
+
+    // Nếu server đã có đủ lịch sử nhưng cache/response incremental của trình duyệt bị cụt,
+    // tải lại một snapshot đầy đủ chỉ cho đúng symbol + timeframe đang mở.
+    await candleStatusReady;
+    const requiredBars = tf === 'D1' ? 10 : 500;
+    const serverStatus = candleLoadStatusMap.get(cacheKey);
+    const serverHasEnough = !!serverStatus && Number(serverStatus.stored_count) >= requiredBars;
+    const receivedBars = Array.isArray(data.candles) ? data.candles.length : 0;
+    const lastRecoveryAt = lastFullCandleRecoveryAt.get(cacheKey) || 0;
+    if (serverHasEnough && receivedBars < requiredBars && Date.now() - lastRecoveryAt >= 300000) {
+      lastFullCandleRecoveryAt.set(cacheKey, Date.now());
+      try {
+        const fullUrl = API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol)
+          + '&timeframe=' + encodeURIComponent(tf) + '&limit=1000';
+        const fullResponse = await apiFetch(fullUrl, { cache: 'no-store' });
+        if (fullResponse.ok) {
+          const fullData = await fullResponse.json();
+          if (fullData && Array.isArray(fullData.candles) && fullData.candles.length >= receivedBars) {
+            data = fullData;
+            fromCache = false;
+            serverChartBars.set(cacheKey, fullData.candles.slice(-1000));
+            if (isUsableChartData(fullData)) {
+              chartCachePrimed.add(cacheKey);
+              void writeChartCache(cacheKey, fullData);
+            }
+          }
+        }
+      } catch (_) {
+        // Giữ dữ liệu hiện có; lần kiểm tra sau chỉ thử lại khi hết thời gian chờ 5 phút.
+      }
+    }
+
     if ($('symbol').value !== symbol || $('tf').value !== tf || seq < appliedSeq) return;
     appliedSeq = seq;
     mt5Digits = Math.max(0, Math.min(10, Number(data.digits ?? 5)));
