@@ -2785,6 +2785,18 @@ function spProbeAnalyze(zone, clientX, clientY) {
   const rsiV = rsiAt(bar.time), rsiPrev = idx >= 3 ? rsiAt(bars[idx - 3].time) : null;
   const rsiTag = rsiV == null ? null : rsiV >= 70 ? ['quá mua', 'dn'] : rsiV <= 30 ? ['quá bán', 'up'] : rsiV >= 55 ? ['nghiêng tăng', 'up'] : rsiV <= 45 ? ['nghiêng giảm', 'dn'] : ['trung tính', ''];
   const rsiSlope = rsiV != null && rsiPrev != null ? rsiV - rsiPrev : null;
+  const rsiIndex = rsiData.findIndex(x => x.time === bar.time);
+  const rsiBefore = rsiIndex > 0 ? Number(rsiData[rsiIndex - 1].value) : null;
+  const rsiAfter = rsiIndex >= 0 && rsiIndex < rsiData.length - 1 ? Number(rsiData[rsiIndex + 1].value) : null;
+  const rsiPivot = rsiV != null && Number.isFinite(rsiBefore) && Number.isFinite(rsiAfter)
+    ? (rsiV > rsiBefore && rsiV >= rsiAfter ? 'đỉnh RSI cục bộ' : rsiV < rsiBefore && rsiV <= rsiAfter ? 'đáy RSI cục bộ' : '')
+    : '';
+  const leftBars = bars.slice(Math.max(0, idx - 2), idx);
+  const rightBars = bars.slice(idx + 1, Math.min(bars.length, idx + 3));
+  const pricePivot = rightBars.length >= 1 && leftBars.length >= 1
+    ? (bar.high >= Math.max(...leftBars.map(x => Number(x.high)), ...rightBars.map(x => Number(x.high))) ? 'đỉnh giá cục bộ'
+      : bar.low <= Math.min(...leftBars.map(x => Number(x.low)), ...rightBars.map(x => Number(x.low))) ? 'đáy giá cục bộ' : '')
+    : '';
   // Pivot / tín hiệu gần nhất
   const sigs = spProbeSignals();
   const tfSec = bars.length > 1 ? Math.abs(bars[1].time - bars[0].time) : 900;
@@ -2811,6 +2823,7 @@ function spProbeAnalyze(zone, clientX, clientY) {
       lines.push('RSI <span class="v">' + rsiV.toFixed(1) + '</span> → <span' + cls(rsiTag[1]) + '>' + rsiTag[0] + '</span>');
       if (rsiSlope != null) lines.push('So 3 nến trước: <span' + cls(rsiSlope >= 0 ? 'up' : 'dn') + '>' + (rsiSlope >= 0 ? '+' : '') + rsiSlope.toFixed(1) + '</span> (' + (rsiSlope >= 0 ? 'đang tăng' : 'đang giảm') + ')');
       lines.push('Cách 70: <span class="v">' + (70 - rsiV).toFixed(1) + '</span> · cách 30: <span class="v">' + (rsiV - 30).toFixed(1) + '</span>');
+      if (rsiPivot) lines.push('<span class="up">' + rsiPivot + '</span> · RSI ' + rsiV.toFixed(1));
     }
     if (near && Number.isFinite(Number(near.s.rsi1)) && Number.isFinite(Number(near.s.rsi2))) {
       const dv = Number(near.s.rsi2) - Number(near.s.rsi1);
@@ -2828,6 +2841,7 @@ function spProbeAnalyze(zone, clientX, clientY) {
     }
     lines.push('O ' + f(bar.open) + ' · H ' + f(bar.high) + ' · L ' + f(bar.low) + ' · C ' + f(bar.close));
     lines.push('Nến <span' + cls(up ? 'up' : 'dn') + '>' + (up ? 'xanh' : 'đỏ') + '</span>, thân ' + bodyPct + '% · bóng trên ' + Math.round(100 * upW / range) + '% / dưới ' + Math.round(100 * dnW / range) + '%');
+    if (pricePivot) lines.push('<span class="up">' + pricePivot + '</span> · ' + f(pricePivot === 'đỉnh giá cục bộ' ? bar.high : bar.low));
   }
   // Tổng hợp nến này
   const bits = [];
@@ -2906,7 +2920,8 @@ function spProbeUpdate(clientX, clientY, instant = false) {
     spProbe.lastKey = a.key; spProbe.lastAnalysis = a;
     spProbeRenderBubble(a, instant || spProbe.dragging);
     const hot = (z.zone === 'volume' && /rất cao|cao/.test(a.lines.join(' ')))
-      || (z.zone === 'rsi' && /quá mua|quá bán/.test(a.lines.join(' ')))
+      || (z.zone === 'rsi' && /quá mua|quá bán|đỉnh RSI|đáy RSI/.test(a.lines.join(' ')))
+      || (z.zone === 'price' && /đỉnh giá|đáy giá/.test(a.lines.join(' ')))
       || /Phân kỳ|Pivot/.test(a.lines.join(' '));
     if (hot) { spProbe.pulseAt = performance.now(); spProbe.pulseKind = z.zone; }
   }
