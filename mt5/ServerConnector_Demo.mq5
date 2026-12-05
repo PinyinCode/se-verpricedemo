@@ -33,7 +33,7 @@ input int MaxLegacySignalAgeSeconds = 300;
 // Chart candle feed (smart incremental + full snapshot)
 input bool EnableChartCandleFeed = true;
 input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
-input int FullCandleSyncSeconds = 3600;  // Full resync moi 60 phut; realtime van cap nhat rieng
+input int FullCandleSyncSeconds = 0;     // 0 = tat full sync dinh ky; chi full luc dau va khi phat hien mat du lieu
 input int D1FastSeconds = 0;             // 0 = tat gioi han (D1 cap nhat nhu cu); >0 = toi da 1 lan / N giay moi cap
 input int FastCandleBars = 3;           // Fast updates: current bar + recent bars
 input int ChartBarsToSend = 500;
@@ -1165,7 +1165,7 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    }
    else if(!forceFull)
    {
-      int marker = StringFind(response, "\\\"previous_latest_time\\\":");
+      int marker = StringFind(response, "previous_latest_time");
       if(marker >= 0)
       {
          int colon = StringFind(response, ":", marker);
@@ -1175,6 +1175,11 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
             int serverShift = iBarShift(symbol, period, (datetime)serverLatest, false);
             if(serverShift > MathMax(5, FastCandleBars + 2))
                g_candleGapFrom[cacheIdx] = serverLatest;
+         }
+         else
+         {
+            // Server khong con lich su: kich hoat lai full snapshot mot lan.
+            g_candleFullMs[cacheIdx] = 0;
          }
       }
    }
@@ -1209,7 +1214,7 @@ void PublishChartCandles()
       g_chartCursor = (i + 1) % total;
       int cacheIdx = FindCandleCacheIndex(symbols[i] + "|" + timeframes[i]);
       bool initialFull = (g_candleFullMs[cacheIdx] == 0);
-      bool forceFull = Due(g_candleFullMs[cacheIdx], MathMax(15, FullCandleSyncSeconds));
+      bool forceFull = initialFull || (FullCandleSyncSeconds > 0 && Due(g_candleFullMs[cacheIdx], FullCandleSyncSeconds));
       if(forceFull && !Due(g_candleRetryMs[cacheIdx], 15))
          forceFull = false;
 
