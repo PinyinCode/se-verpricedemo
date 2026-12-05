@@ -34,7 +34,8 @@ input int MaxLegacySignalAgeSeconds = 300;
 input bool EnableChartCandleFeed = true;
 input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
 input int FullCandleSyncSeconds = 0;     // 0 = tat full sync dinh ky; chi full luc dau va khi phat hien mat du lieu
-input int D1FastSeconds = 0;             // 0 = tat gioi han (D1 cap nhat nhu cu); >0 = toi da 1 lan / N giay moi cap
+input int D1FastSeconds = 0;             // 0 = khong gioi han; >0 = toi da 1 lan / N giay moi cap
+input int H1FastSeconds = 60;            // H1 chi cap nhat toi da 1 lan / 60 giay, khong chay lien tuc nhu M15
 input int FastCandleBars = 3;           // Fast updates: current bar + recent bars
 input int ChartBarsToSend = 500;
 input int D1FastCandleBars = 3;          // D1 bars sent during fast updates
@@ -1046,17 +1047,19 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
    string cacheKey = symbol + "|" + tfText;
    int cacheIdx = FindCandleCacheIndex(cacheKey);
 
-   // D1 chi dung cho panel nen ngay: khong can cap nhat moi vong xoay
+   // D1 va H1 deu la khung phu: gioi han tan suat cap nhat de giam tai.
    if(!forceFull && period == PERIOD_D1 && D1FastSeconds > 0 && !Due(g_candleFastMs[cacheIdx], D1FastSeconds))
+      return true;
+   if(!forceFull && period == PERIOD_H1 && H1FastSeconds > 0 && !Due(g_candleFastMs[cacheIdx], H1FastSeconds))
       return true;
 
    int want;
    bool gapRepair = (g_candleGapFrom[cacheIdx] > 0 && !initialFull);
    int startPos = 0;
-   if(period == PERIOD_D1)
+   if(period == PERIOD_D1 || period == PERIOD_H1)
    {
-      // D1 is only used by the compact daily-candle panel; avoid sending
-      // hundreds of daily bars on every full synchronization.
+      // H1 dung cung so nen voi D1; chi gui it nen moi khi khoi dong.
+      // Cac lan cap nhat tiep theo chi gui mot so nen gan nhat.
       want = forceFull
          ? MathMax(2, MathMin(100, initialFull ? D1ChartBarsToSend : 5))
          : MathMax(2, MathMin(20, D1FastCandleBars));
