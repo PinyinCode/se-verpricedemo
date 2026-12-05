@@ -430,6 +430,152 @@ function spNodes(sig, side) {
   ];
 }
 
+
+/* Nhện tuần tra Volume <-> RSI: dùng nguyên bộ vẽ nhện hiện tại, chỉ đổi màu. */
+const spVolRsiPatrol = { raf:0, canvas:null, start:0, routeKey:'', route:[], lastBuild:0 };
+function spVolRsiBuildRoute(stage) {
+  try {
+    if (typeof priceChart === 'undefined' || typeof rsiChart === 'undefined' ||
+        typeof volumeSeries === 'undefined' || typeof rsiSeries === 'undefined') return [];
+    const vols = volumeSeries.data() || [];
+    const rsis = rsiSeries.data() || [];
+    if (vols.length < 2 || rsis.length < 2) return [];
+    const stageRect = stage.getBoundingClientRect();
+    const priceRect = $('priceChart').getBoundingClientRect();
+    const rsiRect = $('rsiChart').getBoundingClientRect();
+    const volX = t => {
+      const x = priceChart.timeScale().timeToCoordinate(t);
+      return Number.isFinite(x) ? priceRect.left - stageRect.left + x : NaN;
+    };
+    const rsiX = t => {
+      const x = rsiChart.timeScale().timeToCoordinate(t);
+      return Number.isFinite(x) ? rsiRect.left - stageRect.left + x : NaN;
+    };
+    const volPoint = v => {
+      const x = volX(v.time), y = volumeSeries.priceToCoordinate(Number(v.value));
+      return Number.isFinite(x) && Number.isFinite(y)
+        ? { x, y:priceRect.top-stageRect.top+y, time:v.time, kind:'volume', value:Number(v.value) } : null;
+    };
+    const rsiPoint = v => {
+      const x = rsiX(v.time), y = rsiSeries.priceToCoordinate(Number(v.value));
+      return Number.isFinite(x) && Number.isFinite(y)
+        ? { x, y:rsiRect.top-stageRect.top+y, time:v.time, kind:'rsi', value:Number(v.value) } : null;
+    };
+    const currentVol = volPoint(vols[vols.length-1]);
+    const currentRsi = rsiPoint(rsis[rsis.length-1]);
+    if (!currentVol || !currentRsi) return [];
+    // Tìm cột Volume sáng gần hiện tại nhất (>=1.2 lần SMA11); nếu không có,
+    // chọn cột có tỷ lệ cao nhất trong phần dữ liệu đang hiển thị.
+    let sum = 0, best = null, bestRatio = 0;
+    const ratios = new Array(vols.length).fill(0);
+    for (let i=0;i<vols.length;i++) {
+      const value = Math.max(0, Number(vols[i].value) || 0);
+      sum += value;
+      if (i >= 11) sum -= Math.max(0, Number(vols[i-11].value) || 0);
+      const avg = i >= 10 ? sum / 11 : 0;
+      ratios[i] = avg > 0 ? value / avg : 0;
+    }
+    const visible = vols.map((v,i)=>({v,i,x:volX(v.time)})).filter(o=>Number.isFinite(o.x));
+    for (let k=visible.length-2;k>=0;k--) {
+      const o=visible[k], ratio=ratios[o.i];
+      if (ratio >= 1.2) { best={...o,ratio}; break; }
+      if (ratio > bestRatio) { bestRatio=ratio; if (!best) best={...o,ratio}; }
+    }
+    if (!best) return [];
+    const hotVol = volPoint(best.v);
+    if (!hotVol) return [];
+    const linkedRsiRaw = rsis.find(v=>v.time===best.v.time);
+    const linkedRsi = linkedRsiRaw ? rsiPoint(linkedRsiRaw) : null;
+    if (!linkedRsi) return [];
+    const route = [currentVol, hotVol, linkedRsi, currentRsi];
+    const key = route.map(p=>String(p.time)+':'+p.kind).join('|');
+    if (key !== spVolRsiPatrol.routeKey) {
+      spVolRsiPatrol.routeKey = key;
+      spVolRsiPatrol.start = performance.now();
+    }
+    return route;
+  } catch (_) { return []; }
+}
+function spVolumeRsiPatrolTick(now) {
+  spVolRsiPatrol.raf = 0;
+  const stage = document.querySelector('.chart-stage');
+  const panel = $('spiderScanner');
+  if (!stage || !panel || panel.hidden || document.hidden) {
+    if (spVolRsiPatrol.canvas) { spVolRsiPatrol.canvas.remove(); spVolRsiPatrol.canvas=null; }
+    spVolRsiPatrol.raf = requestAnimationFrame(spVolumeRsiPatrolTick);
+    return;
+  }
+  spVolRsiPatrol.raf = requestAnimationFrame(spVolumeRsiPatrolTick);
+  const route = spVolRsiBuildRoute(stage);
+  if (route.length < 4) return;
+  let canvas = spVolRsiPatrol.canvas;
+  if (!canvas || !canvas.isConnected) {
+    canvas = document.createElement('canvas');
+    canvas.id = 'spiderVolumeRsiFx';
+    canvas.setAttribute('aria-hidden','true');
+    canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;z-index:43;pointer-events:none;overflow:visible';
+    stage.appendChild(canvas);
+    spVolRsiPatrol.canvas=canvas;
+  }
+  const w=Math.max(1,stage.clientWidth), h=Math.max(1,stage.clientHeight);
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  if (canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)) {
+    canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
+  }
+  const ctx=canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  const phases=[], stopMs=820;
+  let cycle=0;
+  for(let i=0;i<route.length;i++) {
+    const a=route[i], b=route[(i+1)%route.length];
+    const distance=Math.hypot(b.x-a.x,b.y-a.y);
+    const travel=Math.max(650,distance/78*1000);
+    phases.push({kind:'move',from:a,to:b,duration:travel,index:i});
+    cycle+=travel;
+    phases.push({kind:'stop',point:b,duration:stopMs,index:(i+1)%route.length});
+    cycle+=stopMs;
+  }
+  const elapsed=Math.max(0,now-spVolRsiPatrol.start)%cycle;
+  let t=elapsed, phase=phases[phases.length-1];
+  for(const p of phases){if(t<p.duration){phase=p;break;}t-=p.duration;}
+  let x,y,angle=0,moving=false;
+  if(phase.kind==='move'){
+    const q=Math.max(0,Math.min(1,t/phase.duration));
+    x=phase.from.x+(phase.to.x-phase.from.x)*q;
+    y=phase.from.y+(phase.to.y-phase.from.y)*q;
+    angle=Math.atan2(phase.to.y-phase.from.y,phase.to.x-phase.from.x);
+    moving=true;
+  } else {
+    x=phase.point.x; y=phase.point.y;
+    const next=route[(phase.index+1)%route.length];
+    angle=Math.atan2(next.y-y,next.x-x);
+    // Mỗi điểm dừng: vòng sáng lan ra và các tia lóe ngắn.
+    const q=t/phase.duration, radius=5+q*18;
+    ctx.save();
+    ctx.globalAlpha=1-q;
+    ctx.strokeStyle='#c4b5fd'; ctx.lineWidth=1.5;
+    ctx.shadowColor='#a78bfa'; ctx.shadowBlur=10;
+    ctx.beginPath(); ctx.arc(x,y,radius,0,Math.PI*2); ctx.stroke();
+    ctx.globalAlpha=(1-q)*.85; ctx.lineWidth=1;
+    for(let k=0;k<8;k++){
+      const a=k*Math.PI/4, r1=radius+2, r2=radius+7;
+      ctx.beginPath();ctx.moveTo(x+Math.cos(a)*r1,y+Math.sin(a)*r1);
+      ctx.lineTo(x+Math.cos(a)*r2,y+Math.sin(a)*r2);ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // Nhện cùng nguyên mẫu 3D/8 chân với các nhện hiện tại; chỉ dùng màu tím để phân biệt.
+  const bob=moving?Math.sin(now/55)*1.1:Math.sin(now/180)*.35;
+  spDrawMiniSpider(ctx,x,y+bob,7.5,'#a78bfa',now/65,angle);
+}
+function spVolumeRsiPatrolStart() {
+  if (spVolRsiPatrol.raf) return;
+  spVolRsiPatrol.start=performance.now();
+  spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);
+}
+
 function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0) {
   // Nhện 3 đốt chân, thân bóng 3D, mắt phát sáng; cùng bộ khớp với nhện bò trên tơ SL/TP.
   const k = r / 5.2;
@@ -1748,6 +1894,7 @@ function spiderPlusInit() {
   if (spInited) return;
   spInited = true;
   void spPollNews();
+  spVolumeRsiPatrolStart();
   setInterval(spPollNews, 60000);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spDrawTradeSilk(); }, 500);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spiderPlusRefresh(); }, 15000);
