@@ -1436,6 +1436,7 @@ function spDrawTradeSilk() {
   }
   if (activeRealDragItem && activeRealDragItem.captureEl && activeRealDragItem.captureEl.isConnected) return;
   const stageRect = stage.getBoundingClientRect(), host = $('priceChart').getBoundingClientRect();
+  if (host.width < 120 || host.height < 60) return;   // bố cục chưa sẵn sàng khi vừa mở lại
   const ox = host.left - stageRect.left, oy = host.top - stageRect.top;
   const psw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
   const xr = ox + host.width - psw - 10;
@@ -1476,7 +1477,14 @@ function spDrawTradeSilk() {
     es.max = (xr - 34) - xE;
     if (es.max < es.min) es.max = es.min;
     if (es.edgeDir == null) es.edgeDir = -1;
-    es.dx = Math.min(es.max, Math.max(es.min, es.dx));
+    // Giữ nguyên vị trí nhện trên màn hình khi xoay/đổi kích thước. Lệch trái khỏi vùng
+    // tuần tra thì KHÔNG nhảy vị trí, nhện sẽ tự bò về. Bên phải chỉ chặn để không mất khỏi màn.
+    // Chỉ giữ vị trí màn hình lúc đổi bề rộng (chờ thêm 800ms cho chart co giãn xong).
+    // Kéo chart bình thường thì dx giữ nguyên nên nhện trôi theo chart.
+    if (es.hostW != null && Math.abs(es.hostW - host.width) > 1) es.holdUntil = performance.now() + 800;
+    es.hostW = host.width;
+    if (es.x != null && performance.now() < es.holdUntil) es.dx = es.x - xE;
+    es.dx = Math.min(es.max, Math.max(ox + 25 - xE, es.dx));
     html += '<line x1="' + (xE + es.min).toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + (xE + es.max).toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="rgba(147,197,253,.28)" stroke-width="1" stroke-dasharray="1.5 4" stroke-linecap="round" pointer-events="none"/>'
       + (svg.dataset.entryGuideTicket === ticket ? '<line class="st-entry-guide" x1="' + ox.toFixed(1) + '" y1="' + y0.toFixed(1) + '" x2="' + (xr - 2).toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="#93c5fd" stroke-width="1.35" stroke-dasharray="6 4" opacity=".95" pointer-events="none"/>' : '');
     const lotV = Number(p.volume ?? p.lots ?? p.lot);
@@ -1770,9 +1778,14 @@ function spCrawlTick(now) {
       const towardSl = slG ? (px - slG.entry) / (slG.lvl - slG.entry) : null;
       mood = towardTp != null && towardTp > 0.05 ? Math.min(1, towardTp) : towardSl != null && towardSl > 0.05 ? -Math.min(1, towardSl) : 0;
     }
+    // Đang ở ngoài vùng (vừa xoay màn): quay đầu bò về ngay
+    const outside = es.dx < es.min - 1;
+    if (outside) { es.state = 'walk'; es.edgeDir = 1; es.tx = es.max; }
+    else if (es.state === 'walk') es.tx = Math.min(es.max, Math.max(es.min, es.tx));
     if (es.state === 'walk') {
       const dir = Math.sign(es.tx - es.dx) || 1;
       spd = (16 + 14 * Math.max(0, -mood)) * (mood > 0.3 ? 0.7 : 1);
+      if (outside) spd = Math.max(spd, 70);   // bò nhanh hơn cho tới khi vào lại vùng
       es.dx += dir * Math.min(Math.abs(es.tx - es.dx), spd * dt);
       es.fxT = dir;
       if (Math.abs(es.tx - es.dx) < 0.6) {
@@ -1788,6 +1801,7 @@ function spCrawlTick(now) {
       es.state = 'walk';
       es.tx = es.edgeDir < 0 ? es.min : es.max;
     }
+    es.x = ex + es.dx;
     es.fx += ((es.fxT || 1) - es.fx) * Math.min(1, dt * 7);
     es.phase += dt * (spd > 0 ? 10 + spd * 0.25 : 1.6);
     const moving = spd > 0;
@@ -3416,3 +3430,43 @@ function spWebShots(ctx, now) {
     ctx.restore();
   });
 }
+
+// Xoay màn / đổi kích thước: tính lại vùng tuần tra ngay, không đợi nhịp 500ms
+window.addEventListener('resize', () => [80, 350].forEach(ms => setTimeout(() => {
+  const p = $('spiderScanner');
+  if (p && !p.hidden && !document.hidden) spDrawTradeSilk();
+}, ms)));
+
+// ===== Ẩn trình duyệt: đóng băng thời gian animation, mở lại thì chạy tiếp, không chạy bù =====
+let spAwayAt = 0;
+function spAway() {
+  if (!spAwayAt) spAwayAt = performance.now();
+}
+function spBack() {
+  if (!spAwayAt) return;
+  const gap = performance.now() - spAwayAt;
+  spAwayAt = 0;
+  // Nhện Volume/RSI và hiệu ứng đóng lệnh tính theo đồng hồ: dời mốc đúng bằng thời gian vắng
+  spVolRsiPatrol.start += gap;
+  spVolRsiPatrol.lastBuild = 0;
+  spVolRsiPatrol.paused = false;
+  spFinale.list.forEach(f => { f.t0 += gap; });
+  // Bỏ trạng thái kéo bị kẹt do trình duyệt không gửi sự kiện thả tay
+  spChartDragPending = null;
+  spChartDragPointerId = null;
+  spPriceScaleDrag = null;
+  spiderFxDragAt = 0;
+  spiderFxDragPointerId = null;
+  spEnergyEnd();
+  // Tơ dựng lại từ vị trí hiện tại, không bật nảy từ vị trí cũ
+  spSltp.bursts = [];
+  spCrawl.map.forEach(c => c.pathSprings.clear());
+  spCrawl.last = performance.now();
+  setTimeout(() => {
+    const p = $('spiderScanner');
+    if (p && !p.hidden && !document.hidden) spDrawTradeSilk();
+  }, 120);
+}
+document.addEventListener('visibilitychange', () => (document.hidden ? spAway() : spBack()));
+window.addEventListener('pagehide', spAway);
+window.addEventListener('pageshow', spBack);
