@@ -2993,11 +2993,14 @@ function spProbeFrame(now) {
           spProbe.guide.style.display = '';
         }
       }
-      if (Number.isFinite(r.targetX)) {
-        const dx = r.targetX - spProbe.x, dy = r.targetY - spProbe.y;
-        spProbe.x += dx * 0.24; spProbe.y += dy * 0.24;
-      }
-      spProbeUpdate(spProbe.x + sr.left, spProbe.y + sr.top, false);
+      spProbeUpdate(Number.isFinite(r.targetX) ? r.targetX + sr.left : spProbe.x + sr.left,
+        Number.isFinite(r.targetY) ? r.targetY + sr.top : spProbe.y + sr.top, false);
+    }
+    // Di chuyển mượt liên tục giữa các cột volume được phát hiện.
+    if (Number.isFinite(r.targetX)) {
+      const dx = r.targetX - spProbe.x, dy = r.targetY - spProbe.y;
+      spProbe.x += dx * Math.min(1, dt * 3.2);
+      spProbe.y += dy * Math.min(1, dt * 3.2);
     }
   }
   spProbe.vx += ((spProbe.dragging ? spProbe.vxT || 0 : (spProbe.parked ? Math.cos(now/1000*.82)*18 : 0)) - spProbe.vx) * Math.min(1, dt * 8);
