@@ -2221,6 +2221,7 @@ function stopSpiderSignalAnimation() {
   spiderSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
   spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
   $('spiderWebFx')?.remove();
+  $('spiderPivotSpiderCanvas')?.remove();
   spiderFxMode = 'idle';
   spiderPatrolBars = null;
 }
@@ -2314,8 +2315,20 @@ function startSpiderZigZagPatrol(bars) {
   spider.setAttribute('class', 'sp-shot-spider');
   const _sp_legs = spSpiderParts(spider);
   const legs = _sp_legs.legs, tibs = _sp_legs.tibs;
+  // SVG cũ làm chân mảnh (--sp-line:.55). Ẩn nó, dùng đúng bộ vẽ Canvas của Volume–RSI
+  // (cùng spDrawMiniSpider, cỡ 5.2, độ dày chân của skin) để chân Pivot to bằng.
+  spider.style.opacity = '0';
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
   svg.replaceChildren(patrolTrail, preyGlow, preyCore, preyTag, spider);
+  let patrolCanvas = $('spiderPivotSpiderCanvas');
+  if (!patrolCanvas) {
+    patrolCanvas = document.createElement('canvas');
+    patrolCanvas.id = 'spiderPivotSpiderCanvas';
+    patrolCanvas.setAttribute('aria-hidden', 'true');
+    patrolCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;';
+  }
+  stage.insertBefore(patrolCanvas, svg);
+  const patrolCtx = patrolCanvas.getContext('2d');
 
   let lastPaintAt = 0;
   let route = [];
@@ -2376,7 +2389,11 @@ function startSpiderZigZagPatrol(bars) {
   };
   rebuildRoute();
   const tick = now => {
-    if (!svg.isConnected || spiderFxMode !== 'patrol') { spiderFxFrame=0; return; }
+    if (!svg.isConnected || spiderFxMode !== 'patrol') {
+      spiderFxFrame=0;
+      if (patrolCanvas.isConnected) patrolCanvas.remove();
+      return;
+    }
     const motionNow = spiderFxActiveTime(now);
 
     // Khi pan chart hoặc kéo thang giá, vẫn chiếu lại pivot từ time/price
@@ -2474,9 +2491,16 @@ function startSpiderZigZagPatrol(bars) {
         const pivot=route[Math.min(carriedPivotIndex,route.length-1)];
         const prey=pivot?.type==='H'?'+H':'+L';
         const targetPoint=coords[Math.min(carriedPivotIndex,coords.length-1)];
-        spider.setAttribute('transform','translate('+(pos.x+Math.sin(now/120)*.2)+' '+(pos.y+Math.cos(now/140)*.2)+') rotate('+(angle*180/Math.PI)+') scale(.98)');
-        const legPhase=motionNow/(moving?90:150);
-        spSvgLegs(legs,tibs,legPhase,moving?.5:.18,moving);
+        // Vẽ bằng Canvas giống nhện Volume–RSI: cùng cỡ 5.2, nhịp chân now/95, cùng bob.
+        {
+          const dpr=Math.max(1,Math.min(2,window.devicePixelRatio||1));
+          const cw=Math.round(width*dpr), ch=Math.round(height*dpr);
+          if (patrolCanvas.width!==cw || patrolCanvas.height!==ch) { patrolCanvas.width=cw; patrolCanvas.height=ch; }
+          patrolCtx.setTransform(dpr,0,0,dpr,0,0);
+          patrolCtx.clearRect(0,0,width,height);
+          const bob=moving?Math.sin(now/75)*.85:Math.sin(now/180)*.3;
+          spDrawMiniSpider(patrolCtx,pos.x,pos.y+bob,5.2,'#2dd4bf',now/95,angle);
+        }
 
         preyGlow.setAttribute('cx',targetPoint.x);
         preyGlow.setAttribute('cy',targetPoint.y);
