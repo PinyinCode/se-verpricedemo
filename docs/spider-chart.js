@@ -1691,7 +1691,8 @@ function spCrawlTick(now) {
       es.tx = es.edgeDir < 0 ? es.min : es.max;
     }
     es.x = ex + es.dx;
-    es.fx += ((es.fxT || 1) - es.fx) * Math.min(1, dt * 7);
+    // Lật ngang tức thời theo hướng bò; nội suy scale qua 0 làm thân co/nháy trong ~0.1s.
+    es.fx = es.fxT < 0 ? -1 : 1;
     es.phase += dt * (spd > 0 ? 10 + spd * 0.25 : 1.6);
     const moving = spd > 0;
     // nhìn về phía giá hiện tại (lên/xuống)
