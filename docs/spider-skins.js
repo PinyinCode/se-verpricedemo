@@ -1058,15 +1058,16 @@ function spWatchTradeState() {
 
 // ---------- Nhện canvas (radar, tuần tra, hiệu ứng) ----------
 const spFlipState = new WeakMap();   // chống lật nhấp nháy theo từng canvas
-function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0, skinId) {
+function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0, skinId, flipKey) {
   const skin = spSkin(skinId), L = skin.leg, k = r / 5.2 * (skinId ? 1 : spSize());
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(heading); ctx.scale(k, k);
   if (skin.side) {
     const m = ctx.getTransform(), c = m.a / (Math.hypot(m.a, m.b) || 1), t = performance.now();
-    let st = spFlipState.get(ctx.canvas);
-    if (!st) { st = { flip: c < 0 ? -1 : 1, at: t }; spFlipState.set(ctx.canvas, st); }
+    const stateKey = flipKey || ctx.canvas;
+    let st = spFlipState.get(stateKey);
+    if (!st) { st = { flip: c < 0 ? -1 : 1, at: t }; spFlipState.set(stateKey, st); }
     const want = c < -0.4 ? -1 : c > 0.4 ? 1 : st.flip;            // vùng gần thẳng đứng: giữ hướng cũ
     if (want !== st.flip && t - st.at > 450) { st.flip = want; st.at = t; }
     const n = spUprightMatrix(m, st.flip);
