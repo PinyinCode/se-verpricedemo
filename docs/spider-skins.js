@@ -1137,6 +1137,8 @@ function spKeepUpright() {
   const side = !!spSkin().side;
   const now = performance.now();
   document.querySelectorAll('.sp-upright').forEach(el => {
+    // Entry spider có state fxCur riêng trong spCrawlTick; tuyệt đối không lật chồng bằng watcher.
+    if (el.closest('#spiderTradeFx')) return;
     if (!side) { el.removeAttribute('transform'); return; }
     const m = el.parentNode.getScreenCTM();
     if (!m) return;
