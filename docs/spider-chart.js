@@ -2848,11 +2848,14 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         silk.style.strokeWidth = isRealtime ? '3.1' : '2.5';
         silk.style.strokeDasharray = firing ? (isRealtime ? '9 3' : '5 2') : 'none';
         silk.style.opacity = observing || crawling ? '0' : '1';
+        // Kiểu bắn do người dùng chọn (hoặc theo con vật): tơ nhện / nước / laser / lửa / bong bóng
+        const shotType = spShotType();
+        const customShot = spApplySilkStyle(silk, shotType, firing, isRealtime, phase >= fireStart + duration);
         anchor.setAttribute('cx', p2.x);
         anchor.setAttribute('cy', p2.y);
         spinner.setAttribute('cx', tipX);
         spinner.setAttribute('cy', tipY);
-        spinner.style.opacity = firing ? String(1 - progress * .25) : '0';
+        spinner.style.opacity = firing && !customShot ? String(1 - progress * .25) : '0';
         anchor.style.opacity = phase >= fireStart + duration ? '1' : '.28';
         const pulseAge = phase - fireStart - duration;
         pulse.setAttribute('cx', p2.x); pulse.setAttribute('cy', p2.y);
@@ -2923,6 +2926,10 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
             isBull ? '#60a5fa' : '#fb7185',
             now / 95, spiderHeading
           );
+          if (customShot) {
+            const burst = !repeating && phase >= fireStart + duration ? phase - fireStart - duration : -1;
+            spDrawShotFx(pivotSpiderCtx, shotType, startX, startY, tipX, tipY, now, firing, burst, p2.x, p2.y);
+          }
           pivotSpiderCtx.restore();
         }
       }

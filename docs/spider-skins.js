@@ -12,7 +12,7 @@ const SP_LEG_X = [2.4, 0.9, -0.7, -2.2], SP_LEG_B = [-0.75, -0.3, 0.2, 0.65];
 const SP_OPT_KEY = 'spiderOptions';
 const SP_SVG_LINE = 0.55, SP_SVG_LEG = 1.0;   // hệ số làm mảnh nét SVG (1 = như cũ)
 const spOptions = (() => {
-  const base = { skin: 'classic', fx: true, auto: false, size: 1 };
+  const base = { skin: 'classic', fx: true, auto: false, size: 1, shot: 'auto' };
   try { return Object.assign(base, JSON.parse(localStorage.getItem(SP_OPT_KEY) || '{}')); } catch (_) { return base; }
 })();
 // Tự đổi con vật theo trạng thái lệnh
@@ -39,7 +39,7 @@ function spQueueCloudSave() {
   if (spCloudSave) spCloudTimer = setTimeout(() => spCloudSave && spCloudSave(spCloudData()), 600);
 }
 function spCloudData() {
-  return { skin: spOptions.skin, fx: !!spOptions.fx, auto: !!spOptions.auto, size: spSize(), updatedAt: spOptions.updatedAt || 0 };
+  return { skin: spOptions.skin, fx: !!spOptions.fx, auto: !!spOptions.auto, size: spSize(), shot: spOptions.shot || 'auto', updatedAt: spOptions.updatedAt || 0 };
 }
 // spider-sync.js gọi: đặt hàm ghi lên mây (null = ngắt đồng bộ)
 function spSetCloudSave(save) { spCloudSave = save; clearTimeout(spCloudTimer); }
@@ -47,7 +47,7 @@ function spSetCloudSave(save) { spCloudSave = save; clearTimeout(spCloudTimer); 
 function spReceiveCloud(data) {
   if (!data || (spOptions.updatedAt || 0) > (data.updatedAt || 0)) { spQueueCloudSave(); return; }
   if ((data.updatedAt || 0) === (spOptions.updatedAt || 0) && spOptions.updatedAt) return;
-  ['skin', 'fx', 'auto', 'size', 'updatedAt'].forEach(k => { if (data[k] !== undefined) spOptions[k] = data[k]; });
+  ['skin', 'fx', 'auto', 'size', 'shot', 'updatedAt'].forEach(k => { if (data[k] !== undefined) spOptions[k] = data[k]; });
   spStoreLocal();
   spAutoSkin = spOptions.auto ? SP_AUTO_SKINS[spTradeState()] || null : null;
   spApplyOptions();
@@ -1206,6 +1206,93 @@ function spWatchTradeState() {
   spSyncAutoSkin();
 }
 
+// ---------- Kiểu "bắn" thay cho tơ nhện (tuỳ chọn; mặc định theo từng con) ----------
+const SP_SHOTS = {
+  silk:   { name: 'Tơ nhện' },
+  water:  { name: 'Bắn nước' },
+  laser:  { name: 'Tia laser' },
+  fire:   { name: 'Phun lửa' },
+  bubble: { name: 'Bong bóng' },
+};
+// Con nào không có trong bảng thì bắn tơ nhện như cũ
+const SP_SKIN_SHOT = { shark: 'water', whale: 'water', turtle: 'bubble', bull: 'fire', rocket: 'fire', heli: 'laser', drone: 'laser', ufo: 'laser', robot: 'laser', mech: 'laser' };
+function spShotType() {
+  const opt = spOptions.shot;
+  if (opt && opt !== 'auto' && SP_SHOTS[opt]) return opt;
+  return SP_SKIN_SHOT[spActiveSkinId()] || 'silk';
+}
+// Đổi kiểu dáng đường bắn (path SVG của tơ). Trả về true nếu là kiểu riêng (không phải tơ nhện)
+function spApplySilkStyle(silk, type, firing, realtime, done) {
+  if (type === 'silk' || !SP_SHOTS[type]) { silk.style.stroke = ''; silk.style.filter = ''; silk.style.strokeLinecap = ''; return false; }
+  const w = realtime ? 1.2 : 1;
+  const conf = {
+    water:  { c: '#7dd3fc', g: '#38bdf8', w: 3.2, dash: '1 6', rest: 'rgba(125,211,252,.5)', rw: 1.6 },
+    laser:  { c: '#f472b6', g: '#ec4899', w: 2.4, dash: 'none', rest: 'rgba(244,114,182,.55)', rw: 1.2 },
+    fire:   { c: '#fb923c', g: '#ef4444', w: 3.4, dash: '7 3', rest: 'rgba(249,115,22,.55)', rw: 1.5 },
+    bubble: { c: 'rgba(186,230,253,.85)', g: '#7dd3fc', w: 3.6, dash: '.1 7', rest: 'rgba(186,230,253,.4)', rw: 1.4 },
+  }[type];
+  silk.style.stroke = firing ? conf.c : conf.rest;
+  silk.style.strokeWidth = String((firing ? conf.w : conf.rw) * w);
+  silk.style.strokeDasharray = firing ? conf.dash : 'none';
+  silk.style.strokeLinecap = 'round';
+  silk.style.filter = firing ? 'drop-shadow(0 0 3px ' + conf.g + ')' : '';
+  return true;
+}
+// Hạt/tia bắn vẽ lên canvas: ctx toạ độ stage; (sx,sy)->(tx,ty) là phần đã bắn tới; burst = ms kể từ lúc chạm đích (<0: chưa chạm)
+function spDrawShotFx(ctx, type, sx, sy, tx, ty, now, firing, burst, ex, ey) {
+  const dx = tx - sx, dy = ty - sy, len = Math.hypot(dx, dy);
+  if (len < 2) return;
+  const ux = dx / len, uy = dy / len, px = -uy, py = ux;
+  const h = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  ctx.save();
+  if (firing) {
+    const N = Math.max(6, Math.min(26, Math.round(len / 9)));
+    for (let i = 0; i < N; i++) {
+      const u = ((now / (type === 'laser' ? 260 : 520)) + i / N) % 1, d = u * len, j = (h(i, 1) - .5) * 2;
+      let x = sx + ux * d, y = sy + uy * d;
+      if (type === 'water') {
+        const spread = u * 3.2 * j; x += px * spread; y += py * spread + u * u * 2.2;     // giọt hơi rơi cong về cuối
+        ctx.fillStyle = 'rgba(186,230,253,' + (0.95 - u * .4).toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(x, y, 1 + h(i, 2) * 1.3, 0, 7); ctx.fill();
+      } else if (type === 'fire') {
+        const spread = u * 4 * j; x += px * spread; y += py * spread;
+        const r = 1.6 + u * 2.8 * (.6 + h(i, 3) * .6);
+        ctx.fillStyle = 'rgba(' + (u < .35 ? '253,224,71' : u < .7 ? '251,146,60' : '239,68,68') + ',' + (0.85 * (1 - u * .8)).toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      } else if (type === 'bubble') {
+        const sway = Math.sin(now / 240 + i * 1.7) * 2.4;
+        x += px * sway; y += py * sway - u * 3;
+        const r = 1.6 + h(i, 4) * 2.2;
+        ctx.strokeStyle = 'rgba(224,242,254,.85)'; ctx.lineWidth = .8;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.arc(x - r * .3, y - r * .3, r * .22, 0, 7); ctx.fill();
+      } else if (type === 'laser' && i % 4 === 0) {
+        ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.arc(x, y, 1.1, 0, 7); ctx.fill();
+      }
+    }
+    // Đầu tia: quầng sáng ở mũi
+    const col = { water: '125,211,252', fire: '251,146,60', laser: '244,114,182', bubble: '186,230,253' }[type];
+    const g = ctx.createRadialGradient(tx, ty, 0, tx, ty, 9);
+    g.addColorStop(0, 'rgba(' + col + ',.85)'); g.addColorStop(1, 'rgba(' + col + ',0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(tx, ty, 9, 0, 7); ctx.fill();
+    if (type === 'laser') { ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = .9; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke(); }
+  }
+  // Toé nước / tia lửa / vỡ bong bóng khi chạm đích
+  if (burst >= 0 && burst < 520 && ex != null) {
+    const q = burst / 520;
+    for (let k = 0; k < 10; k++) {
+      const a = k / 10 * Math.PI * 2 + h(k, 7), r = 4 + q * (9 + h(k, 8) * 8);
+      const x = ex + Math.cos(a) * r, y = ey + Math.sin(a) * r + (type === 'water' ? q * q * 7 : 0);
+      if (type === 'bubble') { ctx.strokeStyle = 'rgba(224,242,254,' + (1 - q).toFixed(2) + ')'; ctx.lineWidth = .8; ctx.beginPath(); ctx.arc(x, y, 1.4 + h(k, 9) * 1.6, 0, 7); ctx.stroke(); }
+      else {
+        ctx.fillStyle = (type === 'water' ? 'rgba(186,230,253,' : type === 'fire' ? 'rgba(251,191,36,' : 'rgba(244,114,182,') + (1 - q).toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(x, y, (type === 'laser' ? 1.1 : 1.8) * (1 - q * .5), 0, 7); ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
 // ---------- Nhện canvas (radar, tuần tra, hiệu ứng) ----------
 const spFlipState = new WeakMap();   // chống lật nhấp nháy theo từng canvas
 function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0, skinId, flipKey) {
@@ -1431,6 +1518,8 @@ function spMountSettingsPicker() {
   host.innerHTML = '<div class="sp-set-skins">' + Object.entries(SP_SKINS).map(([id, s]) =>
     '<button type="button" data-skin="' + id + '"><canvas width="112" height="92"></canvas>' + s.name + '<small>' + (s.desc || '') + '</small></button>').join('') + '</div>'
     + '<label style="display:flex;align-items:center;gap:8px;margin-top:10px"><span>Kích thước</span><input type="range" id="spOptSize" min="' + SP_SIZE_MIN * 100 + '" max="' + SP_SIZE_MAX * 100 + '" step="10" style="flex:1;min-width:0"><output id="spOptSizeOut" style="min-width:42px;text-align:right"></output></label>'
+    + '<label style="display:flex;align-items:center;gap:8px;margin-top:10px"><span>Kiểu bắn</span><select id="spOptShot" style="flex:1;min-width:0"><option value="auto">Theo con vật (cá: bắn nước, bò: phun lửa...)</option>'
+      + Object.entries(SP_SHOTS).map(([id, v]) => '<option value="' + id + '">' + v.name + '</option>').join('') + '</select></label>'
     + '<label class="settings-checkbox-row" style="margin-top:8px"><input type="checkbox" id="spOptAuto"><span>Tự đổi con theo lệnh (Mua: ' + SP_SKINS[SP_AUTO_SKINS.buy].name + ', Bán: ' + SP_SKINS[SP_AUTO_SKINS.sell].name + ')</span></label>'
     + '<label class="settings-checkbox-row" style="margin-top:8px"><input type="checkbox" id="spOptFx"><span>Hiệu ứng sống động (vòng sáng, aura, thả tơ)</span></label>'
     + '<button type="button" class="sp-set-reset">Đưa panel nhện về góc trái</button>';
@@ -1447,6 +1536,9 @@ function spMountSettingsPicker() {
   const showSize = () => { sizeOut.textContent = Math.round(spSize() * 100) + '%'; };
   size.value = Math.round(spSize() * 100); showSize();
   size.addEventListener('input', () => { spOptions.size = size.value / 100; spSaveOptions(); spApplySize(); showSize(); });
+  const shotSel = host.querySelector('#spOptShot');
+  shotSel.value = spOptions.shot || 'auto';
+  shotSel.addEventListener('change', () => { spOptions.shot = shotSel.value; spSaveOptions(); });
   const auto = host.querySelector('#spOptAuto');
   auto.checked = !!spOptions.auto;
   auto.addEventListener('change', () => { spOptions.auto = auto.checked; spSaveOptions(); spSyncAutoSkin(); });
