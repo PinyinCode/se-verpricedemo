@@ -2892,13 +2892,11 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
           pivotSpiderCtx.clearRect(0, 0, width, height);
           pivotSpiderCtx.save();
           pivotSpiderCtx.globalAlpha = observing ? 1 : (crawling ? 1 : 0.94);
-          const spiderScale = observing ? 1.12 : (crawling ? 1.02 : 0.94);
-          pivotSpiderCtx.translate(spiderDrawX, spiderDrawY);
-          pivotSpiderCtx.scale(spiderScale, spiderScale);
+          // Dùng nguyên cách vẽ của Volume–RSI: cùng tỷ lệ, nhịp chân và skin.
           spDrawMiniSpider(
-            pivotSpiderCtx, 0, 0, 5.2,
+            pivotSpiderCtx, spiderDrawX, spiderDrawY, 5.2,
             isBull ? '#60a5fa' : '#fb7185',
-            legPhase, spiderHeading, 0, spActiveSkinId()
+            now / 95, spiderHeading
           );
           pivotSpiderCtx.restore();
         }
