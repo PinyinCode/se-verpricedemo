@@ -2312,8 +2312,6 @@ function startSpiderZigZagPatrol(bars) {
 
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
-  // Ẩn đúng SVG spider cũ sau khi tạo; chỉ Canvas shared renderer được hiển thị.
-  spider.style.opacity = '0';
   const _sp_legs = spSpiderParts(spider);
   const legs = _sp_legs.legs, tibs = _sp_legs.tibs;
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
@@ -2622,6 +2620,8 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   anchor.setAttribute('r', '4');
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
+  // Chỉ ẩn hình SVG cũ của Pivot; Canvas phía dưới là nhện đang hiển thị.
+  spider.style.opacity = '0';
   const _sp_shotLegs = spSpiderParts(spider);
   const shotLegs = _sp_shotLegs.legs, shotTibs = _sp_shotLegs.tibs;
   const zigzagPivots = buildSpiderZigZagPivots(bars);
