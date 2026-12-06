@@ -3448,28 +3448,60 @@ function spSltpSilk(ctx, line, total, now, rgb, boost) {
   ctx.restore();
 }
 
-// ===== Tơ nhện mặc định: sợi võng, sợi phụ mảnh, tơ ngang và hạt sương =====
+// ===== Tơ nhện Entry → SL/TP: võng đung đưa, sương khúc xạ, tia sáng chạy, giọt rơi =====
+const spDewSprites = new Map();
+function spDewSprite(rgb) {
+  let cv = spDewSprites.get(rgb);
+  if (cv) return cv;
+  cv = document.createElement('canvas');
+  cv.width = cv.height = 48;
+  const c = cv.getContext('2d');
+  const body = c.createRadialGradient(24, 24, 2, 24, 24, 22);   // thân giọt trong, viền đậm dần
+  body.addColorStop(0, 'rgba(255,255,255,.10)');
+  body.addColorStop(.6, 'rgba(' + rgb + ',.26)');
+  body.addColorStop(.88, 'rgba(' + rgb + ',.62)');
+  body.addColorStop(1, 'rgba(226,236,250,.9)');
+  c.fillStyle = body; c.beginPath(); c.arc(24, 24, 22, 0, Math.PI * 2); c.fill();
+  const caustic = c.createRadialGradient(24, 35, 0, 24, 35, 11);  // ánh sáng hội tụ ở đáy giọt
+  caustic.addColorStop(0, 'rgba(255,255,255,.6)'); caustic.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = caustic; c.beginPath(); c.arc(24, 35, 11, 0, Math.PI * 2); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.95)';                          // điểm phản chiếu
+  c.beginPath(); c.ellipse(16, 15, 5.5, 3.3, -0.6, 0, Math.PI * 2); c.fill();
+  spDewSprites.set(rgb, cv);
+  return cv;
+}
 function spWebThread(ctx, d, now, rgb, near, confirmed) {
   const v = (d || '').match(/-?\d+(\.\d+)?/g)?.map(Number);
   if (!v || v.length !== 6) return;
-  const [x0, y0, mx, my, x1, y1] = v;
+  const [x0, y0, mx, my0, x1, y1] = v;
   const len = Math.hypot(x1 - x0, y1 - y0);
+  const seed = rgb === SP_SLTP_RGB.sl ? 0 : 1;          // SL và TP lệch pha nhau
+  const hs = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+  const accent = confirmed ? '94,234,212' : rgb;
+  const sway = Math.sin(now / 1100 + seed * 2.3) * Math.min(4, len * 0.015);   // gió nhẹ làm võng đung đưa
+  const my = my0 + sway;
   const at = (t, extra = 0) => {
     const u = 1 - t;
     return [u * u * x0 + 2 * u * t * mx + t * t * x1, u * u * y0 + 2 * u * t * (my + extra) + t * t * y1];
   };
   const pulse = near ? 0.5 + 0.5 * Math.sin(now / 220) : 0;
   const silk = a => 'rgba(226,236,250,' + a + ')';
+  const A = a => Math.max(0, Math.min(1, a)).toFixed(3);
   ctx.save();
-  ctx.lineCap = 'round';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const curve = (extra, color, width) => {
     ctx.strokeStyle = color; ctx.lineWidth = width;
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my + extra, x1, y1); ctx.stroke();
   };
-  curve(0, 'rgba(' + rgb + ',' + (0.14 + pulse * 0.3) + ')', 3);
-  curve(0, confirmed ? 'rgba(94,234,212,.95)' : silk(0.5 + pulse * 0.35), confirmed ? 1.8 : 0.8);
+  // Sợi chính: quầng sáng + lõi chuyển màu từ trắng bạc (Entry) sang màu SL/TP
+  curve(0, 'rgba(' + accent + ',' + A(0.12 + pulse * 0.3) + ')', 4);
+  const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+  grad.addColorStop(0, silk(A(0.5 + pulse * 0.3)));
+  grad.addColorStop(1, 'rgba(' + accent + ',' + A(0.6 + pulse * 0.3) + ')');
+  curve(0, grad, confirmed ? 1.8 : 0.9);
   curve(11, silk(0.2), 0.5);
-  // Tơ ngang nối hai sợi
+  curve(-5, silk(0.1), 0.4);
+  // Tơ ngang nối các sợi
   const rungs = Math.max(3, Math.floor(len / 28));
   ctx.strokeStyle = silk(0.17); ctx.lineWidth = 0.5;
   ctx.beginPath();
@@ -3478,19 +3510,91 @@ function spWebThread(ctx, d, now, rgb, near, confirmed) {
     ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
   }
   ctx.stroke();
-  // Hạt sương lớn nhỏ xen kẽ, lấp lánh nhẹ
+  // Hạt li ti trên sợi phụ
+  ctx.fillStyle = silk(0.38);
+  for (let i = 0; i < rungs; i++) {
+    const [bx, by] = at(Math.min(1, (i + 0.6) / rungs), 11);
+    ctx.beginPath(); ctx.arc(bx, by, 0.7, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Tia sáng chạy từ Entry ra đích; chạm hạt nào hạt đó bừng lên
+  const period = near ? 1500 : 3600;
+  const q = ((now + seed * 1700) / period) % 1;
+  // Giọt sương: khúc xạ, thở nhẹ, lấp lánh; thỉnh thoảng một giọt phồng lên rồi rơi
   const drops = Math.max(4, Math.floor(len / 30));
+  const cycle = 7500 + seed * 1900, cNow = now + seed * 2600;
+  const ph = cNow % cycle;
+  const fallIdx = 1 + Math.floor(hs(Math.floor(cNow / cycle) * 3.7 + seed) * (drops - 1));
+  const sprite = spDewSprite(accent);
+  let fall = null;
+  ctx.save();
   for (let i = 1; i < drops; i++) {
     const t = (i + 0.25 * Math.sin(i * 7.3)) / drops;
-    const r = 1 + 1.3 * Math.abs(Math.sin(i * 4.1));
+    const baseR = 2 + 1.7 * Math.abs(Math.sin(i * 4.1));
+    const lit = Math.max(0, 1 - Math.abs(t - q) / 0.07);
+    let scale = 1 + 0.07 * Math.sin(now / 900 + i * 1.9) + lit * 0.25;
+    if (i === fallIdx) {
+      if (ph < 600) scale *= 1 + 0.45 * (ph / 600);
+      else scale *= 0.45 + 0.55 * Math.min(1, Math.max(0, (ph - 1900) / 2600));
+    }
+    const r = baseR * scale;
+    const [x, yt] = at(t), y = yt + r * 0.9;
+    if (i === fallIdx && ph >= 600 && ph < 1900) fall = { x, y, r: baseR * 1.35, tau: (ph - 600) / 1300 };
     const shine = 0.65 + 0.35 * Math.sin(now / 700 + i * 2.4);
-    const [x, y0d] = at(t), y = y0d + r * 0.7;
-    ctx.fillStyle = 'rgba(' + rgb + ',' + (0.35 + 0.2 * shine) + ')';
-    ctx.strokeStyle = silk(0.55); ctx.lineWidth = 0.4;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,' + shine.toFixed(2) + ')';
-    ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.35, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = Math.min(1, 0.7 + 0.2 * shine + lit * 0.3);
+    ctx.drawImage(sprite, x - r * 1.15, y - r * 1.15, r * 2.3, r * 2.3);
+    // Lấp lánh hình sao khi đỉnh sóng sáng hoặc tia chạy qua
+    const tw = Math.sin(now / 520 + i * 2.9);
+    const star = Math.max(lit * 0.8, tw > 0.975 ? (tw - 0.975) * 40 : 0);
+    if (star > 0.05) {
+      const s = r * (1.5 + star * 1.5);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(255,255,255,' + A(0.85 * star) + ')'; ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(x - s, y - r * 0.2); ctx.lineTo(x + s, y - r * 0.2);
+      ctx.moveTo(x, y - r * 0.2 - s); ctx.lineTo(x, y - r * 0.2 + s);
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
+  if (fall) {   // giọt rơi: nhanh dần, để lại vệt mờ rồi tan
+    const { x, y, r, tau } = fall;
+    const fy = y + 90 * tau * tau, py = y + 90 * Math.max(0, tau - 0.14) ** 2;
+    ctx.globalAlpha = 1 - tau * tau;
+    ctx.strokeStyle = 'rgba(' + accent + ',' + A(0.5 * (1 - tau)) + ')'; ctx.lineWidth = r * 0.6;
+    ctx.beginPath(); ctx.moveTo(x, py); ctx.lineTo(x, fy); ctx.stroke();
+    const rr = r * (1 - 0.3 * tau);
+    ctx.drawImage(sprite, x - rr * 1.15, fy - rr * 1.15, rr * 2.3, rr * 2.3);
+  }
+  ctx.restore();
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (let s = 0; s < 10; s++) {   // đuôi sao chổi mờ dần
+    const t0 = Math.max(0, q - 0.16 * (s + 1) / 10), t1 = Math.max(0, q - 0.16 * s / 10);
+    const a0 = at(t0), a1 = at(t1);
+    ctx.strokeStyle = 'rgba(' + accent + ',' + A((1 - s / 10) * (0.55 + pulse * 0.3)) + ')';
+    ctx.lineWidth = 2.2 * (1 - s / 14);
+    ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(a1[0], a1[1]); ctx.stroke();
+  }
+  const [hx, hy] = at(q);
+  const head = ctx.createRadialGradient(hx, hy, 0, hx, hy, 9);
+  head.addColorStop(0, 'rgba(255,255,255,.9)');
+  head.addColorStop(.35, 'rgba(' + accent + ',.5)');
+  head.addColorStop(1, 'rgba(' + accent + ',0)');
+  ctx.fillStyle = head; ctx.beginPath(); ctx.arc(hx, hy, 9, 0, Math.PI * 2); ctx.fill();
+  // Đầu tơ ở SL/TP: quầng thở nhẹ, loé sáng + vòng sóng khi tia sáng chạm tới
+  const flash = q > 0.93 ? (q - 0.93) / 0.07 : 0;
+  const R = 12 + flash * 10 + pulse * 4;
+  const end = ctx.createRadialGradient(x1, y1, 0, x1, y1, R);
+  end.addColorStop(0, 'rgba(' + accent + ',' + A(0.3 + flash * 0.5 + pulse * 0.3) + ')');
+  end.addColorStop(1, 'rgba(' + accent + ',0)');
+  ctx.fillStyle = end; ctx.beginPath(); ctx.arc(x1, y1, R, 0, Math.PI * 2); ctx.fill();
+  if (flash > 0) {
+    ctx.strokeStyle = 'rgba(' + accent + ',' + A((1 - flash) * 0.7) + ')'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x1, y1, 4 + flash * 16, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
   ctx.restore();
 }
 
