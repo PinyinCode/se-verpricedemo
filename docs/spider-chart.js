@@ -2312,6 +2312,8 @@ function startSpiderZigZagPatrol(bars) {
 
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
+  // Ẩn đúng SVG spider cũ sau khi tạo; chỉ Canvas shared renderer được hiển thị.
+  spider.style.opacity = '0';
   const _sp_legs = spSpiderParts(spider);
   const legs = _sp_legs.legs, tibs = _sp_legs.tibs;
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
@@ -2608,7 +2610,6 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     stage.insertBefore(pivotSpiderCanvas, svg);
   }
   const pivotSpiderCtx = pivotSpiderCanvas.getContext('2d');
-  spider.style.opacity = '0';
   svg.classList.remove('sp-fx-fade');
   svg.classList.toggle('sp-sell', !isBull);
   const isRealtime = String(signal.signal_type || '').toUpperCase() === 'RT';
