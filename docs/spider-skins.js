@@ -10,7 +10,7 @@
  */
 const SP_LEG_X = [2.4, 0.9, -0.7, -2.2], SP_LEG_B = [-0.75, -0.3, 0.2, 0.65];
 const SP_OPT_KEY = 'spiderOptions';
-const SP_SVG_LINE = 0.55, SP_SVG_LEG = 0.7;   // hệ số làm mảnh nét SVG (1 = như cũ)
+const SP_SVG_LINE = 0.55, SP_SVG_LEG = 1.0;   // hệ số làm mảnh nét SVG (1 = như cũ)
 const spOptions = (() => {
   const base = { skin: 'classic', fx: true, auto: false, size: 1 };
   try { return Object.assign(base, JSON.parse(localStorage.getItem(SP_OPT_KEY) || '{}')); } catch (_) { return base; }
