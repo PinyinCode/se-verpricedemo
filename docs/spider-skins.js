@@ -103,7 +103,7 @@ function spThin(str) {
   return str.replace(/<(path|ellipse|circle|rect)\b[^>]*>/g, tag => {
     const m = tag.match(/stroke-width="([\d.]+)"/);
     if (!m) return tag;
-    const css = 'stroke-width:calc(' + m[1] + 'px * var(--sp-comp,1));';
+    const css = 'stroke-width:calc(' + m[1] + 'px * var(--sp-comp,1) * var(--sp-line,1));';
     return /\sstyle="/.test(tag) ? tag.replace(/\sstyle="/, ' style="' + css) : tag.replace(/\/?>$/, x => ' style="' + css + '"' + x);
   });
 }
@@ -1057,13 +1057,19 @@ function spWatchTradeState() {
 }
 
 // ---------- Nhện canvas (radar, tuần tra, hiệu ứng) ----------
+const spFlipState = new WeakMap();   // chống lật nhấp nháy theo từng canvas
 function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0, skinId) {
   const skin = spSkin(skinId), L = skin.leg, k = r / 5.2 * (skinId ? 1 : spSize());
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(heading); ctx.scale(k, k);
   if (skin.side) {
-    const m = ctx.getTransform(), n = spUprightMatrix(m, m.a < -0.01 * Math.hypot(m.a, m.b) ? -1 : 1);
+    const m = ctx.getTransform(), c = m.a / (Math.hypot(m.a, m.b) || 1), t = performance.now();
+    let st = spFlipState.get(ctx.canvas);
+    if (!st) { st = { flip: c < 0 ? -1 : 1, at: t }; spFlipState.set(ctx.canvas, st); }
+    const want = c < -0.4 ? -1 : c > 0.4 ? 1 : st.flip;            // vùng gần thẳng đứng: giữ hướng cũ
+    if (want !== st.flip && t - st.at > 450) { st.flip = want; st.at = t; }
+    const n = spUprightMatrix(m, st.flip);
     if (n) ctx.transform(...n, 0, 0);
   }
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -1129,12 +1135,16 @@ function spSvgLegs(legs, tibs, phase, amp, moving) {
 // Con nhìn ngang: khử góc xoay của nhóm cha để luôn đứng thẳng, chỉ lật trái/phải
 function spKeepUpright() {
   const side = !!spSkin().side;
+  const now = performance.now();
   document.querySelectorAll('.sp-upright').forEach(el => {
     if (!side) { el.removeAttribute('transform'); return; }
     const m = el.parentNode.getScreenCTM();
     if (!m) return;
-    const len = Math.hypot(m.a, m.b);
-    if (Math.abs(m.a) > 0.1 * len) el.dataset.flip = m.a < 0 ? -1 : 1;   // đi thẳng đứng thì giữ hướng cũ
+    const c = m.a / (Math.hypot(m.a, m.b) || 1);              // cos hướng đi: >0 sang phải, <0 sang trái
+    const cur = +(el.dataset.flip || 1);
+    // Chỉ lật khi hướng đã rõ (vùng gần thẳng đứng giữ nguyên) và cách lần lật trước >450ms => hết nhấp nháy
+    const want = c < -0.4 ? -1 : c > 0.4 ? 1 : cur;
+    if (want !== cur && now - (+el.dataset.flipAt || 0) > 450) { el.dataset.flip = want; el.dataset.flipAt = now; }
     const n = spUprightMatrix(m, +(el.dataset.flip || 1));
     if (n) el.setAttribute('transform', 'matrix(' + n.map(v => v.toFixed(4)).join(' ') + ' 0 0)');
   });
@@ -1236,8 +1246,8 @@ function spSkinCss() {
     + 'html[data-sp-fx="off"] #spiderScanner{animation:none!important}'
     + '@media(prefers-reduced-motion:reduce){.sp-gear,.sp-core,.sp-scan-eye,.sp-prong-a,.sp-prong-b,.sp-elyL,.sp-elyR,.sp-beetle-wing,.sp-ufo-ring,.sp-ufo-ring circle,.sp-ufo-head,.sp-puff,.sp-earL,.sp-earR,.sp-nose,.sp-tail,.sp-acorn,.sp-cat-tail,.sp-bwL2,.sp-bwR2,.sp-crane-wing{animation:none}}';
   // Mọi stroke-width trong CSS nhân với --sp-comp (Entry: 1/(1.5*size), pivot/bắn tơ: 1/size, nơi khác: 1)
-  st.textContent = st.textContent.replace(/stroke-width:([\d.]+)(!important)?/g, (m, n, i) => 'stroke-width:calc(' + n + 'px * var(--sp-comp,1))' + (i || ''))
-    + '#spiderTradeFx .st-sp-body{--sp-comp:calc(1 / (1.5 * var(--sp-size,1)))}#spiderWebFx .sp-shot-spider{--sp-comp:calc(1 / var(--sp-size,1))}';
+  st.textContent = st.textContent.replace(/stroke-width:([\d.]+)(!important)?/g, (m, n, i) => 'stroke-width:calc(' + n + 'px * var(--sp-comp,1) * var(--sp-line,1))' + (i || ''))
+    + '#spiderTradeFx .st-sp-body{--sp-comp:calc(1 / (1.5 * var(--sp-size,1)))}#spiderWebFx .sp-shot-spider{--sp-comp:calc(1 / var(--sp-size,1));--sp-line:.55}';
   st.textContent += spMoveCss();
   document.head.appendChild(st);
 }
