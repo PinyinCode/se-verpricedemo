@@ -2595,6 +2595,20 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
     stage.appendChild(svg);
   }
   if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
+  // Nhện Pivot dùng chung renderer Canvas với nhện Volume–RSI để chân có cùng
+  // độ dài, khớp chân và nhịp bò; SVG chỉ giữ tơ, điểm neo và hiệu ứng chạm pivot.
+  let pivotSpiderCanvas = $('spiderPivotSpiderCanvas');
+  if (!pivotSpiderCanvas) {
+    pivotSpiderCanvas = document.createElement('canvas');
+    pivotSpiderCanvas.id = 'spiderPivotSpiderCanvas';
+    pivotSpiderCanvas.setAttribute('aria-hidden', 'true');
+    pivotSpiderCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;';
+    stage.insertBefore(pivotSpiderCanvas, svg);
+  } else if (pivotSpiderCanvas.parentElement !== stage) {
+    stage.insertBefore(pivotSpiderCanvas, svg);
+  }
+  const pivotSpiderCtx = pivotSpiderCanvas.getContext('2d');
+  spider.style.opacity = '0';
   svg.classList.remove('sp-fx-fade');
   svg.classList.toggle('sp-sell', !isBull);
   const isRealtime = String(signal.signal_type || '').toUpperCase() === 'RT';
@@ -2716,6 +2730,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
   const tick = now => {
     if (!svg.isConnected) {
       spiderFxFrame = 0;
+      if (pivotSpiderCanvas?.isConnected) pivotSpiderCanvas.remove();
       return;
     }
     // Giới hạn animation 30 FPS: giảm tải CPU trên điện thoại, không tạo thêm timer.
@@ -2862,8 +2877,31 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
         preyTagText.textContent = targetLabel;
         preyTag.setAttribute('transform', 'translate(' + (displayX + 7) + ' ' + (displayY - 10) + ')');
         preyTag.style.opacity = hasTarget && (crawling || returning) ? '1' : '0';
-        spider.setAttribute('transform', 'translate(' + (displayX + Math.sin(now / 95) * .35) + ' ' + (displayY + Math.cos(now / 110) * .3) + ') rotate(' + ((baseAngle + turn) * 180 / Math.PI) + ') scale(' + (observing ? '1.12' : (crawling ? '1.02' : '.94')) + ')');
-        spSvgLegs(shotLegs, shotTibs, legPhase, observing ? 0.72 : 0.5, true);
+        const spiderDrawX = displayX + Math.sin(now / 95) * .35;
+        const spiderDrawY = displayY + Math.cos(now / 110) * .3;
+        const spiderHeading = baseAngle + turn;
+        spider.setAttribute('transform', 'translate(' + spiderDrawX + ' ' + spiderDrawY + ') rotate(' + (spiderHeading * 180 / Math.PI) + ') scale(' + (observing ? '1.12' : (crawling ? '1.02' : '.94')) + ')');
+        if (pivotSpiderCtx && pivotSpiderCanvas) {
+          const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+          const cw = Math.max(1, Math.round(width * dpr)), ch = Math.max(1, Math.round(height * dpr));
+          if (pivotSpiderCanvas.width !== cw || pivotSpiderCanvas.height !== ch) {
+            pivotSpiderCanvas.width = cw;
+            pivotSpiderCanvas.height = ch;
+          }
+          pivotSpiderCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          pivotSpiderCtx.clearRect(0, 0, width, height);
+          pivotSpiderCtx.save();
+          pivotSpiderCtx.globalAlpha = observing ? 1 : (crawling ? 1 : 0.94);
+          const spiderScale = observing ? 1.12 : (crawling ? 1.02 : 0.94);
+          pivotSpiderCtx.translate(spiderDrawX, spiderDrawY);
+          pivotSpiderCtx.scale(spiderScale, spiderScale);
+          spDrawMiniSpider(
+            pivotSpiderCtx, 0, 0, 5.2,
+            isBull ? '#60a5fa' : '#fb7185',
+            legPhase, spiderHeading
+          );
+          pivotSpiderCtx.restore();
+        }
       }
     }
     if (!repeat && spiderFxActiveTime(now) - started >= firstCycle) {
