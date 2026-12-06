@@ -139,7 +139,20 @@ function spRefreshNewsStateFromSettings() {
   const line = spNewsLine();
   spNews = { blocked:line.state === 'bad', reason:line.state === 'bad' ? line.text : '', detail:line.text };
 }
+// ===== Tên nhân vật theo con đang dùng: lời thoại không luôn nói "nhện" =====
+const SP_WHO = { classic: 'nhện', mech: 'nhện', robot: 'nhện', crab: 'cua', beetle: 'bọ rùa', ufo: 'đĩa bay', rabbit: 'thỏ', squirrel: 'sóc',
+  cat: 'mèo', bee: 'ong', dragonfly: 'chuồn chuồn', crane: 'chim hạc', bull: 'bò tót', bear: 'gấu trúc', monkey: 'khỉ', dog: 'chó',
+  eagle: 'đại bàng', shark: 'cá mập', whale: 'cá voi', cheetah: 'báo săn', owl: 'cú mèo', turtle: 'rùa', heli: 'trực thăng',
+  drone: 'drone', rocket: 'tên lửa' };
+function spWho() {
+  const id = typeof spActiveSkinId === 'function' ? spActiveSkinId() : 'classic';
+  if (SP_WHO[id]) return SP_WHO[id];
+  const name = typeof spSkin === 'function' ? String(spSkin(id)?.name || '').trim().toLowerCase() : '';
+  return name || 'nhân vật';   // con mới thêm vào SP_SKINS mà chưa có trong SP_WHO thì lấy tên hiển thị của nó
+}
+function spWhoCap() { const w = spWho(); return w.charAt(0).toUpperCase() + w.slice(1); }
 function spTradeChatLines() {
+  const W = spWho(), WC = spWhoCap();
   const positions = Array.isArray(chartOpenPositions) ? chartOpenPositions : [];
   const pending = Array.isArray(chartPendingOrders) ? chartPendingOrders : [];
   const lines = [];
@@ -154,10 +167,10 @@ function spTradeChatLines() {
       const d = String(p.type || p.direction || p.side || '').toUpperCase();
       return d === 'SELL' || d === 'POSITION_TYPE_SELL' || d === '1' || Number(p.type) === 1;
     }).length;
-    lines.push('Nhện đang chăm ' + positions.length + ' vị thế trên ' + symbols.slice(0, 4).join(', ') + (symbols.length > 4 ? ' và các mã khác' : '') + '.');
+    lines.push('' + WC + ' đang chăm ' + positions.length + ' vị thế trên ' + symbols.slice(0, 4).join(', ') + (symbols.length > 4 ? ' và các mã khác' : '') + '.');
     lines.push('Sổ lệnh hiện ' + (net > 0 ? 'đang xanh +' : net < 0 ? 'đang đỏ ' : 'đang cân bằng ') + net.toFixed(2) + ' USD · BUY ' + buys + ' / SELL ' + sells + '.');
     const best = [...positions].sort((a,b) => (Number(b.profit)||0) - (Number(a.profit)||0))[0];
-    if (best) lines.push('Con nhện đang để mắt tới ' + String(best.symbol || 'vị thế') + ' · P/L ' + ((Number(best.profit)||0) > 0 ? '+' : '') + (Number(best.profit)||0).toFixed(2) + ' USD.');
+    if (best) lines.push('' + WC + ' đang để mắt tới ' + String(best.symbol || 'vị thế') + ' · P/L ' + ((Number(best.profit)||0) > 0 ? '+' : '') + (Number(best.profit)||0).toFixed(2) + ' USD.');
     const protectedCount = positions.filter(p => {
       const d = String(p.type || p.direction || p.side || '').toUpperCase();
       const buy = d === 'BUY' || d === 'POSITION_TYPE_BUY' || d === '0' || Number(p.type) === 0;
@@ -165,7 +178,7 @@ function spTradeChatLines() {
       const entry = Number(p.entry), sl = Number(p.sl);
       return entry > 0 && sl > 0 && ((buy && sl >= entry) || (sell && sl <= entry));
     }).length;
-    if (protectedCount) lines.push(protectedCount + ' vị thế đã có SL ở vùng bảo vệ entry · nhện vẫn tiếp tục theo dõi.');
+    if (protectedCount) lines.push(protectedCount + ' vị thế đã có SL ở vùng bảo vệ entry · ' + W + ' vẫn tiếp tục theo dõi.');
     if (pending.length) lines.push('Ngoài vị thế đang chạy, còn ' + pending.length + ' lệnh chờ đang nằm trên lưới.');
     return lines;
   }
@@ -173,12 +186,13 @@ function spTradeChatLines() {
     const symbols = [...new Set(pending.map(p => String(p.symbol || '').toUpperCase()).filter(Boolean))];
     return [
       'Chưa có vị thế khớp, nhưng ' + pending.length + ' lệnh chờ vẫn đang đợi trên ' + symbols.slice(0,4).join(', ') + '.',
-      'Nhện đang canh các mức giá chờ · chưa có lệnh nào khớp thì chưa có P/L thả nổi.'
+      '' + WC + ' đang canh các mức giá chờ · chưa có lệnh nào khớp thì chưa có P/L thả nổi.'
     ];
   }
   return [];
 }
 function spQuietMarketChatLines() {
+  const W = spWho(), WC = spWhoCap();
   const now = new Date();
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', weekday:'long', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(now);
   const get = k => parts.find(p => p.type === k)?.value || '';
@@ -187,21 +201,21 @@ function spQuietMarketChatLines() {
   const d1 = spD1Trend();
   const count = spPool.size;
   const lines = [];
-  if (hour >= 0 && hour < 4) lines.push('Đêm đã sâu rồi · nhện vẫn kiên nhẫn quan sát, không phải chuyển động nào cũng đáng giăng tơ.');
-  else if (hour >= 10 && hour < 12) lines.push('Buổi sáng đang trôi qua · nhện rà lại nhịp giá trước khi thị trường sôi động hơn.');
-  else if (hour >= 12 && hour < 14) lines.push('Đến giờ nghỉ trưa · nhện tranh thủ đọc lại dấu chân giá trên biểu đồ.');
+  if (hour >= 0 && hour < 4) lines.push('Đêm đã sâu rồi · ' + W + ' vẫn kiên nhẫn quan sát, không phải chuyển động nào cũng đáng để ra tay.');
+  else if (hour >= 10 && hour < 12) lines.push('Buổi sáng đang trôi qua · ' + W + ' rà lại nhịp giá trước khi thị trường sôi động hơn.');
+  else if (hour >= 12 && hour < 14) lines.push('Đến giờ nghỉ trưa · ' + W + ' tranh thủ đọc lại dấu chân giá trên biểu đồ.');
   else if (hour >= 17 && hour < 20) lines.push('Buổi tối bắt đầu · dòng tiền Âu-Mỹ có thể làm nhịp thị trường đổi khác.');
-  else if (hour >= 20 || hour < 1) lines.push('Phiên Mỹ đang là tâm điểm · nhện chú ý biến động, nhưng không vội kết luận.');
-  else lines.push('Nhện đang tuần tra ' + symbol + ' · chờ giá để lại dấu chân rõ ràng hơn.');
-  lines.push(d1 === 'UP' ? 'Khung ngày đang nghiêng lên · nhện ghi nhận xu hướng, vẫn cần giá xác nhận ở khung nhỏ.'
-    : d1 === 'DOWN' ? 'Khung ngày đang nghiêng xuống · nhện ghi nhận áp lực giảm, chưa tự suy diễn điểm vào.'
+  else if (hour >= 20 || hour < 1) lines.push('Phiên Mỹ đang là tâm điểm · ' + W + ' chú ý biến động, nhưng không vội kết luận.');
+  else lines.push('' + WC + ' đang tuần tra ' + symbol + ' · chờ giá để lại dấu chân rõ ràng hơn.');
+  lines.push(d1 === 'UP' ? 'Khung ngày đang nghiêng lên · ' + W + ' ghi nhận xu hướng, vẫn cần giá xác nhận ở khung nhỏ.'
+    : d1 === 'DOWN' ? 'Khung ngày đang nghiêng xuống · ' + W + ' ghi nhận áp lực giảm, chưa tự suy diễn điểm vào.'
     : d1 === 'FLAT' ? 'D1 đang khá phẳng · thị trường có vẻ đang kể câu chuyện giằng co.'
-    : 'Nhện đang chờ thêm dữ liệu D1 để đọc bức tranh lớn.');
-  lines.push(count ? 'Hôm nay nhện đã lưu ' + count + ' dấu hiệu phân kỳ · đang phân loại tín hiệu mới và tín hiệu cũ.'
-    : 'Tấm lưới hôm nay còn yên ắng · nhện đang dò pivot, vùng giá và nhịp RSI.');
-  lines.push('Mỗi cây nến là một manh mối · nhện không cần đoán trước, chỉ cần đọc đúng điều giá đang thể hiện.');
-  lines.push('Không có lệnh cũng là một trạng thái bình thường · nhện vẫn có việc: quan sát, ghi nhớ và chờ xác nhận.');
-  if (weekday === 'Friday' && hour >= 20) lines.push('Thứ Sáu về cuối ngày · nhện kiểm tra lịch cuối tuần trước khi thị trường đóng cửa.');
+    : '' + WC + ' đang chờ thêm dữ liệu D1 để đọc bức tranh lớn.');
+  lines.push(count ? 'Hôm nay ' + W + ' đã lưu ' + count + ' dấu hiệu phân kỳ · đang phân loại tín hiệu mới và tín hiệu cũ.'
+    : 'Tấm lưới hôm nay còn yên ắng · ' + W + ' đang dò pivot, vùng giá và nhịp RSI.');
+  lines.push('Mỗi cây nến là một manh mối · ' + W + ' không cần đoán trước, chỉ cần đọc đúng điều giá đang thể hiện.');
+  lines.push('Không có lệnh cũng là một trạng thái bình thường · ' + W + ' vẫn có việc: quan sát, ghi nhớ và chờ xác nhận.');
+  if (weekday === 'Friday' && hour >= 20) lines.push('Thứ Sáu về cuối ngày · ' + W + ' kiểm tra lịch cuối tuần trước khi thị trường đóng cửa.');
   return lines;
 }
 function spSpiderChat(panel, mood) {
@@ -846,6 +860,7 @@ function spTodayResults() {
 }
 
 function spMood(latest, checks, results, other, openPositions) {
+  const W = spWho(), WC = spWhoCap();
   const now = Date.now() / 1000;
   const positions = Array.isArray(openPositions) ? openPositions : [];
   if (positions.length) {
@@ -863,30 +878,30 @@ function spMood(latest, checks, results, other, openPositions) {
     }
     const countText = positions.length > 1 ? positions.length + ' lệnh đang chạy' : 'Lệnh đang chạy';
     if (tpProgress != null && tpProgress >= 0.85)
-      return { k: 'happy', state: 'SẮP CHẠM TP', text: 'Nhện áp sát mục tiêu, đang canh chốt lời' };
+      return { k: 'happy', state: 'SẮP CHẠM TP', text: '' + WC + ' áp sát mục tiêu, đang canh chốt lời' };
     if (protectedSL)
-      return { k: 'happy', state: 'ĐANG BẢO VỆ', text: countText + ' · Nhện đã kéo tơ bảo vệ vốn' };
+      return { k: 'happy', state: 'ĐANG BẢO VỆ', text: countText + ' · ' + WC + ' đã dời SL để bảo vệ vốn' };
     if (net > 0)
-      return { k: 'happy', state: 'ĐANG CÓ LỜI', text: countText + ' · Nhện đang cố gắng giữ đà lợi nhuận +' + net.toFixed(2) + ' USD' };
+      return { k: 'happy', state: 'ĐANG CÓ LỜI', text: countText + ' · ' + WC + ' đang cố gắng giữ đà lợi nhuận +' + net.toFixed(2) + ' USD' };
     if (net < 0)
-      return { k: 'sad', state: 'ĐANG ÂM', text: countText + ' · Nhện đang căng tơ phòng thủ ' + net.toFixed(2) + ' USD' };
-    return { k: 'prey', state: 'ĐANG THEO DÕI', text: countText + ' · Nhện bám sát biến động, chờ cơ hội' };
+      return { k: 'sad', state: 'ĐANG ÂM', text: countText + ' · ' + WC + ' đang phòng thủ ' + net.toFixed(2) + ' USD' };
+    return { k: 'prey', state: 'ĐANG THEO DÕI', text: countText + ' · ' + WC + ' bám sát biến động, chờ cơ hội' };
   }
-  if (spNews && spNews.blocked) return { k: 'alert', state: 'CẢNH BÁO', text: 'Tin tức đang chặn, nhện giữ tơ lại' };
-  if (checks.outOfHours) return { k: 'sleep', state: 'NGỦ', text: 'Ngoài giờ giao dịch, nhện nghỉ một nhịp…' };
+  if (spNews && spNews.blocked) return { k: 'alert', state: 'CẢNH BÁO', text: 'Tin tức đang chặn, ' + W + ' đứng yên chờ' };
+  if (checks.outOfHours) return { k: 'sleep', state: 'NGỦ', text: 'Ngoài giờ giao dịch, ' + W + ' nghỉ một nhịp…' };
   if (latest && String(latest.signal_type || '').toUpperCase() === 'RT') {
     const age = now - (Number(latest.signal_time) - brokerOffsetSec);
-    if (age >= -60 && age < 300) return { k: 'prey', state: 'BẮT MỒI', text: 'Tín hiệu realtime vừa xuất hiện, nhện đang giăng tơ!' };
+    if (age >= -60 && age < 300) return { k: 'prey', state: 'SĂN TÍN HIỆU', text: 'Tín hiệu realtime vừa xuất hiện, ' + W + ' đang áp sát tín hiệu!' };
   }
   if (other) {
     const sd = spSideOf(other), sc = spNum(other.score);
     return { k: 'prey', state: 'MÃ KHÁC', link: other, text: String(other.symbol || '') + ' vừa có tín hiệu ' + (sd === 'BUY' ? '▲' : '▼') + (sc == null ? '' : ' ' + sc.toFixed(0)) + ', chạm để xem' };
   }
   if (results.length) {
-    if (results[0].profit > 0) return { k: 'happy', state: 'VỪA THẮNG', text: 'Nhiệm vụ trước đã xong, nhện đang tuần tra tiếp' };
-    if (results[0].profit < 0) return { k: 'sad', state: 'VỪA THUA', text: 'Nhện vừa khép lại một lệnh, đang tìm nhịp mới' };
+    if (results[0].profit > 0) return { k: 'happy', state: 'VỪA THẮNG', text: 'Nhiệm vụ trước đã xong, ' + W + ' đang tuần tra tiếp' };
+    if (results[0].profit < 0) return { k: 'sad', state: 'VỪA THUA', text: '' + WC + ' vừa khép lại một lệnh, đang tìm nhịp mới' };
   }
-  return latest ? { k: '', state: 'CHỜ XÁC NHẬN', text: 'Nhện đã thấy tín hiệu, đang chờ nến xác nhận' } : { k: '', state: 'ĐANG TUẦN TRA', text: 'Chưa có lệnh, nhện đang tuần tra tìm tín hiệu…' };
+  return latest ? { k: '', state: 'CHỜ XÁC NHẬN', text: WC + ' đã thấy tín hiệu, đang chờ nến xác nhận' } : { k: '', state: 'ĐANG TUẦN TRA', text: 'Chưa có lệnh, ' + W + ' đang tuần tra tìm tín hiệu…' };
 }
 
 function spCollectToday(signals) {

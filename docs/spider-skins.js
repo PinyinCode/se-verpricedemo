@@ -1580,7 +1580,7 @@ function spMountSettingsPicker() {
       + Object.entries(SP_SHOTS).map(([id, v]) => '<option value="' + id + '">' + v.name + '</option>').join('') + '</select></label>'
     + '<label class="settings-checkbox-row" style="margin-top:8px"><input type="checkbox" id="spOptAuto"><span>Tự đổi con theo lệnh (Mua: ' + SP_SKINS[SP_AUTO_SKINS.buy].name + ', Bán: ' + SP_SKINS[SP_AUTO_SKINS.sell].name + ')</span></label>'
     + '<label class="settings-checkbox-row" style="margin-top:8px"><input type="checkbox" id="spOptFx"><span>Hiệu ứng sống động (vòng sáng, aura, thả tơ)</span></label>'
-    + '<button type="button" class="sp-set-reset">Đưa panel nhện về góc trái</button>';
+    + '<button type="button" class="sp-set-reset">Đưa panel về góc trái</button>';
   const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const paint = now => host.querySelectorAll('[data-skin]').forEach(b => {
     b.classList.toggle('on', b.dataset.skin === spOptions.skin);
