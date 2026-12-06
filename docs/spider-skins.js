@@ -1118,9 +1118,46 @@ function spSpiderMarkup(o = {}) {
   }
   return '<g class="sp-upright"><g class="sp-size" transform="scale(' + spSize() + ')">' + fem + tib + '<g class="sp-skin-body">' + spSkin().svgBody(o) + '</g></g></g>';
 }
+// Dùng đúng canvasBody() của Volume–RSI để vẽ thân/đầu/mắt của nhện Pivot.
+function spInstallCanvasSkinBody(body) {
+  if (!body) return;
+  body.innerHTML = '';
+  const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+  img.setAttribute('class', 'sp-canvas-skin-body');
+  img.setAttribute('x', '-14'); img.setAttribute('y', '-14');
+  img.setAttribute('width', '28'); img.setAttribute('height', '28');
+  img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  body.appendChild(img);
+  body._spCanvasImage = img;
+  body._spCanvasPaintAt = 0;
+  spPaintCanvasSkinBody(body, '#a78bfa', performance.now(), true);
+}
+function spPaintCanvasSkinBody(body, color = '#a78bfa', now = performance.now(), force = false) {
+  if (!body || !body._spCanvasImage) return;
+  if (!force && now - (body._spCanvasPaintAt || 0) < 40) return;
+  let canvas = body._spCanvas;
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 96;
+    body._spCanvas = canvas;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, 96, 96);
+  ctx.save();
+  ctx.translate(48, 48);
+  ctx.scale(3.4, 3.4);
+  spSkin().canvasBody(ctx, color, now);
+  ctx.restore();
+  const url = canvas.toDataURL('image/png');
+  body._spCanvasImage.setAttribute('href', url);
+  body._spCanvasImage.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+  body._spCanvasPaintAt = now;
+}
 function spSpiderParts(g) {
   spEnsureSpiderAssets();
   g.innerHTML = spSpiderMarkup();
+  spInstallCanvasSkinBody(g.querySelector('.sp-skin-body'));
   return { legs: [...g.querySelectorAll('.sp-shot-legs')], tibs: [...g.querySelectorAll('.sp-tibx')] };
 }
 function spSvgLegs(legs, tibs, phase, amp, moving) {
@@ -1130,6 +1167,9 @@ function spSvgLegs(legs, tibs, phase, amp, moving) {
     legs[i].setAttribute('d', 'M' + g[0] + ' ' + g[1] + ' L' + g[2].toFixed(2) + ' ' + g[3].toFixed(2) + ' L' + g[4].toFixed(2) + ' ' + g[5].toFixed(2));
     tibs[i].setAttribute('d', 'M' + g[4].toFixed(2) + ' ' + g[5].toFixed(2) + ' L' + g[6].toFixed(2) + ' ' + g[7].toFixed(2));
   }
+  const root = legs[0]?.closest('.sp-shot-spider');
+  const body = root?.querySelector('.sp-skin-body');
+  if (body) spPaintCanvasSkinBody(body, '#a78bfa', performance.now());
 }
 
 // Con nhìn ngang: khử góc xoay của nhóm cha để luôn đứng thẳng, chỉ lật trái/phải
@@ -1258,7 +1298,7 @@ function spApplyOptions() {
   document.documentElement.dataset.spFx = spOptions.fx ? 'on' : 'off';
   // Nhện pivot / bắn tơ đang chạy: chỉ thay thân, giữ nguyên chân để animation không đứt
   document.querySelectorAll('.sp-shot-spider .sp-skin-body').forEach(body => {
-    body.innerHTML = spSkin().svgBody({});
+    spInstallCanvasSkinBody(body);
     const g = body.parentNode, legs = g.querySelectorAll('.sp-shot-legs'), tibs = g.querySelectorAll('.sp-tibx');
     if (legs.length === 8 && tibs.length === 8) spSvgLegs(legs, tibs, 0, 0.15, false);
   });
