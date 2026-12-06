@@ -1653,7 +1653,6 @@ function spCrawlTick(now) {
     const es = spEntry.get(ticket);
     const node = es && document.querySelector('#spiderTradeFx .st-spider[data-ticket="' + ticket + '"]');
     if (!node || node.classList.contains('st-drag-source')) continue;
-    const body = node.querySelector('.st-sp-body');
     if (!node) continue;
     // Khi người dùng kéo chart/thang giá, đổi nhện thành lõi năng lượng chuyển động;
     // khi thả tay, bỏ class để hiện lại đúng hình nhện và animation chân.
@@ -1772,11 +1771,10 @@ function spCrawlTick(now) {
       entryCtx.save();
       if (item.mood > 0.3) { entryCtx.shadowColor = 'rgba(253,230,138,.8)'; entryCtx.shadowBlur = 4; }
       else if (item.mood < -0.3) { entryCtx.shadowColor = 'rgba(251,113,133,.8)'; entryCtx.shadowBlur = 4; }
-      const bob = item.moving ? Math.abs(Math.sin(item.phase)) * -0.8 : Math.sin(now / 700) * 0.5;
       const breathe = 1 + 0.04 * Math.sin(now / 450);
       entryCtx.translate(item.x, item.y);
       entryCtx.scale(breathe, breathe);
-      spDrawMiniSpider(entryCtx, 0, bob, 7.8 * spSize(), '#60a5fa', item.phase, item.heading);
+      spDrawMiniSpider(entryCtx, 0, 0, 7.8, '#60a5fa', item.phase, item.heading);
       entryCtx.restore();
     });
   }
