@@ -1736,13 +1736,23 @@ function spCrawlTick(now) {
       anchorGeo.entryX = anchorX;
       anchorGeo.entryY = anchorY;
     }
+    // Entry áp dụng nguyên tắc của spDrawMiniSpider: lấy hướng từ ma trận
+    // thực tế, vùng cos gần 0 giữ hướng cũ, đổi hướng sau 450ms.
     const heading = es.fx < 0 ? Math.PI : 0;
-    const sideView = !!(typeof spSkin === 'function' && spSkin().side);
-    body.setAttribute('transform', 'rotate(' + ((sideView ? lookAng * es.fx : heading + lookAng * es.fx) * 57.3).toFixed(1) + ') scale(' + (1.5 * breathe).toFixed(3) + ')');
+    body.setAttribute('transform', 'rotate(' + ((heading + lookAng) * 57.3).toFixed(1) + ') scale(' + (1.5 * breathe).toFixed(3) + ')');
     const upright = body.querySelector('.sp-upright');
     if (upright) {
-      if (sideView) upright.setAttribute('transform', 'scale(' + es.face + ' 1)');
-      else upright.removeAttribute('transform');
+      const m = body.getScreenCTM();
+      if (m) {
+        const c = m.a / (Math.hypot(m.a, m.b) || 1);
+        const want = c < -0.4 ? -1 : c > 0.4 ? 1 : es.face;
+        if (want !== es.face && nowT - es.faceAt > 450) {
+          es.face = want;
+          es.faceAt = nowT;
+        }
+        const n = spUprightMatrix(m, es.face);
+        if (n) upright.setAttribute('transform', 'matrix(' + n.map(v => v.toFixed(4)).join(' ') + ' 0 0)');
+      }
     }
     if (!es.legs || !es.legs[0] || !es.legs[0].isConnected) {
       es.legs = [...body.querySelectorAll('.sp-fem')]; es.tibs = [...body.querySelectorAll('.sp-tibx')];
