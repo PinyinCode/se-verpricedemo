@@ -1309,6 +1309,49 @@ function spFinaleTick(now) {
   if (spFinale.list.length) spFinale.raf = requestAnimationFrame(spFinaleTick);
   else { cv.remove(); spFinale.cv = null; }
 }
+// ===== Tự bỏ chọn tơ SL/TP sau 30s nếu không kéo đường đã chọn =====
+const SP_SLTP_SELECT_TIMEOUT = 30000;
+let spSltpSelectTimer = 0;
+let spSltpSelectActiveAt = 0;
+let spSltpDragStarted = false;
+function spSltpClearSelection() {
+  clearTimeout(spSltpSelectTimer);
+  spSltpSelectTimer = 0;
+  const svg = $('spiderTradeFx');
+  if (!svg) return;
+  svg.dataset.selectedTicket = '';
+  svg.dataset.selectedKey = '';
+  svg.querySelectorAll('.st-hit.st-selected').forEach(node => node.classList.remove('st-selected'));
+}
+// Gọi khi vừa chọn / vừa kéo xong: tính lại 30s từ lúc này (không còn chọn thì chỉ hủy hẹn giờ).
+function spSltpSelectTouch() {
+  clearTimeout(spSltpSelectTimer);
+  spSltpSelectTimer = 0;
+  spSltpSelectActiveAt = performance.now();
+  const svg = $('spiderTradeFx');
+  if (!svg || !svg.dataset.selectedTicket) return;
+  spSltpSelectTimer = setTimeout(spSltpSelectCheck, SP_SLTP_SELECT_TIMEOUT);
+}
+function spSltpSelectCheck() {
+  spSltpSelectTimer = 0;
+  const svg = $('spiderTradeFx');
+  if (!svg || !svg.dataset.selectedTicket) return;
+  // Đang kéo đường đã chọn thì coi là có tương tác, hoãn lại
+  if (activeRealDragItem) {
+    spSltpSelectActiveAt = performance.now();
+    spSltpSelectTimer = setTimeout(spSltpSelectCheck, 1000);
+    return;
+  }
+  const left = SP_SLTP_SELECT_TIMEOUT - (performance.now() - spSltpSelectActiveAt);
+  if (left > 50) { spSltpSelectTimer = setTimeout(spSltpSelectCheck, left); return; }
+  spSltpClearSelection();
+}
+// Thả tay sau khi kéo: bắt đầu đếm lại 30s
+['pointerup', 'pointercancel'].forEach(type => window.addEventListener(type, () => {
+  if (!spSltpDragStarted) return;
+  spSltpDragStarted = false;
+  spSltpSelectTouch();
+}, true));
 function spSag(x0, x1) { return Math.max(10, Math.min(34, Math.abs(x1 - x0) * 0.1)); }
 function spDrawTradeSilk() {
   const stage = document.querySelector('.chart-stage');
@@ -1347,6 +1390,7 @@ function spDrawTradeSilk() {
           svg.dataset.selectedTicket = hitTicket;
           svg.dataset.selectedKey = hitKey;
         }
+        spSltpSelectTouch();   // chọn mới → đếm 30s; bỏ chọn → hủy hẹn giờ
         return;
       }
       const spider = event.target.closest && event.target.closest('.st-spider');
@@ -1381,6 +1425,8 @@ function spDrawTradeSilk() {
         startX: event.clientX, startY: event.clientY, moved: false,
       };
       try { spider.setPointerCapture(event.pointerId); } catch (_) {}
+      spSltpDragStarted = true;
+      spSltpSelectTouch();   // bắt đầu kéo đường đã chọn = có tương tác
     }, true);
   }
   if (activeRealDragItem && activeRealDragItem.captureEl && activeRealDragItem.captureEl.isConnected) return;
