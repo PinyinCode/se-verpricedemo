@@ -1303,7 +1303,16 @@ function spMountSettingsPicker() {
   host.addEventListener('click', event => {
     const pick = event.target.closest('[data-skin]');
     if (pick) {
-      spOptions.skin = pick.dataset.skin; spSaveOptions(); spApplyOptions(); paint(performance.now());
+      // Chọn thủ công phải có hiệu lực ngay cả khi trước đó đang bật tự đổi theo lệnh.
+      spOptions.skin = pick.dataset.skin;
+      if (spOptions.auto) {
+        spOptions.auto = false;
+        auto.checked = false;
+        spSyncAutoSkin();
+      }
+      spSaveOptions();
+      spApplyOptions();
+      paint(performance.now());
       return;
     }
     if (event.target.closest('.sp-set-reset') && typeof spResetPanelPosition === 'function') spResetPanelPosition();
