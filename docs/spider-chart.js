@@ -1418,7 +1418,7 @@ function spDrawTradeSilk() {
         + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g></g>';
     });
     let es = spEntry.get(ticket);
-    if (!es) { es = { dx: 0, tx: 0, fx: 1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
+    if (!es) { es = { dx: 0, tx: 0, fx: 1, fxT: -1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
     // Entry spider chỉ tuần tra trong 2/3 chiều rộng chart tính từ cạnh phải.
     // Áp dụng theo kích thước thực tế nên vẫn đúng khi điện thoại xoay ngang.
     const leftPatrolX = Math.max(ox + 25, xr - (xr - ox) * (2 / 3));
@@ -1672,11 +1672,13 @@ function spCrawlTick(now) {
     if (outside) { es.state = 'walk'; es.edgeDir = 1; es.tx = es.max; }
     else if (es.state === 'walk') es.tx = Math.min(es.max, Math.max(es.min, es.tx));
     if (es.state === 'walk') {
-      const dir = Math.sign(es.tx - es.dx) || 1;
+      // Giữ hướng gần nhất khi sát đích; không để Math.sign(0) tự lật nhện sang phải một frame.
+      const targetDelta = es.tx - es.dx;
+      if (Math.abs(targetDelta) > 1.5) es.fxT = Math.sign(targetDelta);
+      const dir = es.fxT || es.edgeDir || 1;
       spd = (16 + 14 * Math.max(0, -mood)) * (mood > 0.3 ? 0.7 : 1);
       if (outside) spd = Math.max(spd, 70);   // bò nhanh hơn cho tới khi vào lại vùng
       es.dx += dir * Math.min(Math.abs(es.tx - es.dx), spd * dt);
-      es.fxT = dir;
       if (Math.abs(es.tx - es.dx) < 0.6) {
         es.dx = es.tx;
         const reachedEdge = Math.abs(es.dx - es.min) < 1.2 || Math.abs(es.dx - es.max) < 1.2;
