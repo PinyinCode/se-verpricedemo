@@ -3478,7 +3478,12 @@ function spWebThread(ctx, d, now, rgb, near, confirmed) {
   const seed = rgb === SP_SLTP_RGB.sl ? 0 : 1;          // SL và TP lệch pha nhau
   const hs = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
   const accent = confirmed ? '94,234,212' : rgb;
-  const sway = Math.sin(now / 1100 + seed * 2.3) * Math.min(4, len * 0.015);   // gió nhẹ làm võng đung đưa
+  // Chu kỳ giọt rơi: 0-2400ms phồng + kéo dài, 2400ms đứt cổ, 2400-3800ms rơi, sau đó giọt mới mọc lại
+  const DETACH = 2400, FALL = 1400, cycle = 16000 + seed * 4000, cNow = now + seed * 5200;
+  const ph = cNow % cycle;
+  // Tơ bị giọt nặng kéo võng xuống, đứt cổ thì bật lại và rung tắt dần
+  const pull = ph < DETACH ? 1.6 * (ph / DETACH) ** 2 : 1.6 * Math.cos((ph - DETACH) / 55) * Math.exp(-(ph - DETACH) / 350);
+  const sway = Math.sin(now / 1100 + seed * 2.3) * Math.min(4, len * 0.015) + pull;   // gió nhẹ làm võng đung đưa
   const my = my0 + sway;
   const at = (t, extra = 0) => {
     const u = 1 - t;
@@ -3518,31 +3523,47 @@ function spWebThread(ctx, d, now, rgb, near, confirmed) {
   }
 
   // Tia sáng chạy từ Entry ra đích; chạm hạt nào hạt đó bừng lên
-  const period = near ? 1500 : 3600;
+  const period = near ? 2600 : 6500;
   const q = ((now + seed * 1700) / period) % 1;
   // Giọt sương: khúc xạ, thở nhẹ, lấp lánh; thỉnh thoảng một giọt phồng lên rồi rơi
   const drops = Math.max(4, Math.floor(len / 30));
-  const cycle = 7500 + seed * 1900, cNow = now + seed * 2600;
-  const ph = cNow % cycle;
   const fallIdx = 1 + Math.floor(hs(Math.floor(cNow / cycle) * 3.7 + seed) * (drops - 1));
   const sprite = spDewSprite(accent);
   let fall = null;
   ctx.save();
   for (let i = 1; i < drops; i++) {
     const t = (i + 0.25 * Math.sin(i * 7.3)) / drops;
-    const baseR = 2 + 1.7 * Math.abs(Math.sin(i * 4.1));
+    const baseR = 1.2 + 1.1 * Math.abs(Math.sin(i * 4.1));
     const lit = Math.max(0, 1 - Math.abs(t - q) / 0.07);
     let scale = 1 + 0.07 * Math.sin(now / 900 + i * 1.9) + lit * 0.25;
+    let stretch = 1, tremble = 0;
     if (i === fallIdx) {
-      if (ph < 600) scale *= 1 + 0.45 * (ph / 600);
-      else scale *= 0.45 + 0.55 * Math.min(1, Math.max(0, (ph - 1900) / 2600));
+      if (ph < DETACH) {   // phồng to dần, bị trọng lực kéo dài thành hình giọt lê
+        const e = ph / DETACH;
+        scale *= 1 + 0.9 * e;
+        stretch = 1 + 0.9 * e * e;
+        tremble = Math.sin(ph / 38) * 0.4 * e * e;
+      } else {              // giọt mới mọc lại từ rất nhỏ
+        const g = Math.min(1, (ph - DETACH) / 5000);
+        scale *= 0.2 + 0.8 * g * g * (3 - 2 * g);
+      }
     }
     const r = baseR * scale;
-    const [x, yt] = at(t), y = yt + r * 0.9;
-    if (i === fallIdx && ph >= 600 && ph < 1900) fall = { x, y, r: baseR * 1.35, tau: (ph - 600) / 1300 };
+    const [x0d, yt] = at(t), x = x0d + tremble, y = yt + r * 0.9 * stretch;
+    if (i === fallIdx && ph >= DETACH && ph < DETACH + FALL) fall = { x: x0d, y: yt + baseR * 1.9 * 0.9 * 1.9, r: baseR * 1.9, tau: (ph - DETACH) / FALL };
     const shine = 0.65 + 0.35 * Math.sin(now / 700 + i * 2.4);
+    if (stretch > 1.02) {   // cổ giọt: sợi nước mảnh dần rồi đứt
+      const neck = Math.min(1, (stretch - 1) / 0.9);
+      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = 'rgba(' + accent + ',' + A(0.55) + ')';
+      ctx.lineWidth = Math.max(0.3, r * 0.7 * (1 - neck * neck * 0.85));
+      ctx.beginPath(); ctx.moveTo(x0d, yt); ctx.lineTo(x, y - r * stretch * 0.6); ctx.stroke();
+    }
     ctx.globalAlpha = Math.min(1, 0.7 + 0.2 * shine + lit * 0.3);
-    ctx.drawImage(sprite, x - r * 1.15, y - r * 1.15, r * 2.3, r * 2.3);
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(1 / Math.sqrt(stretch), stretch);
+    ctx.drawImage(sprite, -r * 1.15, -r * 1.15, r * 2.3, r * 2.3);
+    ctx.restore();
     // Lấp lánh hình sao khi đỉnh sóng sáng hoặc tia chạy qua
     const tw = Math.sin(now / 520 + i * 2.9);
     const star = Math.max(lit * 0.8, tw > 0.975 ? (tw - 0.975) * 40 : 0);
@@ -3558,14 +3579,22 @@ function spWebThread(ctx, d, now, rgb, near, confirmed) {
       ctx.globalCompositeOperation = 'source-over';
     }
   }
-  if (fall) {   // giọt rơi: nhanh dần, để lại vệt mờ rồi tan
+  if (fall) {   // giọt rơi: nhanh dần, thon dài theo hướng rơi, kèm một giọt vệ tinh nhỏ, mờ dần ở cuối
     const { x, y, r, tau } = fall;
-    const fy = y + 90 * tau * tau, py = y + 90 * Math.max(0, tau - 0.14) ** 2;
-    ctx.globalAlpha = 1 - tau * tau;
-    ctx.strokeStyle = 'rgba(' + accent + ',' + A(0.5 * (1 - tau)) + ')'; ctx.lineWidth = r * 0.6;
-    ctx.beginPath(); ctx.moveTo(x, py); ctx.lineTo(x, fy); ctx.stroke();
-    const rr = r * (1 - 0.3 * tau);
-    ctx.drawImage(sprite, x - rr * 1.15, fy - rr * 1.15, rr * 2.3, rr * 2.3);
+    const G = 150, fade = 1 - Math.max(0, (tau - 0.65) / 0.35);
+    const fy = y + G * tau * tau;
+    const st = 1.9 - 0.3 * tau;
+    const py = y + G * Math.max(0, tau - 0.16) ** 2;
+    ctx.globalAlpha = fade;
+    ctx.strokeStyle = 'rgba(' + accent + ',' + A(0.4 * fade) + ')'; ctx.lineWidth = r * 0.5;
+    ctx.beginPath(); ctx.moveTo(x, py); ctx.lineTo(x, fy - r * st * 0.5); ctx.stroke();
+    ctx.save(); ctx.translate(x, fy); ctx.scale(1 / Math.sqrt(st), st);
+    ctx.drawImage(sprite, -r * 1.15, -r * 1.15, r * 2.3, r * 2.3);
+    ctx.restore();
+    const sy2 = y - r * 0.6 + G * Math.max(0, tau - 0.1) ** 2, rs = r * 0.38;   // giọt vệ tinh bắn ra sau
+    ctx.save(); ctx.translate(x + r * 0.2, sy2); ctx.scale(1 / Math.sqrt(1.4), 1.4);
+    ctx.drawImage(sprite, -rs * 1.15, -rs * 1.15, rs * 2.3, rs * 2.3);
+    ctx.restore();
   }
   ctx.restore();
 
