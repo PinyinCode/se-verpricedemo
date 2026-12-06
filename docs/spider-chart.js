@@ -1691,8 +1691,7 @@ function spCrawlTick(now) {
       es.tx = es.edgeDir < 0 ? es.min : es.max;
     }
     es.x = ex + es.dx;
-    // Lật hướng theo dấu, không nội suy scale qua 0: scaleX gần 0 làm con vật co biến mất rồi nhấp nháy khi đi trái.
-    es.fx = (es.fxT || 1) < 0 ? -1 : 1;
+    es.fx += ((es.fxT || 1) - es.fx) * Math.min(1, dt * 7);
     es.phase += dt * (spd > 0 ? 10 + spd * 0.25 : 1.6);
     const moving = spd > 0;
     // nhìn về phía giá hiện tại (lên/xuống)
@@ -2269,8 +2268,6 @@ function startSpiderZigZagPatrol(bars) {
   spider.setAttribute('class', 'sp-shot-spider');
   const _sp_legs = spSpiderParts(spider);
   const legs = _sp_legs.legs, tibs = _sp_legs.tibs;
-
-  // Thân/đầu/mắt được spSpiderParts dựng bằng chính canvasBody() của Volume–RSI.
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
   svg.replaceChildren(patrolTrail, preyGlow, preyCore, preyTag, spider);
 
