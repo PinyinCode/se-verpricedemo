@@ -662,6 +662,12 @@ const SP_MOVES = {
   dogEar:      [560,  [[0, { r: -10 }], [50, { r: 14 }], [100, { r: -10 }]]],
   dogHead:     [4200, [[0, { r: 0 }], [30, { r: 0 }], [38, { r: 12, dy: .35, dx: .2 }], [46, { r: 8, dy: .3 }], [54, { r: 13, dy: .35, dx: .2 }], [62, { r: 0 }], [80, { r: -4 }], [100, { r: 0 }]]],
 
+  // ----- Trực thăng / drone: cánh quạt quay (khung ngắn lặp liên tục) -----
+  rotorTop:   [150, [[0, { sx: 1 }], [50, { sx: .22 }], [100, { sx: 1 }]]],
+  rotorMain:  [200, [[0, { r: 0 }], [50, { r: 60 }], [100, { r: 120 }]]],
+  rotor:      [100, [[0, { r: 0 }], [50, { r: 90 }], [100, { r: 180 }]]],
+  heliLean:   [3000, [[0, { r: 2 }], [50, { r: 5 }], [100, { r: 2 }]]],
+
   // ----- Đại bàng: nhịp vỗ cánh 1,06s (đập xuống nhanh, nâng lên chậm), đầu quét tìm mồi -----
   flapA:    [1060, [[0, { sy: 1.1 }], [35, { sy: -.55, sx: .94 }], [100, { sy: 1.1 }]]],
   eTail:    [1060, [[0, { r: -6, sy: .9 }], [35, { r: 6, sy: 1.15 }], [100, { r: -6, sy: .9 }]]],
@@ -830,26 +836,26 @@ Object.assign(SP_SKINS, {
   ] }),
 
   // Gấu trúc (id 'bear' giữ nguyên để Tự đổi con theo lệnh Bán vẫn hoạt động)
-  bear: spTrade('Gấu trúc', 'Ngồi nhai tre', { gait: 'paws', legW: 2, legColor: '#334155', tib: '#64748b', parts: [
+  bear: spTrade('Gấu trúc', 'Ngồi nhai tre', { gait: 'paws', legW: 2, legColor: '#8b9bb4', tib: '#cbd5e1', parts: [
     [spR(-5.2, -.8, .85), '#f8fafc', '#94a3b8', .3, ['tailWig', -5.2, -.8]],
-    ['M1.4 -.2 C2.8 0 4 .6 4.8 1.4', null, '#1f2937', 1.6, ['pandaArm', 1.4, -.2, 150]],                                                  // tay xa
+    ['M1.4 -.2 C2.8 0 4 .6 4.8 1.4', null, '#7c8ba5', 1.6, ['pandaArm', 1.4, -.2, 150]],                                                  // tay xa
     ['M-5.2 .4 C-5.4 -3.2 -2 -4.2 .6 -3 C2.8 -3 4 -1 3.2 .8 C2.4 2.8 -4.8 3.4 -5.2 .4 Z', '#f1f5f9', '#94a3b8', .3],
-    ['M.2 -3.1 C1.6 -3.2 3.2 -2 3.4 -.4 C3.5 1 3 1.6 2.2 1.9 C2 .4 1.2 -1 .2 -3.1 Z', '#1f2937'],                                           // băng đen quanh vai
+    ['M.2 -3.1 C1.6 -3.2 3.2 -2 3.4 -.4 C3.5 1 3 1.6 2.2 1.9 C2 .4 1.2 -1 .2 -3.1 Z', '#7c8ba5'],                                           // băng đen quanh vai
     [spOval(6.2, -.85, .9, .42), '#fda4af', null, .45, [SP_PH, ['pandaJaw', 5.3, -1.3]]],                                                   // hàm nhai
-    [spR(2.8, -4.4, .9), '#1f2937', null, .45, [SP_PH, ['bearEar', 2.8, -4.4]]],
-    [spR(4.9, -4.5, .9), '#1f2937', null, .45, [SP_PH, ['bearEar', 4.9, -4.5, 200]]],
+    [spR(2.8, -4.4, .9), '#7c8ba5', null, .45, [SP_PH, ['bearEar', 2.8, -4.4]]],
+    [spR(4.9, -4.5, .9), '#7c8ba5', null, .45, [SP_PH, ['bearEar', 4.9, -4.5, 200]]],
     [spR(4.4, -2.6, 2.2), '#f8fafc', '#94a3b8', .3, SP_PH],
-    [spOval(5.1, -3.1, .8, .6), '#1f2937', null, .45, SP_PH],                                                                              // quầng mắt đen
+    [spOval(5.1, -3.1, .8, .6), '#7c8ba5', null, .45, SP_PH],                                                                              // quầng mắt đen
     ...spEye(5.2, -3.2, .36).map(p => [p[0], p[1], null, .45, [SP_PH, ['blinkS', 5.2, -3.2, 300]]]),
     [spOval(6.2, -1.9, 1.2, .95), '#fff7ed', '#e7d3b8', .25, SP_PH],
-    [spR(7.1, -2.2, .42), '#111827', null, .45, SP_PH],
-    ['M6.2 -1.3 Q6.6 -1 7 -1.3', null, '#1f2937', .25, [SP_PH, ['pandaJaw', 5.3, -1.3]]],
+    [spR(7.1, -2.2, .42), '#475569', null, .45, SP_PH],
+    ['M6.2 -1.3 Q6.6 -1 7 -1.3', null, '#7c8ba5', .25, [SP_PH, ['pandaJaw', 5.3, -1.3]]],
     ['M6 -3.5 L6 .9', null, '#4ade80', .9, ['pandaBamboo', 6, .9]],                                                                        // cây tre ngắn dần theo từng miếng cắn
     ['M5.4 -1.5 L6.6 -1.5 M5.4 -.1 L6.6 -.1', null, '#166534', .35, ['pandaBamboo', 6, .9]],
     ['M6 -3.3 C7 -4 8.2 -3.8 8.6 -3.1 C7.8 -2.8 6.8 -2.8 6 -3.3 Z', '#22c55e', null, .45, ['pandaBamboo', 6, .9]],
     [spR(6.7, -.2, .16), '#bbf7d0', null, .45, ['pandaCrumb', 6.7, -.2]], [spR(6.3, -.1, .13), '#bbf7d0', null, .45, ['pandaCrumb', 6.3, -.1, 180]],
-    ['M2 -.4 C3.6 -.2 5 .2 5.8 1.2', null, '#1f2937', 1.8, ['pandaArm', 2, -.4]],                                                           // tay gần cầm tre đưa lên miệng
-    [spR(5.8, 1.2, .75), '#1f2937', null, .45, ['pandaArm', 2, -.4]],
+    ['M2 -.4 C3.6 -.2 5 .2 5.8 1.2', null, '#7c8ba5', 1.8, ['pandaArm', 2, -.4]],                                                           // tay gần cầm tre đưa lên miệng
+    [spR(5.8, 1.2, .75), '#7c8ba5', null, .45, ['pandaArm', 2, -.4]],
   ] }),
 
   monkey: spTrade('Khỉ', 'Nhanh nhẹn, vẫy đuôi', { gait: 'paws', legW: 1.25, legColor: '#78350f', tib: '#fcd9a6', parts: [
@@ -909,6 +915,8 @@ const SP_BODY = {
   cheetah: [['gallop', 0, 3], ['breath', 0, 2]],
   owl: [['owlTilt', 0, 4], ['breathSlow', 0, 2]],
   turtle: [['plod', 0, 3], ['breathSlow', 0, 1]],
+  heli: [['hover', 0, 0], ['buzz', 0, 0]],
+  drone: [['hover', 0, 0], ['buzz', 0, 0]],
   rocket: [['shiver', 0, 0]],
 };
 
@@ -1069,6 +1077,41 @@ Object.assign(SP_SKINS, {
     ['M-5.2 1.8 C-5 -2.6 -2.6 -4.4 -.4 -4.4 C2.2 -4.4 4.2 -2 4.2 1.8 Z', 'B', undefined, .45, ['shellBreath', 0, 1.9]],
     ['M-2.4 -2.8 L.8 -2.8 L2 -.8 L.6 1 L-2.2 1 L-3.6 -.8 Z M-2.4 -2.8 L-3.2 -3.4 M.8 -2.8 L1.8 -3.4 M2 -.8 L3.8 -.6 M-3.6 -.8 L-5 -.4 M.6 1 L1.2 1.8 M-2.2 1 L-2.8 1.8', null, 'rgba(5,13,24,.45)', .4, ['shellBreath', 0, 1.9]],
     [spOval(-.5, 1.9, 4.9, .6), '#fde68a'],
+  ] }),
+
+  // Trực thăng và drone nhìn từ trên xuống, phong cách tương lai / ngoài hành tinh (tím, xanh lục, cyan phát sáng)
+  heli: spTrade('Trực thăng', 'Phi thuyền cánh quạt', { side: false, parts: [
+    ['M-3 -.55 L-9.2 -.35 L-9.2 .35 L-3 .55 Z', 'B'],                                                                           // đuôi
+    ['M-9.6 -2.2 L-8.2 -.3 L-8.2 .3 L-9.6 2.2 Z', '#22d3ee', null, .45],                                                      // cánh ổn định
+    [spR(-9.2, 0, 1.7), 'rgba(167,139,250,.18)', 'rgba(196,181,253,.5)', .3],
+    ['M-9.2 -1.7 L-9.2 1.7', null, '#e9d5ff', .5, ['rotor', -9.2, 0]],                                                          // cánh quạt đuôi
+    [spOval(-.4, -3, 2, .75), '#475569', '#94a3b8', .25], [spOval(-.4, 3, 2, .75), '#475569', '#94a3b8', .25],                   // khoang phụ
+    [spR(1.4, -3, .38), '#a3e635', null, .45, ['twinkle', 1.4, -3]], [spR(1.4, 3, .38), '#a3e635', null, .45, ['twinkle', 1.4, 3, 700]],
+    [spOval(0, 0, 4.6, 2.7), 'B'],                                                                                              // thân phi thuyền
+    ['M-3.4 -1 C-1 -1.8 1 -1.8 3 -1', null, 'rgba(255,255,255,.35)', .3],
+    [spOval(1.9, 0, 2.3, 1.5), 'rgba(103,232,249,.78)', '#a5f3fc', .3],                                                         // buồng lái phát sáng
+    ['M1 -.7 Q2 -1.1 3 -.6', null, 'rgba(255,255,255,.85)', .3, ['twinkle', 2, -.8]],
+    [spR(4.4, 0, .4), '#a3e635', null, .45, ['twinkle', 4.4, 0, 300]],
+    [spR(-.8, 0, 7), 'rgba(167,139,250,.09)', 'rgba(196,181,253,.38)', .3],                                                     // đĩa cánh quạt chính
+    ['M-.8 0 L6.2 0 M-.8 0 L-4.3 -6.06 M-.8 0 L-4.3 6.06', null, 'rgba(233,213,255,.45)', .9, ['rotorMain', -.8, 0, 60]],      // vệt mờ
+    ['M-.8 0 L6.2 0 M-.8 0 L-4.3 -6.06 M-.8 0 L-4.3 6.06', null, '#e9d5ff', .6, ['rotorMain', -.8, 0]],
+    [spR(-.8, 0, 1.05), '#a78bfa', '#f5f3ff', .3, ['twinkle', -.8, 0]],                                                         // lõi trục
+  ] }),
+
+  drone: spTrade('Drone', 'Drone 4 cánh quạt', { side: false, parts: [
+    ['M-3.4 -3.4 L3.4 3.4 M-3.4 3.4 L3.4 -3.4', null, '#64748b', 1.3],                                                         // 4 càng
+    ['M-3.4 -3.4 L3.4 3.4 M-3.4 3.4 L3.4 -3.4', null, '#94a3b8', .4],
+    ...[[-4.9, -4.9, '#f472b6'], [-4.9, 4.9, '#f472b6'], [4.9, -4.9, '#a3e635'], [4.9, 4.9, '#a3e635']].flatMap(([x, y, led], n) => [
+      [spR(x, y, 3), 'rgba(167,139,250,.14)', 'rgba(196,181,253,.55)', .3],
+      ['M' + (x - 2.8) + ' ' + y + ' L' + (x + 2.8) + ' ' + y, null, 'rgba(233,213,255,.45)', .9, ['rotor', x, y, n * 23 + 40]],
+      ['M' + (x - 2.8) + ' ' + y + ' L' + (x + 2.8) + ' ' + y, null, '#f5f3ff', .5, ['rotor', x, y, n * 23]],                    // cánh quạt quay
+      [spR(x, y, .5), led, null, .45, ['twinkle', x, y, n * 300]],
+    ]),
+    [spR(0, 0, 3.7), 'rgba(163,230,53,.18)', '#a3e635', .35],                                                                   // vòng sáng
+    [spR(0, 0, 3), 'B'],
+    [spOval(0, 0, 1.7, 1.2), '#a3e635', '#ecfccb', .25],                                                                        // lõi hình mắt ngoài hành tinh
+    [spOval(.1, 0, .4, 1), '#052e16', null, .45, ['glance', 0, 0]],
+    [spR(2.7, 0, .3), '#22d3ee', null, .45, ['twinkle', 2.7, 0]],
   ] }),
 
   rocket: spTrade('Tên lửa', 'Giá phóng mạnh', { side: false, parts: [
