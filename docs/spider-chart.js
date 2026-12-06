@@ -1674,11 +1674,17 @@ function spCrawlTick(now) {
     if (es.state === 'walk') {
       // Giữ hướng gần nhất khi sát đích; không để Math.sign(0) tự lật nhện sang phải một frame.
       const targetDelta = es.tx - es.dx;
-      if (Math.abs(targetDelta) > 1.5) es.fxT = Math.sign(targetDelta);
-      const dir = es.fxT || es.edgeDir || 1;
+      const dir = Math.abs(targetDelta) > 1.5
+        ? Math.sign(targetDelta)
+        : (es.fxT || es.edgeDir || 1);
       spd = (16 + 14 * Math.max(0, -mood)) * (mood > 0.3 ? 0.7 : 1);
       if (outside) spd = Math.max(spd, 70);   // bò nhanh hơn cho tới khi vào lại vùng
+      const prevDx = es.dx;
       es.dx += dir * Math.min(Math.abs(es.tx - es.dx), spd * dt);
+      // Hướng mặt lấy từ chuyển động thực tế, không lấy từ target/animation.
+      // Khi đang bò, chỉ đổi mặt nếu vị trí thực sự đổi chiều.
+      const actualDx = es.dx - prevDx;
+      if (Math.abs(actualDx) > 0.05) es.fxT = Math.sign(actualDx);
       if (Math.abs(es.tx - es.dx) < 0.6) {
         es.dx = es.tx;
         const reachedEdge = Math.abs(es.dx - es.min) < 1.2 || Math.abs(es.dx - es.max) < 1.2;
@@ -1694,7 +1700,7 @@ function spCrawlTick(now) {
     }
     es.x = ex + es.dx;
     // Lật ngang tức thời theo hướng bò; nội suy scale qua 0 làm thân co/nháy trong ~0.1s.
-    es.fx = es.fxT < 0 ? -1 : 1;
+    es.fx = (es.fxT || es.edgeDir || 1) < 0 ? -1 : 1;
     es.phase += dt * (spd > 0 ? 10 + spd * 0.25 : 1.6);
     const moving = spd > 0;
     // nhìn về phía giá hiện tại (lên/xuống)
