@@ -1418,7 +1418,8 @@ function spDrawTradeSilk() {
         + '<g class="st-axis-label st-' + key + '" data-ticket="' + ticket + '" data-key="' + key + '" transform="translate(' + (ox + host.width - psw / 2).toFixed(1) + ' ' + y1.toFixed(1) + ')"><g class="st-axis-hit-motion"><rect x="' + (-Math.max(30, Math.min(58, psw - 2)) / 2).toFixed(1) + '" y="-8" width="' + Math.max(30, Math.min(58, psw - 2)).toFixed(1) + '" height="16" rx="3"/><text text-anchor="middle" y="3">' + axisText + '</text></g></g>';
     });
     let es = spEntry.get(ticket);
-    if (!es) { es = { dx: 0, tx: 0, fx: 1, fxT: -1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
+    if (!es) { es = { dx: 0, tx: 0, fx: 1, fxT: -1, fxCur: 1, state: 'pause', until: performance.now() + 800, phase: 0, look: 0, seed: Math.random() * 50 }; spEntry.set(ticket, es); }
+    if (!Number.isFinite(es.fxCur)) es.fxCur = es.fx || 1;
     // Entry spider chỉ tuần tra trong 2/3 chiều rộng chart tính từ cạnh phải.
     // Áp dụng theo kích thước thực tế nên vẫn đúng khi điện thoại xoay ngang.
     const leftPatrolX = Math.max(ox + 25, xr - (xr - ox) * (2 / 3));
@@ -1700,7 +1701,10 @@ function spCrawlTick(now) {
     }
     es.x = ex + es.dx;
     // Lật ngang tức thời theo hướng bò; nội suy scale qua 0 làm thân co/nháy trong ~0.1s.
+    // Hướng mục tiêu được nội suy duy nhất tại đây; không để upright watcher lật chồng.
     es.fx = (es.fxT || es.edgeDir || 1) < 0 ? -1 : 1;
+    es.fxCur += (es.fx - es.fxCur) * (1 - Math.exp(-dt / 0.09));
+    if (Math.abs(es.fx - es.fxCur) < 0.002) es.fxCur = es.fx;
     es.phase += dt * (spd > 0 ? 10 + spd * 0.25 : 1.6);
     const moving = spd > 0;
     // nhìn về phía giá hiện tại (lên/xuống)
@@ -1731,7 +1735,7 @@ function spCrawlTick(now) {
       anchorGeo.entryX = anchorX;
       anchorGeo.entryY = anchorY;
     }
-    body.setAttribute('transform', 'rotate(' + (lookAng * Math.sign(es.fx || 1) * 57.3).toFixed(1) + ') scale(' + (1.5 * es.fx * breathe).toFixed(3) + ' ' + (1.5 * breathe).toFixed(3) + ')');
+    body.setAttribute('transform', 'rotate(' + (lookAng * Math.sign(es.fxCur || 1) * 57.3).toFixed(1) + ') scale(' + (1.5 * es.fxCur * breathe).toFixed(3) + ' ' + (1.5 * breathe).toFixed(3) + ')');
     if (!es.legs || !es.legs[0] || !es.legs[0].isConnected) {
       es.legs = [...body.querySelectorAll('.sp-fem')]; es.tibs = [...body.querySelectorAll('.sp-tibx')];
     }
