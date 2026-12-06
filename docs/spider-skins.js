@@ -641,6 +641,27 @@ const SP_MOVES = {
   bearEar:   [2900, [[0, {}], [60, {}], [66, { r: -18 }], [72, { r: 6 }], [100, {}]]],
   tailWig:   [900,  [[0, { r: -12 }], [50, { r: 12 }], [100, { r: -12 }]]],
 
+  // ----- Gấu trúc: chu kỳ 7s = lạch bạch đánh hơi -> ngồi thẳng cầm tre -> nhai rôm rốp (tre ngắn dần) -> đặt xuống, lắc đầu -----
+  pandaBody:   [7000, [[0, {}], [18, {}], [26, { r: -6, dy: -.35 }], [80, { r: -6, dy: -.35 }], [88, {}], [100, {}]]],
+  pandaHead:   [7000, [[0, { r: 4 }], [18, { r: 7, dy: .25 }], [26, { r: -4 }], [38, { r: -8 }], [50, { r: -3 }], [62, { r: -8 }], [74, { r: -3 }], [80, { r: -4 }],
+    [84, { r: 8 }], [87, { r: -6 }], [90, { r: 6 }], [93, { r: -2 }], [100, { r: 4 }]]],
+  pandaArm:    [7000, [[0, { r: -4 }], [18, { r: -4 }], [26, { r: -38 }], [80, { r: -38 }], [88, { r: -4 }], [100, { r: -4 }]]],
+  pandaBamboo: [7000, [[0, { o: 0, sy: 1 }], [20, { o: 0, sy: 1 }], [26, { o: 1, sy: 1 }], [34, { o: 1, sy: .86 }], [44, { o: 1, sy: .86 }], [48, { o: 1, sy: .72 }], [58, { o: 1, sy: .72 }],
+    [62, { o: 1, sy: .58 }], [72, { o: 1, sy: .58 }], [76, { o: 1, sy: .44 }], [80, { o: 1, sy: .44 }], [86, { o: 0, sy: .44 }], [100, { o: 0, sy: 1 }]]],
+  waddle:      [1100, [[0, { r: -2.2, dy: .1 }], [50, { r: 2.2, dy: -.12 }], [100, { r: -2.2, dy: .1 }]]],
+
+  // ----- Khỉ: đuôi vẫy liên tục khi đi (hai đốt trễ pha như roi), thỉnh thoảng gãi đầu -----
+  monkeyTail:  [800,  [[0, { r: -22 }], [50, { r: 22 }], [100, { r: -22 }]]],
+  monkeyTail2: [800,  [[0, { r: -30 }], [50, { r: 30 }], [100, { r: -30 }]]],
+  monkeyArm:   [6000, [[0, { r: 0 }], [52, { r: 0 }], [58, { r: -92 }], [62, { r: -100 }], [66, { r: -84 }], [70, { r: -100 }], [74, { r: -84 }], [78, { r: -96 }], [84, { r: 0 }], [100, { r: 0 }]]],
+  monkeyHead:  [6000, [[0, { r: 2 }], [52, { r: 2 }], [58, { r: -7 }], [78, { r: -7 }], [84, { r: 2 }], [100, { r: 2 }]]],
+  bounce:      [560,  [[0, { dy: .1, r: -1.5 }], [50, { dy: -.3, r: 1.5 }], [100, { dy: .1, r: -1.5 }]]],
+
+  // ----- Chó: vẫy đuôi nhanh, tai bật theo bước chạy, thè lưỡi thở, cúi đánh hơi -----
+  dogTail:     [260,  [[0, { r: -26 }], [50, { r: 26 }], [100, { r: -26 }]]],
+  dogEar:      [560,  [[0, { r: -10 }], [50, { r: 14 }], [100, { r: -10 }]]],
+  dogHead:     [4200, [[0, { r: 0 }], [30, { r: 0 }], [38, { r: 12, dy: .35, dx: .2 }], [46, { r: 8, dy: .3 }], [54, { r: 13, dy: .35, dx: .2 }], [62, { r: 0 }], [80, { r: -4 }], [100, { r: 0 }]]],
+
   // ----- Đại bàng: nhịp vỗ cánh 1,06s (đập xuống nhanh, nâng lên chậm), đầu quét tìm mồi -----
   flapA:    [1060, [[0, { sy: 1.1 }], [35, { sy: -.55, sx: .94 }], [100, { sy: 1.1 }]]],
   eTail:    [1060, [[0, { r: -6, sy: .9 }], [35, { r: 6, sy: 1.15 }], [100, { r: -6, sy: .9 }]]],
@@ -691,6 +712,18 @@ const SP_MOVES = {
   spark:     [500,  [[0, { o: 1 }], [100, { dx: -5, dy: 1, o: 0 }]]],
   smoke:     [900,  [[0, { o: .5, sx: .4, sy: .4 }], [100, { dx: -4, sx: 2.2, sy: 2.2, o: 0 }]]],
 };
+
+// Khung nhai/rơi vụn của gấu trúc sinh bằng vòng lặp (lặp đều trong lúc cầm tre)
+(function () {
+  const jaw = [[0, {}]];
+  for (let s = 27; s < 79; s += 4) jaw.push([s, {}], [s + 2, { r: 16 }]);
+  jaw.push([80, {}], [100, {}]);
+  SP_MOVES.pandaJaw = [7000, jaw];
+  const crumb = [[0, { o: 0 }]];
+  for (let s = 30; s < 78; s += 10) crumb.push([s, { o: 0 }], [s + 1, { o: 1 }], [s + 8, { dy: 2.6, dx: .5, o: 0 }]);
+  crumb.push([100, { o: 0 }]);
+  SP_MOVES.pandaCrumb = [7000, crumb];
+})();
 
 // ---------- Bộ nội suy canvas ----------
 const spMoveList = m => (m && typeof m[0] === 'string') ? [m] : (m || []);
@@ -761,7 +794,7 @@ function spTrade(name, desc, o) {
   const parts = o.parts.map(spNormPart);
   return {
     name, desc, gait: o.gait || 'none', side: o.side !== false,
-    leg: { width: o.legW || 1, tibWidth: (o.legW || 1) * 0.85, tib: o.tib || '#e2e8f0', joint: 'none' },
+    leg: { width: o.legW || 1, tibWidth: (o.legW || 1) * 0.85, tib: o.tib || '#e2e8f0', joint: 'none', color: o.legColor },
     canvasBody(ctx, color, t) { parts.forEach(p => spPartCtx(ctx, p, color, t)); },
     svgBody(opt) { return parts.map(p => spPartSvg(p, opt)).join(''); },
   };
@@ -769,6 +802,7 @@ function spTrade(name, desc, o) {
 
 // ---------- Bò tót và Gấu vẽ lại với nhiều chuyển động chồng nhau ----------
 const SP_BH = ['bullHead', 3, -1.5], SP_BR = ['bearHead', 3.4, -1.4];
+const SP_PH = ['pandaHead', 3.4, -1.4], SP_MH = ['monkeyHead', 3.4, -1.4], SP_DH = ['dogHead', 3.4, -1.2];
 const SP_DUSTC = 'rgba(214,194,160,.75)', SP_STEAMC = 'rgba(226,240,255,.8)';
 Object.assign(SP_SKINS, {
   bull: spTrade('Bò tót', 'Thị trường tăng', { gait: 'paws', legW: 1.6, tib: '#475569', parts: [
@@ -795,29 +829,59 @@ Object.assign(SP_SKINS, {
     [spR(4, -4.6, .16), '#111827', null, .45, [['flyShow', 0, 0], ['flyOrbit', 4, -4.6]]],                                              // con ruồi bay quanh đầu
   ] }),
 
-  bear: spTrade('Gấu', 'Thị trường giảm', { gait: 'paws', legW: 2, tib: '#a8a29e', parts: [
-    [spR(-5.2, -.8, .9), 'B', undefined, .45, ['tailWig', -5.2, -.8]],
-    ['M1.4 -.2 C2.8 0 4 .6 4.8 1.4', null, 'B', 1.5, ['bearArm', 1.4, -.2, 6160]],                                                       // tay xa vồ sau tay gần
-    [spR(-3, -3.6, .18), '#a8a29e', null, .45, ['furBit', -3, -3.6]], [spR(-.8, -3.9, .16), '#a8a29e', null, .45, ['furBit', -.8, -3.9, 200]],
-    [spR(1.2, -3.4, .18), '#a8a29e', null, .45, ['furBit', 1.2, -3.4, 400]],                                                              // lông bay khi giũ mình
-    ['M-5.2 .4 C-5.4 -3.2 -2 -4.2 .6 -3 C2.8 -3 4 -1 3.2 .8 C2.4 2.8 -4.8 3.4 -5.2 .4 Z', 'B'],
-    [spOval(6.2, -.75, .95, .45), '#d9c3a3', null, .45, [SP_BR, ['jaw', 5.3, -1.2]]],
-    [spR(2.8, -4.4, .85), 'B', undefined, .45, [SP_BR, ['bearEar', 2.8, -4.4]]],
-    [spR(4.9, -4.5, .85), 'B', undefined, .45, [SP_BR, ['bearEar', 4.9, -4.5, 200]]],
-    [spR(4.4, -2.6, 2.2), 'B', undefined, .45, SP_BR],
-    [spOval(6.3, -1.05, .9, .4), '#7f1d1d', null, .45, [SP_BR, ['growl', 6.3, -1.05]]],
-    ['M5.8 -1 L6 -.5 L6.3 -1 M6.5 -1 L6.7 -.5 L7 -1.05', null, '#f8fafc', .3, [SP_BR, ['growl', 6.3, -1.05]]],
-    ['M6.6 -.4 L6.5 .6', null, '#e0f2fe', .3, [SP_BR, ['drool', 6.6, -.4]]],                                                              // nước dãi chảy khi gầm
-    [spOval(6.2, -1.9, 1.2, .95), '#e7d3b8', null, .45, SP_BR],
-    [spR(7.1, -2.2, .42), '#1f2937', null, .45, [SP_BR, ['sniff', 7.1, -2.2]]],
-    ...spEye(5, -3.2, .45).map(p => [p[0], p[1], null, .45, [SP_BR, ['blinkS', 5, -3.2, 300], ['squint', 5, -3.2]]]),
-    ['M8.2 -3 Q9.8 -1.6 8.2 -.2', null, 'rgba(255,255,255,.75)', .35, [SP_BR, ['roarWave', 8, -1.6]]],                                    // sóng âm tiếng gầm
-    ['M8.2 -3 Q9.8 -1.6 8.2 -.2', null, 'rgba(255,255,255,.75)', .35, [SP_BR, ['roarWave', 8, -1.6, 6700]]],
-    ['M9 -3.6 Q11 -1.6 9 .4', null, 'rgba(255,255,255,.6)', .3, [SP_BR, ['roarWave', 8, -1.6, 6400]]],
-    [spR(7.7, -1.5, .4), 'rgba(226,240,255,.5)', null, .45, [SP_BR, ['breathCloud', 7.7, -1.5]]],                                         // hơi thở trắng
-    [spR(7.9, -1.2, .35), 'rgba(226,240,255,.5)', null, .45, [SP_BR, ['breathCloud2', 7.9, -1.2]]],
-    ['M2 -.4 C3.6 -.2 5 .2 5.8 1.2', null, 'B', 1.7, ['bearArm', 2, -.4]],
-    ['M5.7 .8 L7 1 M5.7 1.3 L6.8 1.9 M5.4 1.6 L6.1 2.7', null, '#f8fafc', .3, ['bearArm', 2, -.4]],
+  // Gấu trúc (id 'bear' giữ nguyên để Tự đổi con theo lệnh Bán vẫn hoạt động)
+  bear: spTrade('Gấu trúc', 'Ngồi nhai tre', { gait: 'paws', legW: 2, legColor: '#334155', tib: '#64748b', parts: [
+    [spR(-5.2, -.8, .85), '#f8fafc', '#94a3b8', .3, ['tailWig', -5.2, -.8]],
+    ['M1.4 -.2 C2.8 0 4 .6 4.8 1.4', null, '#1f2937', 1.6, ['pandaArm', 1.4, -.2, 150]],                                                  // tay xa
+    ['M-5.2 .4 C-5.4 -3.2 -2 -4.2 .6 -3 C2.8 -3 4 -1 3.2 .8 C2.4 2.8 -4.8 3.4 -5.2 .4 Z', '#f1f5f9', '#94a3b8', .3],
+    ['M.2 -3.1 C1.6 -3.2 3.2 -2 3.4 -.4 C3.5 1 3 1.6 2.2 1.9 C2 .4 1.2 -1 .2 -3.1 Z', '#1f2937'],                                           // băng đen quanh vai
+    [spOval(6.2, -.85, .9, .42), '#fda4af', null, .45, [SP_PH, ['pandaJaw', 5.3, -1.3]]],                                                   // hàm nhai
+    [spR(2.8, -4.4, .9), '#1f2937', null, .45, [SP_PH, ['bearEar', 2.8, -4.4]]],
+    [spR(4.9, -4.5, .9), '#1f2937', null, .45, [SP_PH, ['bearEar', 4.9, -4.5, 200]]],
+    [spR(4.4, -2.6, 2.2), '#f8fafc', '#94a3b8', .3, SP_PH],
+    [spOval(5.1, -3.1, .8, .6), '#1f2937', null, .45, SP_PH],                                                                              // quầng mắt đen
+    ...spEye(5.2, -3.2, .36).map(p => [p[0], p[1], null, .45, [SP_PH, ['blinkS', 5.2, -3.2, 300]]]),
+    [spOval(6.2, -1.9, 1.2, .95), '#fff7ed', '#e7d3b8', .25, SP_PH],
+    [spR(7.1, -2.2, .42), '#111827', null, .45, SP_PH],
+    ['M6.2 -1.3 Q6.6 -1 7 -1.3', null, '#1f2937', .25, [SP_PH, ['pandaJaw', 5.3, -1.3]]],
+    ['M6 -3.5 L6 .9', null, '#4ade80', .9, ['pandaBamboo', 6, .9]],                                                                        // cây tre ngắn dần theo từng miếng cắn
+    ['M5.4 -1.5 L6.6 -1.5 M5.4 -.1 L6.6 -.1', null, '#166534', .35, ['pandaBamboo', 6, .9]],
+    ['M6 -3.3 C7 -4 8.2 -3.8 8.6 -3.1 C7.8 -2.8 6.8 -2.8 6 -3.3 Z', '#22c55e', null, .45, ['pandaBamboo', 6, .9]],
+    [spR(6.7, -.2, .16), '#bbf7d0', null, .45, ['pandaCrumb', 6.7, -.2]], [spR(6.3, -.1, .13), '#bbf7d0', null, .45, ['pandaCrumb', 6.3, -.1, 180]],
+    ['M2 -.4 C3.6 -.2 5 .2 5.8 1.2', null, '#1f2937', 1.8, ['pandaArm', 2, -.4]],                                                           // tay gần cầm tre đưa lên miệng
+    [spR(5.8, 1.2, .75), '#1f2937', null, .45, ['pandaArm', 2, -.4]],
+  ] }),
+
+  monkey: spTrade('Khỉ', 'Nhanh nhẹn, vẫy đuôi', { gait: 'paws', legW: 1.25, legColor: '#78350f', tib: '#fcd9a6', parts: [
+    ['M-4.4 -.2 C-6.2 -.8 -7.2 -2.2 -7.6 -3.8', null, '#a16207', 1.2, [['monkeyTail', -4.4, -.2]]],                                        // đuôi đốt 1 vẫy khi đi
+    ['M-7.6 -3.8 C-8 -5.2 -7 -6.4 -5.8 -6.3', null, '#a16207', 1.05, [['monkeyTail', -4.4, -.2], ['monkeyTail2', -7.6, -3.8, 220]]],        // đốt 2 trễ pha như roi
+    [spR(-5.8, -6.3, .5), '#78350f', null, .45, [['monkeyTail', -4.4, -.2], ['monkeyTail2', -7.6, -3.8, 220]]],
+    ['M1.6 -.4 C2.6 .4 3.4 1 3.8 2', null, '#78350f', 1.3],                                                                                // tay xa
+    ['M-4.6 .6 C-4.8 -2.6 -2.4 -3.6 -.4 -3 C1.8 -3.2 3.4 -1.8 3 .4 C2.6 2.4 -4.2 3 -4.6 .6 Z', '#a16207', '#78350f', .3],
+    [spOval(.4, .8, 2, 1.2), '#fcd9a6'],
+    [spR(3, -2.5, .85), '#fcd9a6', '#78350f', .3, [SP_MH, ['bearEar', 3, -2.5]]],                                                           // tai
+    [spR(4.2, -2.4, 1.9), '#a16207', '#78350f', .3, SP_MH],
+    [spOval(5.1, -2.1, 1.35, 1.1), '#fcd9a6', null, .45, SP_MH],
+    ...spEye(5.3, -2.9, .4).map(p => [p[0], p[1], null, .45, [SP_MH, ['blinkS', 5.3, -2.9, 500]]]),
+    ['M4.7 -3.5 L5.9 -3.3', null, '#78350f', .3, SP_MH],
+    [spR(6.2, -2.2, .22), '#78350f', null, .45, SP_MH],
+    ['M5.4 -1.3 Q6.2 -.9 6.7 -1.5', null, '#78350f', .3, SP_MH],
+    ['M1.6 -.4 C2.8 .2 3.8 .8 4.4 1.8', null, '#78350f', 1.4, ['monkeyArm', 1.6, -.4]],                                                    // tay gần gãi đầu
+    [spR(4.5, 1.9, .55), '#78350f', null, .45, ['monkeyArm', 1.6, -.4]],
+  ] }),
+
+  dog: spTrade('Chó', 'Vẫy đuôi theo giá', { gait: 'paws', legW: 1.3, legColor: '#c28a50', tib: '#fef3c7', parts: [
+    ['M-4.6 -.8 C-5.8 -1.6 -6.4 -2.8 -6.6 -4.2', null, '#d6a066', 1.5, ['dogTail', -4.6, -.8]],                                            // đuôi vẫy nhanh
+    ['M-4.8 .4 C-5 -2.4 -2.6 -2.8 -.6 -2.6 C1 -3.4 3 -2.6 3.4 -1 C3.8 1.6 1.4 2.4 -1 2 C-3.6 2.6 -4.7 2 -4.8 .4 Z', '#d6a066', '#a8703a', .3],
+    [spOval(-1.4, -1.6, 1.9, 1), '#a8703a'],
+    [spOval(6, -1.2, 1.35, .85), '#fef3c7', null, .45, SP_DH],
+    ['M5.8 -.7 Q6.2 .9 6.7 -.6 Z', '#fb7185', null, .45, [SP_DH, ['pant', 6.2, -.7]]],                                                       // lưỡi thè thở
+    [spOval(4.4, -1.9, 1.8, 1.6), '#d6a066', '#a8703a', .3, SP_DH],
+    [spOval(6, -1.4, 1.35, .85), '#fef3c7', null, .45, SP_DH],
+    [spR(7.2, -1.9, .45), '#111827', null, .45, SP_DH],
+    ...spEye(5.1, -2.5, .4).map(p => [p[0], p[1], null, .45, [SP_DH, ['blinkS', 5.1, -2.5, 700]]]),
+    ['M4.4 -3.2 L5.6 -2.9', null, '#7c4a1d', .3, SP_DH],
+    ['M3.4 -3.2 C1.8 -3.2 1.2 -1 2.4 .3 C3.4 -.4 3.8 -1.6 3.8 -2.6 Z', '#7c4a1d', null, .45, [SP_DH, ['dogEar', 3.4, -3]]],                 // tai cụp bật theo bước chạy
   ] }),
 });
 
@@ -836,7 +900,9 @@ const SP_BODY = {
   dragonfly: [['hover', 0, 0], ['dart', 0, 0, 900]],
   crane: [['cranePitch', 0, 0]],
   bull: [['bullBody', -1, 3.5], ['trot', 0, 3], ['breathSlow', 0, 2]],
-  bear: [['bearBody', -3, 3.5], ['plod', 0, 3], ['breathSlow', 0, 2]],
+  bear: [['pandaBody', -3, 3.5], ['waddle', 0, 3], ['breathSlow', 0, 2]],
+  monkey: [['bounce', 0, 3], ['breath', 0, 2]],
+  dog: [['trot', 0, 3], ['breath', 0, 2]],
   eagle: [['glide', 0, 0]],
   shark: [['swim', 4, 0]],
   whale: [['whaleRoll', 0, 0], ['swim', 5, 0]],
@@ -1022,6 +1088,8 @@ const SP_PHASE_FN = {
   bull: (k, s, p) => p + (k ? Math.PI : 0) + (s > 0 ? 0 : Math.PI),          // chạy nước kiệu: chân chéo cùng pha
   bear: (k, s, p) => p + (k ? Math.PI * .5 : 0) + (s > 0 ? 0 : Math.PI),     // bước lệch nhịp nặng nề
   turtle: (k, s, p) => p + (k ? Math.PI : 0) + (s > 0 ? 0 : Math.PI),
+  dog: (k, s, p) => p + (k ? Math.PI : 0) + (s > 0 ? 0 : Math.PI),
+  monkey: (k, s, p) => p + (k ? Math.PI * .8 : 0) + (s > 0 ? 0 : Math.PI),
 };
 function spLegPhase(skinId, k, side, phase) {
   const id = skinId || spActiveSkinId();
@@ -1086,7 +1154,7 @@ function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0,
       if (!raw) continue;
       // curl: co chân về phía gốc
       const [hx, hy, mx, my, kx, ky, fx, fy] = raw.map((v, n) => raw[n % 2] + (v - raw[n % 2]) * ls);
-      ctx.strokeStyle = color; ctx.lineWidth = L.width;
+      ctx.strokeStyle = L.color || color; ctx.lineWidth = L.width;
       ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(mx, my); ctx.lineTo(kx, ky); ctx.stroke();
       ctx.strokeStyle = L.tib; ctx.lineWidth = L.tibWidth;
       ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();
@@ -1229,7 +1297,7 @@ function spSkinCss() {
     + 'html[data-sp-skin="bee"] #spiderScanner .spider:after{background:#1f2937;box-shadow:0 0 6px #fde047}html[data-sp-skin="bee"] #spiderScanner .sp-legs i{background:#fde047;height:1px}'
     // Độ dày chân + cánh bay của từng loài
     + Object.entries(SP_SKINS).filter(([, v]) => v.gait).map(([id, v]) =>
-      'html[data-sp-skin="' + id + '"] :is(.sp-shot-legs,.sp-fem){stroke-width:' + (v.leg.width * SP_SVG_LEG).toFixed(2) + '!important}'
+      'html[data-sp-skin="' + id + '"] :is(.sp-shot-legs,.sp-fem){' + (v.leg.color ? 'stroke:' + v.leg.color + '!important;' : '') + 'stroke-width:' + (v.leg.width * SP_SVG_LEG).toFixed(2) + '!important}'
       + 'html[data-sp-skin="' + id + '"] .sp-tibx{stroke:' + v.leg.tib + ';stroke-width:' + (v.leg.tibWidth * SP_SVG_LEG).toFixed(2) + '}'
       + 'html[data-sp-skin="' + id + '"] #spiderScanner .sp-legs{display:none}').join('')
     + '.sp-bwL2{animation:spBwL2 .09s linear infinite alternate}.sp-bwR2{animation:spBwR2 .09s linear infinite alternate}'
