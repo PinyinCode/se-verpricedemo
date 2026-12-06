@@ -1445,7 +1445,7 @@ function spDrawTradeSilk() {
     const profitV = Number(p.profit);
     const profitTag = Number.isFinite(profitV)
       ? '<text class="st-profit" y="-30" text-anchor="middle" pointer-events="none" style="font:900 10px system-ui,sans-serif;paint-order:stroke;stroke:rgba(5,13,24,.96);stroke-width:3.5px;fill:' + (profitV > 0.004 ? '#86efac' : profitV < -0.004 ? '#fda4af' : '#e2e8f0') + '">' + (profitV > 0.004 ? '+' : profitV < -0.004 ? '−' : '') + Math.abs(profitV).toFixed(2) + '</text>' : '';
-    html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-drag-orb" pointer-events="none"><circle class="st-drag-orb-core" r="4.2"/><circle class="st-drag-orb-ring" r="9"/><path class="st-drag-orb-tail" d="M-13 0 Q0 -5 13 0"/></g><g class="st-sp-body" transform="scale(1.5)"' + '>' + (spEnsureSpiderAssets(), spSpiderMarkup({ legStroke: '#bfdbfe', abdFill: '#60a5fa', headFill: '#93c5fd' })) + '</g>' + profitTag + lotTag + '</g>';
+    html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-drag-orb" pointer-events="none"><circle class="st-drag-orb-core" r="4.2"/><circle class="st-drag-orb-ring" r="9"/><path class="st-drag-orb-tail" d="M-13 0 Q0 -5 13 0"/></g>' + profitTag + lotTag + '</g>';
   });
   svg.innerHTML = html;
   spGeo = geo;
@@ -1482,7 +1482,6 @@ function spEnsureDragAnimationStyle() {
     #spiderTradeFx .st-spider .st-drag-orb-core { fill:#bfdbfe; stroke:#eff6ff; stroke-width:1.2; filter:drop-shadow(0 0 5px rgba(96,165,250,.95)); }
     #spiderTradeFx .st-spider .st-drag-orb-ring { fill:none; stroke:#93c5fd; stroke-width:1.5; stroke-dasharray:7 4; transform-origin:0 0; }
     #spiderTradeFx .st-spider .st-drag-orb-tail { fill:none; stroke:#60a5fa; stroke-width:1.4; stroke-linecap:round; stroke-dasharray:3 3; }
-    #spiderTradeFx .st-spider.st-drag-animation .st-sp-body { opacity:0; }
     #spiderTradeFx .st-spider.st-drag-animation .st-drag-orb { opacity:1; animation:stDragOrbFloat .72s ease-in-out infinite alternate; }
     #spiderTradeFx .st-spider.st-drag-animation .st-drag-orb-ring { animation:stDragOrbSpin 1.15s linear infinite; }
     #spiderTradeFx .st-spider.st-drag-animation .st-halo { opacity:.95; animation:stDragOrbPulse .8s ease-in-out infinite alternate; }
@@ -1580,6 +1579,7 @@ function spCrawlStop() {
   if (spCrawl.raf) cancelAnimationFrame(spCrawl.raf);
   spCrawl.raf = 0;
   if (spCrawl.svg) { spCrawl.svg.remove(); spCrawl.svg = null; }
+  document.getElementById('spiderEntryCanvas')?.remove();
   spCrawl.map.clear();
 }
 function spCrawlStart() {
@@ -1648,12 +1648,13 @@ function spCrawlTick(now) {
   spGeo.forEach(g => { if (!byTicket.has(g.ticket)) byTicket.set(g.ticket, []); byTicket.get(g.ticket).push(g); });
   if (!byTicket.size) spiderTradeSharedLink = { active:false, symbol:'', phase:'idle', progress:0, prey:'' };
   // ===== Nhện entry: tuần tra ngang đường Entry, nghỉ, nhìn giá, vẫy chân =====
+  const entryDrawItems = [];
   for (const ticket of byTicket.keys()) {
     const es = spEntry.get(ticket);
     const node = es && document.querySelector('#spiderTradeFx .st-spider[data-ticket="' + ticket + '"]');
     if (!node || node.classList.contains('st-drag-source')) continue;
     const body = node.querySelector('.st-sp-body');
-    if (!body) continue;
+    if (!node) continue;
     // Khi người dùng kéo chart/thang giá, đổi nhện thành lõi năng lượng chuyển động;
     // khi thả tay, bỏ class để hiện lại đúng hình nhện và animation chân.
     node.classList.toggle('st-drag-animation', spChartDragPointerId != null);
@@ -1736,35 +1737,50 @@ function spCrawlTick(now) {
       anchorGeo.entryX = anchorX;
       anchorGeo.entryY = anchorY;
     }
-    // Entry áp dụng nguyên tắc của spDrawMiniSpider: lấy hướng từ ma trận
-    // thực tế, vùng cos gần 0 giữ hướng cũ, đổi hướng sau 450ms.
-    const heading = es.fx < 0 ? Math.PI : 0;
-    body.setAttribute('transform', 'rotate(' + ((heading + lookAng) * 57.3).toFixed(1) + ') scale(' + (1.5 * breathe).toFixed(3) + ')');
-    const upright = body.querySelector('.sp-upright');
-    if (upright) {
-      const m = body.getScreenCTM();
-      if (m) {
-        const c = m.a / (Math.hypot(m.a, m.b) || 1);
-        const want = c < -0.4 ? -1 : c > 0.4 ? 1 : es.face;
-        if (want !== es.face && nowT - es.faceAt > 450) {
-          es.face = want;
-          es.faceAt = nowT;
-        }
-        const n = spUprightMatrix(m, es.face);
-        if (n) upright.setAttribute('transform', 'matrix(' + n.map(v => v.toFixed(4)).join(' ') + ' 0 0)');
-      }
-    }
-    if (!es.legs || !es.legs[0] || !es.legs[0].isConnected) {
-      es.legs = [...body.querySelectorAll('.sp-fem')]; es.tibs = [...body.querySelectorAll('.sp-tibx')];
-    }
-    if (es.legs.length === 8) {
-      spSvgLegs(es.legs, es.tibs, es.phase, moving ? 0.5 : 0.1, moving);
-      if (rest) { // vẫy cặp chân trước
-        [0, 4].forEach(i => { const side = i < 4 ? 1 : -1; const gg = spLegGeom(0, side, -0.9 + rest, 0); es.legs[i].setAttribute('d', 'M' + gg[0] + ' ' + gg[1] + ' L' + gg[2].toFixed(2) + ' ' + gg[3].toFixed(2) + ' L' + gg[4].toFixed(2) + ' ' + gg[5].toFixed(2)); es.tibs[i].setAttribute('d', 'M' + gg[4].toFixed(2) + ' ' + gg[5].toFixed(2) + ' L' + gg[6].toFixed(2) + ' ' + gg[7].toFixed(2)); });
-      }
-    }
-    body.style.filter = mood > 0.3 ? 'drop-shadow(0 0 3px rgba(253,230,138,.8))' : mood < -0.3 ? 'drop-shadow(0 0 3px rgba(251,113,133,.8))' : 'drop-shadow(0 1px 1.5px rgba(0,0,0,.4))';
+    // Ghi vị trí và hướng thực tế; bộ vẽ dùng chung tự xử lý hướng/lật như Pivot và Volume–RSI.
+    entryDrawItems.push({
+      x:ex + es.dx,
+      y:ey + bob,
+      heading:(es.fxT || es.edgeDir || 1) < 0 ? Math.PI : 0,
+      phase:es.phase,
+      moving,
+      dragging:node.classList.contains('st-drag-animation'),
+      mood
+    });
   }
+  // Canvas riêng cho hình nhện Entry: dùng đúng spDrawMiniSpider như Pivot/Volume–RSI.
+  let entryCanvas = document.getElementById('spiderEntryCanvas');
+  if (!entryCanvas || !entryCanvas.isConnected) {
+    entryCanvas = document.createElement('canvas');
+    entryCanvas.id = 'spiderEntryCanvas';
+    entryCanvas.setAttribute('aria-hidden', 'true');
+    entryCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:17;pointer-events:none;overflow:visible';
+    stage.appendChild(entryCanvas);
+  }
+  const entryW = Math.max(1, stage.clientWidth), entryH = Math.max(1, stage.clientHeight);
+  const entryDpr = Math.min(2, window.devicePixelRatio || 1);
+  if (entryCanvas.width !== Math.round(entryW * entryDpr) || entryCanvas.height !== Math.round(entryH * entryDpr)) {
+    entryCanvas.width = Math.round(entryW * entryDpr);
+    entryCanvas.height = Math.round(entryH * entryDpr);
+  }
+  const entryCtx = entryCanvas.getContext('2d');
+  if (entryCtx) {
+    entryCtx.setTransform(entryDpr, 0, 0, entryDpr, 0, 0);
+    entryCtx.clearRect(0, 0, entryW, entryH);
+    if (!activeRealDragItem) entryDrawItems.forEach(item => {
+      if (item.dragging) return; // khi kéo chart, SVG lõi năng lượng thay hình nhện
+      entryCtx.save();
+      if (item.mood > 0.3) { entryCtx.shadowColor = 'rgba(253,230,138,.8)'; entryCtx.shadowBlur = 4; }
+      else if (item.mood < -0.3) { entryCtx.shadowColor = 'rgba(251,113,133,.8)'; entryCtx.shadowBlur = 4; }
+      const bob = item.moving ? Math.abs(Math.sin(item.phase)) * -0.8 : Math.sin(now / 700) * 0.5;
+      const breathe = 1 + 0.04 * Math.sin(now / 450);
+      entryCtx.translate(item.x, item.y);
+      entryCtx.scale(breathe, breathe);
+      spDrawMiniSpider(entryCtx, 0, bob, 7.8 * spSize(), '#60a5fa', item.phase, item.heading);
+      entryCtx.restore();
+    });
+  }
+
   for (const [ticket, list] of byTicket) {
     let c = spCrawl.map.get(ticket);
     if (!c) { c = spCrawlMake(svg, ticket); spCrawl.map.set(ticket, c); }
