@@ -1732,7 +1732,7 @@ function spCrawlTick(now) {
         [0, 4].forEach(i => { const side = i < 4 ? 1 : -1; const gg = spLegGeom(0, side, -0.9 + rest, 0); es.legs[i].setAttribute('d', 'M' + gg[0] + ' ' + gg[1] + ' L' + gg[2].toFixed(2) + ' ' + gg[3].toFixed(2) + ' L' + gg[4].toFixed(2) + ' ' + gg[5].toFixed(2)); es.tibs[i].setAttribute('d', 'M' + gg[4].toFixed(2) + ' ' + gg[5].toFixed(2) + ' L' + gg[6].toFixed(2) + ' ' + gg[7].toFixed(2)); });
       }
     }
-    body.style.filter = mood > 0.3 ? 'drop-shadow(0 0 5px rgba(253,230,138,.95))' : mood < -0.3 ? 'drop-shadow(0 0 5px rgba(251,113,133,.95))' : 'drop-shadow(0 1px 2px rgba(0,0,0,.5))';
+    body.style.filter = mood > 0.3 ? 'drop-shadow(0 0 3px rgba(253,230,138,.8))' : mood < -0.3 ? 'drop-shadow(0 0 3px rgba(251,113,133,.8))' : 'drop-shadow(0 1px 1.5px rgba(0,0,0,.4))';
   }
   for (const [ticket, list] of byTicket) {
     let c = spCrawl.map.get(ticket);

@@ -10,6 +10,7 @@
  */
 const SP_LEG_X = [2.4, 0.9, -0.7, -2.2], SP_LEG_B = [-0.75, -0.3, 0.2, 0.65];
 const SP_OPT_KEY = 'spiderOptions';
+const SP_SVG_LINE = 0.55, SP_SVG_LEG = 0.7;   // hệ số làm mảnh nét SVG (1 = như cũ)
 const spOptions = (() => {
   const base = { skin: 'classic', fx: true, auto: false, size: 1 };
   try { return Object.assign(base, JSON.parse(localStorage.getItem(SP_OPT_KEY) || '{}')); } catch (_) { return base; }
@@ -96,6 +97,17 @@ function spLegGeom(k, side, sw, lift = 0, skinId) {
   return gait(k, side, sw, lift) || [0, 0, 0, 0, 0, 0, 0, 0];   // chân thừa thu vào giữa thân (ẩn)
 }
 
+
+// Làm mảnh nét SVG cho MỌI con: thêm style stroke-width = X * --sp-comp (comp bù độ phóng to của từng ngữ cảnh)
+function spThin(str) {
+  return str.replace(/<(path|ellipse|circle|rect)\b[^>]*>/g, tag => {
+    const m = tag.match(/stroke-width="([\d.]+)"/);
+    if (!m) return tag;
+    const css = 'stroke-width:calc(' + m[1] + 'px * var(--sp-comp,1));';
+    return /\sstyle="/.test(tag) ? tag.replace(/\sstyle="/, ' style="' + css) : tag.replace(/\/?>$/, x => ' style="' + css + '"' + x);
+  });
+}
+
 // Ma trận bù để hình luôn đứng thẳng (đầu ở trên), chỉ lật trái/phải theo flip
 function spUprightMatrix(m, flip) {
   const lu = Math.hypot(m.a, m.b), lv = Math.hypot(m.c, m.d);
@@ -134,7 +146,7 @@ const spHex = (cx, rx, ry) => [[cx - rx, 0], [cx - rx / 2, -ry], [cx + rx / 2, -
 // ---------- Công cụ vẽ SVG: thân chính mang class/fill để CSS từng ngữ cảnh vẫn đổi màu được ----------
 function spPaint(o, part) {
   const fill = part === 'abd' ? o.abdFill : o.headFill;
-  return fill ? ' fill="' + fill + '" stroke="rgba(236,254,255,.8)" stroke-width=".55"'
+  return fill ? ' fill="' + fill + '" stroke="rgba(236,254,255,.8)" stroke-width=".3"'
     : ' class="sp-shot-' + (part === 'abd' ? 'abdomen' : 'body') + ' sp-bodyx"';
 }
 
@@ -146,7 +158,7 @@ function spPath(ctx, d, fill, stroke = 'rgba(236,254,255,.8)', width = 0.45) {
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(p); }
 }
 function spD(d, fill, stroke = 'rgba(236,254,255,.8)', width = 0.45, extra = '') {
-  return '<path d="' + d + '" fill="' + (fill || 'none') + '" stroke="' + (stroke || 'none') + '" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round"' + extra + '/>';
+  return '<path d="' + d + '" fill="' + (fill || 'none') + '" stroke="' + (stroke || 'none') + '" stroke-width="' + (width * SP_SVG_LINE).toFixed(2) + '" stroke-linecap="round" stroke-linejoin="round"' + extra + '/>';
 }
 // Thân đổi màu theo ngữ cảnh + lớp đổ bóng
 const spBodyPath = (o, d, part) => '<path d="' + d + '"' + spPaint(o, part) + '/><path d="' + d + '" class="sp-sh"/>';
@@ -921,7 +933,7 @@ function spEnhance(id) {
     over.forEach(p => spPartCtx(ctx, p, color, t));
     ctx.restore();
   };
-  s.svgBody = function (o) { return spMovesSvg(body, sb.call(this, o) + over.map(p => spPartSvg(p, o)).join('')); };
+  s.svgBody = function (o) { return spThin(spMovesSvg(body, sb.call(this, o) + over.map(p => spPartSvg(p, o)).join(''))); };
 }
 
 Object.assign(SP_SKINS, {
@@ -1091,11 +1103,11 @@ function spEnsureSpiderAssets() {
 function spSpiderMarkup(o = {}) {
   const f = n => n.toFixed(2);
   let fem = '', tib = '';
-  const legAttr = o.legStroke ? ' class="sp-fem" fill="none" stroke="' + o.legStroke + '" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"' : ' class="sp-shot-legs"';
+  const legAttr = o.legStroke ? ' class="sp-fem" fill="none" stroke="' + o.legStroke + '" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"' : ' class="sp-shot-legs"';
   for (let i = 0; i < 8; i++) {
     const side = i < 4 ? 1 : -1, k = i % 4;
     const g = spLegGeom(k, side, spSkin().gait === 'hop' ? 0 : (k % 2 ? 1 : -1) * 0.15 * side);
-    fem += '<path' + legAttr + ' d="M' + g[0] + ' ' + g[1] + ' L' + f(g[2]) + ' ' + f(g[3]) + ' L' + f(g[4]) + ' ' + f(g[5]) + '"/>';
+    fem += spThin('<path' + legAttr + ' d="M' + g[0] + ' ' + g[1] + ' L' + f(g[2]) + ' ' + f(g[3]) + ' L' + f(g[4]) + ' ' + f(g[5]) + '"/>');
     tib += '<path class="sp-tibx" d="M' + f(g[4]) + ' ' + f(g[5]) + ' L' + f(g[6]) + ' ' + f(g[7]) + '"/>';
   }
   return '<g class="sp-upright"><g class="sp-size" transform="scale(' + spSize() + ')">' + fem + tib + '<g class="sp-skin-body">' + spSkin().svgBody(o) + '</g></g></g>';
@@ -1142,12 +1154,12 @@ function spSkinCss() {
   const st = document.createElement('style');
   st.id = 'spSpiderStyle';
   st.textContent = '.sp-sh{fill:url(#spShade);pointer-events:none}.sp-mk{fill:rgba(5,13,24,.5)}.sp-sheen{fill:rgba(255,255,255,.5)}'
-    + '.sp-tibx{fill:none;stroke:#ecfeff;stroke-width:.65;stroke-linecap:round;opacity:.9}.sp-eyex{filter:drop-shadow(0 0 1.2px #fff)}'
-    + '.sp-fang{fill:none;stroke:#ecfeff;stroke-width:.5;stroke-linecap:round}.sp-bodyx{stroke:rgba(236,254,255,.8);stroke-width:.55}'
-    + '#spiderWebFx .sp-shot-legs{stroke-width:1.15;stroke-linejoin:round}#spiderWebFx .sp-shot-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)) drop-shadow(0 0 5px rgba(45,212,191,.8))}'
-    + '#spiderWebFx.sp-sell .sp-shot-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.5)) drop-shadow(0 0 5px rgba(240,107,126,.85))}'
-    + mech + '.sp-tibx{stroke:#cbd5e1;stroke-width:1;stroke-linecap:square}' + robot + '.sp-tibx{stroke:#67e8f9;stroke-width:.8}'
-    + crab + '.sp-tibx{stroke:#ffe4e6;stroke-width:.95}' + crab + '.sp-fem{stroke-width:1.5}'
+    + '.sp-tibx{fill:none;stroke:#ecfeff;stroke-width:.45;stroke-linecap:round;opacity:.9}.sp-eyex{filter:drop-shadow(0 0 1.2px #fff)}'
+    + '.sp-fang{fill:none;stroke:#ecfeff;stroke-width:.5;stroke-linecap:round}.sp-bodyx{stroke:rgba(236,254,255,.8);stroke-width:.3}'
+    + '#spiderWebFx .sp-shot-legs{stroke-width:.8;stroke-linejoin:round}#spiderWebFx .sp-shot-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.4)) drop-shadow(0 0 3px rgba(45,212,191,.6))}'
+    + '#spiderWebFx.sp-sell .sp-shot-spider{filter:drop-shadow(0 1px 2px rgba(0,0,0,.4)) drop-shadow(0 0 3px rgba(240,107,126,.65))}'
+    + mech + '.sp-tibx{stroke:#cbd5e1;stroke-width:.7;stroke-linecap:square}' + robot + '.sp-tibx{stroke:#67e8f9;stroke-width:.55}'
+    + crab + '.sp-tibx{stroke:#ffe4e6;stroke-width:.65}' + crab + '.sp-fem{stroke-width:1.5}'
     + beetle + '.sp-tibx{stroke:#cbd5e1;stroke-width:.55}'
     + ufo + '.sp-tibx{stroke:#a5f3fc;stroke-width:.6}'
     // Animation riêng từng mẫu
@@ -1204,8 +1216,8 @@ function spSkinCss() {
     + 'html[data-sp-skin="bee"] #spiderScanner .spider:after{background:#1f2937;box-shadow:0 0 6px #fde047}html[data-sp-skin="bee"] #spiderScanner .sp-legs i{background:#fde047;height:1px}'
     // Độ dày chân + cánh bay của từng loài
     + Object.entries(SP_SKINS).filter(([, v]) => v.gait).map(([id, v]) =>
-      'html[data-sp-skin="' + id + '"] :is(.sp-shot-legs,.sp-fem){stroke-width:' + v.leg.width + '!important}'
-      + 'html[data-sp-skin="' + id + '"] .sp-tibx{stroke:' + v.leg.tib + ';stroke-width:' + v.leg.tibWidth + '}'
+      'html[data-sp-skin="' + id + '"] :is(.sp-shot-legs,.sp-fem){stroke-width:' + (v.leg.width * SP_SVG_LEG).toFixed(2) + '!important}'
+      + 'html[data-sp-skin="' + id + '"] .sp-tibx{stroke:' + v.leg.tib + ';stroke-width:' + (v.leg.tibWidth * SP_SVG_LEG).toFixed(2) + '}'
       + 'html[data-sp-skin="' + id + '"] #spiderScanner .sp-legs{display:none}').join('')
     + '.sp-bwL2{animation:spBwL2 .09s linear infinite alternate}.sp-bwR2{animation:spBwR2 .09s linear infinite alternate}'
     + '@keyframes spBwL2{from{transform:rotate(-17deg)}to{transform:rotate(17deg)}}@keyframes spBwR2{from{transform:rotate(17deg)}to{transform:rotate(-17deg)}}'
@@ -1223,6 +1235,9 @@ function spSkinCss() {
     + '.sp-set-reset{width:100%;margin-top:8px;padding:7px 10px}'
     + 'html[data-sp-fx="off"] #spiderScanner{animation:none!important}'
     + '@media(prefers-reduced-motion:reduce){.sp-gear,.sp-core,.sp-scan-eye,.sp-prong-a,.sp-prong-b,.sp-elyL,.sp-elyR,.sp-beetle-wing,.sp-ufo-ring,.sp-ufo-ring circle,.sp-ufo-head,.sp-puff,.sp-earL,.sp-earR,.sp-nose,.sp-tail,.sp-acorn,.sp-cat-tail,.sp-bwL2,.sp-bwR2,.sp-crane-wing{animation:none}}';
+  // Mọi stroke-width trong CSS nhân với --sp-comp (Entry: 1/(1.5*size), pivot/bắn tơ: 1/size, nơi khác: 1)
+  st.textContent = st.textContent.replace(/stroke-width:([\d.]+)(!important)?/g, (m, n, i) => 'stroke-width:calc(' + n + 'px * var(--sp-comp,1))' + (i || ''))
+    + '#spiderTradeFx .st-sp-body{--sp-comp:calc(1 / (1.5 * var(--sp-size,1)))}#spiderWebFx .sp-shot-spider{--sp-comp:calc(1 / var(--sp-size,1))}';
   st.textContent += spMoveCss();
   document.head.appendChild(st);
 }
