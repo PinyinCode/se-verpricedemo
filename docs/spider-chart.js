@@ -2898,7 +2898,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
           spDrawMiniSpider(
             pivotSpiderCtx, 0, 0, 5.2,
             isBull ? '#60a5fa' : '#fb7185',
-            legPhase, spiderHeading
+            legPhase, spiderHeading, 0, spActiveSkinId()
           );
           pivotSpiderCtx.restore();
         }
