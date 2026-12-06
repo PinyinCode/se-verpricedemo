@@ -1744,7 +1744,8 @@ function spCrawlTick(now) {
       phase:es.phase,
       moving,
       dragging:node.classList.contains('st-drag-animation'),
-      mood
+      mood,
+      node
     });
   }
   // Canvas riêng cho hình nhện Entry: dùng đúng spDrawMiniSpider như Pivot/Volume–RSI.
@@ -1774,7 +1775,7 @@ function spCrawlTick(now) {
       const breathe = 1 + 0.04 * Math.sin(now / 450);
       entryCtx.translate(item.x, item.y);
       entryCtx.scale(breathe, breathe);
-      spDrawMiniSpider(entryCtx, 0, 0, 7.8, '#60a5fa', item.phase, item.heading);
+      spDrawMiniSpider(entryCtx, 0, 0, 7.8, '#60a5fa', item.phase, item.heading, 0, undefined, item.node);
       entryCtx.restore();
     });
   }
