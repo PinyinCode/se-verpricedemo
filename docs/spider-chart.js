@@ -754,6 +754,262 @@ function spDrawWeb(ctx, cx, cy, R, n, ang, now) {
     }
   });
 }
+// ===== Môi trường theo con vật: cá bơi trong biển, chim bay giữa trời, tên lửa giữa vũ trụ... =====
+// Nhện (và con lạ chưa khai báo) giữ nguyên mạng nhện; con khác vẽ cảnh nền động + lưới sonar thay mạng nhện.
+const SP_ENV_OF = { shark: 'sea', whale: 'sea', turtle: 'sea', crab: 'sea',
+  eagle: 'sky', crane: 'sky', heli: 'sky', drone: 'sky', dragonfly: 'sky',
+  rocket: 'space', ufo: 'space', owl: 'night',
+  rabbit: 'meadow', cat: 'meadow', dog: 'meadow', bull: 'meadow', cheetah: 'meadow', bee: 'meadow', beetle: 'meadow',
+  squirrel: 'forest', bear: 'forest', monkey: 'forest' };
+const SP_ENV = {
+  sea:    { bg: ['#0d4a66', '#0a2f4d', '#05192e'], acc: '103,232,249' },
+  sky:    { bg: ['#173a66', '#2a5c8d', '#5a8fb8'], acc: '186,230,253' },
+  space:  { bg: ['#050816', '#0a0f2c', '#160b33'], acc: '196,181,253' },
+  night:  { bg: ['#0a1230', '#101b44', '#1b2a5c'], acc: '253,230,138' },
+  meadow: { bg: ['#1d4468', '#2c7566', '#14452a'], acc: '190,242,100' },
+  forest: { bg: ['#071f17', '#0c3324', '#05170f'], acc: '134,239,172' },
+};
+function spEnvId() {
+  const id = typeof spActiveSkinId === 'function' ? spActiveSkinId() : 'classic';
+  return SP_ENV_OF[id] || 'web';
+}
+const spH = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+function spBgFish(ctx, x, y, s, a) {   // đàn cá nhỏ ở xa
+  ctx.fillStyle = 'rgba(186,240,250,' + a + ')';
+  ctx.beginPath(); ctx.ellipse(x, y, s * 1.7, s * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x - s * 1.4, y); ctx.lineTo(x - s * 2.8, y - s * 0.9); ctx.lineTo(x - s * 2.8, y + s * 0.9); ctx.closePath(); ctx.fill();
+}
+const SP_SCENES = {
+  sea(ctx, w, h, t) {
+    for (let i = 0; i < 3; i++) {   // tia nắng xuyên mặt nước
+      const x = w * (0.18 + i * 0.3) + Math.sin(t / 2600 + i * 2) * 10, sw = w * 0.11, a = 0.05 + 0.04 * Math.sin(t / 1800 + i);
+      const g = ctx.createLinearGradient(x, 0, x + h * 0.3, h);
+      g.addColorStop(0, 'rgba(170,245,255,' + a.toFixed(3) + ')'); g.addColorStop(1, 'rgba(170,245,255,0)');
+      ctx.fillStyle = g; ctx.beginPath();
+      ctx.moveTo(x, 0); ctx.lineTo(x + sw, 0); ctx.lineTo(x + sw + h * 0.3, h); ctx.lineTo(x + h * 0.3 - sw * 0.3, h); ctx.closePath(); ctx.fill();
+    }
+    for (let i = 0; i < 5; i++) {   // đàn cá xa bơi ngang
+      const x = ((t / 1000 * (12 + i * 3) + i * w * 0.37) % (w + 70)) - 35;
+      spBgFish(ctx, x, h * (0.2 + 0.5 * spH(i, 3)) + Math.sin(t / 900 + i * 1.7) * 4, 3 + spH(i, 5) * 2.2, 0.2);
+    }
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let i = 0; i < 7; i++) {   // rong biển đung đưa
+      const bx = w * (0.05 + i * 0.15 + 0.03 * spH(i, 1)), hh = h * (0.16 + 0.14 * spH(i, 2));
+      ctx.strokeStyle = 'rgba(20,184,166,' + (0.32 + 0.12 * spH(i, 4)).toFixed(2) + ')'; ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let k = 0; k <= 6; k++) {
+        const x = bx + Math.sin(t / 900 + i + k * 0.7) * k * 1.5, y = h - hh * k / 6;
+        k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+    const sand = ctx.createLinearGradient(0, h - 9, 0, h);
+    sand.addColorStop(0, 'rgba(214,190,140,0)'); sand.addColorStop(1, 'rgba(214,190,140,.22)');
+    ctx.fillStyle = sand; ctx.fillRect(0, h - 9, w, 9);
+    for (let i = 0; i < 14; i++) {   // bong bóng nổi lên
+      const y = h + 6 - ((t / 1000 * (16 + spH(i) * 22) + spH(i, 2) * h) % (h + 12));
+      const x = w * spH(i, 1) + Math.sin(t / 700 + i * 1.9) * 3, r = 0.8 + spH(i, 4) * 2;
+      ctx.strokeStyle = 'rgba(210,248,255,.42)'; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.25, 0, Math.PI * 2); ctx.fill();
+    }
+  },
+  sky(ctx, w, h, t) {
+    const sun = ctx.createRadialGradient(w * 0.82, h * 0.18, 0, w * 0.82, h * 0.18, h * 0.55);
+    sun.addColorStop(0, 'rgba(255,236,170,.42)'); sun.addColorStop(1, 'rgba(255,236,170,0)');
+    ctx.fillStyle = sun; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) {   // mây trôi
+      const cx = ((t / 1000 * (5 + i * 2.2) + i * w * 0.36) % (w + 170)) - 85, cy = h * (0.18 + 0.2 * ((i * 0.37) % 1) + 0.1 * (i % 2)), s = 0.8 + spH(i, 6) * 0.6;
+      ctx.fillStyle = 'rgba(255,255,255,.15)';
+      [[-14, 2, 10], [0, -4, 13], [15, 1, 11], [27, 4, 8], [4, 5, 12]].forEach(([dx, dy, r]) => { ctx.beginPath(); ctx.arc(cx + dx * s, cy + dy * s, r * s, 0, Math.PI * 2); ctx.fill(); });
+    }
+    ctx.strokeStyle = 'rgba(15,35,70,.45)'; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {   // chim xa
+      const x = ((t / 1000 * (14 + i * 4) + i * w * 0.5) % (w + 40)) - 20, y = h * (0.3 + i * 0.16) + Math.sin(t / 1300 + i) * 5, f = Math.sin(t / 150 + i * 2) * 2.4;
+      ctx.beginPath(); ctx.moveTo(x - 5, y - f); ctx.quadraticCurveTo(x - 2, y - 1, x, y); ctx.quadraticCurveTo(x + 2, y - 1, x + 5, y - f); ctx.stroke();
+    }
+  },
+  space(ctx, w, h, t) {
+    const neb = (x, y, r, c) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); };
+    neb(w * 0.25 + Math.sin(t / 5000) * 6, h * 0.7, w * 0.45, 'rgba(124,58,237,.2)');
+    neb(w * 0.8 + Math.cos(t / 6000) * 6, h * 0.3, w * 0.4, 'rgba(56,189,248,.13)');
+    for (let i = 0; i < 48; i++) {
+      const tw = 0.45 + 0.55 * Math.sin(t / (500 + spH(i, 2) * 900) + i);
+      ctx.fillStyle = 'rgba(255,255,255,' + (tw * 0.85).toFixed(2) + ')';
+      ctx.beginPath(); ctx.arc(w * spH(i), h * spH(i, 1), 0.4 + spH(i, 3) * 0.9, 0, Math.PI * 2); ctx.fill();
+    }
+    const px = w * 0.12, py = h * 0.84, pr = h * 0.13, pg = ctx.createRadialGradient(px - pr * 0.4, py - pr * 0.4, 0, px, py, pr);
+    pg.addColorStop(0, '#a78bfa'); pg.addColorStop(1, '#312e81');
+    ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(221,214,254,.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(px, py, pr * 1.7, pr * 0.4, -0.35, 0, Math.PI * 2); ctx.stroke();
+    const ph = (t / 1000) % 6.5;
+    if (ph < 0.7) {   // sao băng
+      const p = ph / 0.7, x = w * 0.92 - p * w * 0.5, y = h * 0.08 + p * h * 0.36;
+      const g = ctx.createLinearGradient(x, y, x + 38, y - 14); g.addColorStop(0, 'rgba(255,255,255,' + (1 - p).toFixed(2) + ')'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.strokeStyle = g; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 38, y - 14); ctx.stroke();
+    }
+  },
+  night(ctx, w, h, t) {
+    for (let i = 0; i < 30; i++) {
+      const tw = 0.4 + 0.6 * Math.sin(t / (600 + spH(i, 2) * 900) + i);
+      ctx.fillStyle = 'rgba(255,250,220,' + (tw * 0.75).toFixed(2) + ')';
+      ctx.beginPath(); ctx.arc(w * spH(i, 7), h * 0.7 * spH(i, 8), 0.4 + spH(i, 3) * 0.8, 0, Math.PI * 2); ctx.fill();
+    }
+    const mx = w * 0.84, my = h * 0.2, mr = Math.min(w, h) * 0.1;
+    const glow = ctx.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 3);
+    glow.addColorStop(0, 'rgba(254,243,199,.32)'); glow.addColorStop(1, 'rgba(254,243,199,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(mx, my, mr * 3, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.clip();   // trăng lưỡi liềm = đĩa trừ vòng lệch
+    ctx.fillStyle = '#fef3c7'; ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.arc(mx + mr * 0.5, my - mr * 0.2, mr * 0.9, 0, Math.PI * 2); ctx.fill('evenodd');
+    ctx.restore();
+    for (let i = 0; i < 2; i++) {   // sương trôi
+      const x = ((t / 1000 * (6 + i * 3) + i * w * 0.6) % (w + 200)) - 100, g = ctx.createRadialGradient(x, h * 0.85, 0, x, h * 0.85, w * 0.35);
+      g.addColorStop(0, 'rgba(147,170,220,.18)'); g.addColorStop(1, 'rgba(147,170,220,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }
+  },
+  meadow(ctx, w, h, t) {
+    [[0.66, 0.05, 'rgba(21,128,61,.32)', 0], [0.78, 0.04, 'rgba(22,101,52,.55)', 2]].forEach(([base, amp, col, ph]) => {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, h);
+      for (let x = 0; x <= w; x += 8) ctx.lineTo(x, h * base + Math.sin(x / w * 5 + ph) * h * amp);
+      ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+    });
+    ctx.lineCap = 'round'; ctx.lineWidth = 1.2;
+    for (let i = 0; i < 30; i++) {   // cỏ đung đưa
+      const x = w * (i + spH(i)) / 30, hh = h * (0.08 + 0.07 * spH(i, 2)), sw = Math.sin(t / 700 + i * 0.8) * 3.2;
+      ctx.strokeStyle = 'rgba(74,222,128,' + (0.35 + 0.25 * spH(i, 3)).toFixed(2) + ')';
+      ctx.beginPath(); ctx.moveTo(x, h); ctx.quadraticCurveTo(x + sw * 0.4, h - hh * 0.6, x + sw, h - hh); ctx.stroke();
+    }
+    for (let i = 0; i < 10; i++) {   // phấn hoa bay lên
+      const y = h - ((t / 1000 * (6 + spH(i, 2) * 8) + spH(i, 3) * h) % h), x = w * spH(i) + Math.sin(t / 900 + i) * 5;
+      ctx.fillStyle = 'rgba(253,240,138,' + (0.25 + 0.3 * spH(i, 4)).toFixed(2) + ')'; ctx.beginPath(); ctx.arc(x, y, 0.9, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 2; i++) {   // bướm
+      const cx = w * (0.3 + 0.4 * i) + Math.sin(t / 1700 + i * 3) * w * 0.18, cy = h * (0.42 + 0.12 * i) + Math.sin(t / 1100 + i) * h * 0.08;
+      const f = 0.25 + 0.75 * Math.abs(Math.sin(t / 110 + i));
+      ctx.fillStyle = i ? 'rgba(253,224,71,.75)' : 'rgba(244,114,182,.75)';
+      [-1, 1].forEach(sd => { ctx.beginPath(); ctx.ellipse(cx + sd * 2.6 * f, cy, 3 * f, 2.2, sd * 0.5, 0, Math.PI * 2); ctx.fill(); });
+    }
+  },
+  forest(ctx, w, h, t) {
+    for (let i = 0; i < 5; i++) {   // thân cây xa
+      const x = w * (0.06 + i * 0.22 + 0.04 * spH(i, 1)), tw = 6 + spH(i, 2) * 5;
+      ctx.fillStyle = 'rgba(2,20,12,' + (0.4 + 0.2 * spH(i, 3)).toFixed(2) + ')'; ctx.fillRect(x, 0, tw, h);
+    }
+    const can = ctx.createRadialGradient(w * 0.5, 0, 0, w * 0.5, 0, w * 0.6);
+    can.addColorStop(0, 'rgba(110,231,160,.18)'); can.addColorStop(1, 'rgba(110,231,160,0)');
+    ctx.fillStyle = can; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 8; i++) {   // lá rơi
+      const y = ((t / 1000 * (9 + spH(i, 2) * 8) + spH(i, 3) * h) % (h + 10)) - 5, x = w * spH(i) + Math.sin(t / 800 + i * 1.3) * 8;
+      ctx.fillStyle = 'rgba(134,239,172,.3)'; ctx.beginPath(); ctx.ellipse(x, y, 3, 1.5, t / 600 + i, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = 0; i < 8; i++) {   // đom đóm
+      const x = w * spH(i, 5) + Math.sin(t / 1300 + i * 2) * 12, y = h * (0.35 + 0.5 * spH(i, 6)) + Math.cos(t / 1700 + i) * 8;
+      const a = 0.15 + 0.85 * (Math.sin(t / 600 + i * 2.3) + 1) / 2, g = ctx.createRadialGradient(x, y, 0, x, y, 6);
+      g.addColorStop(0, 'rgba(253,224,71,' + a.toFixed(2) + ')'); g.addColorStop(1, 'rgba(253,224,71,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();
+    }
+  },
+};
+function spDrawEnv(ctx, w, h, env, now) {
+  const E = SP_ENV[env];
+  ctx.save();
+  ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(0, 0, w, h, 10); else ctx.rect(0, 0, w, h);
+  ctx.clip();
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  E.bg.forEach((c, i) => g.addColorStop(i / (E.bg.length - 1), c));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  SP_SCENES[env](ctx, w, h, now);
+  const v = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);   // tối viền để chữ nhãn dễ đọc
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.38)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(' + E.acc + ',.3)'; ctx.lineWidth = 1;
+  ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(0.5, 0.5, w - 1, h - 1, 10); else ctx.rect(0.5, 0.5, w - 1, h - 1);
+  ctx.stroke();
+}
+// Lưới sonar thay mạng nhện cho các con không phải nhện: vòng đồng tâm + nan + vạch chia
+function spDrawSonar(ctx, cx, cy, R, n, ang, now, acc) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  [0.25, 0.5, 0.75, 1].forEach((f, k) => {
+    ctx.strokeStyle = 'rgba(' + acc + ',' + (k === 3 ? 0.4 : 0.16 + 0.04 * k).toFixed(2) + ')';
+    ctx.lineWidth = k === 3 ? 1.1 : 0.7;
+    ctx.beginPath(); ctx.arc(cx, cy, R * f, 0, Math.PI * 2); ctx.stroke();
+  });
+  for (let i = 0; i < n; i++) {
+    const x = cx + Math.cos(ang(i)) * R, y = cy + Math.sin(ang(i)) * R;
+    const g = ctx.createLinearGradient(cx, cy, x, y);
+    g.addColorStop(0, 'rgba(' + acc + ',.34)'); g.addColorStop(1, 'rgba(' + acc + ',.14)');
+    ctx.strokeStyle = g; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(' + acc + ',.3)'; ctx.lineWidth = 0.7; ctx.beginPath();
+  for (let d = 0; d < 360; d += 15) {   // vạch chia trên vòng ngoài
+    const a = d * Math.PI / 180, l = d % 45 ? 2 : 4;
+    ctx.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); ctx.lineTo(cx + Math.cos(a) * (R - l), cy + Math.sin(a) * (R - l));
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+// ===== Con vật tự bơi/bay trong cảnh: đi tới các đỉnh radar (ưu tiên đỉnh mạnh), lượn quanh rồi đi tiếp =====
+const SP_ROAM = {   // speed px/s, size = bán kính vẽ con
+  sea: { speed: 26, size: 5.4 }, sky: { speed: 34, size: 5 }, space: { speed: 38, size: 5 },
+  night: { speed: 28, size: 5 }, meadow: { speed: 20, size: 4.6 }, forest: { speed: 18, size: 4.6 },
+};
+function spRoam(canvas, pts, nodes, env, now, cx, cy, R) {
+  const cfg = SP_ROAM[env];
+  let st = canvas._spRoam;
+  if (!st) st = canvas._spRoam = { x: cx + R * 0.35, y: cy, h: 0, ti: 0, mode: 'go', until: 0, orb: 0, dir: 1, last: now, dist: 0, trail: [], tAt: 0, arrive: null };
+  const dt = Math.min(0.06, Math.max(0, (now - st.last) / 1000)); st.last = now;
+  const tgt = pts[st.ti % pts.length];
+  let gx = tgt[0], gy = tgt[1];
+  if (st.mode === 'linger') {   // lượn vòng quanh đỉnh: đuổi theo một điểm chạy trên quỹ đạo
+    st.orb += dt * 1.7 * st.dir;
+    gx += Math.cos(st.orb) * 12; gy += Math.sin(st.orb) * 12;
+    if (now > st.until) {
+      const wts = pts.map((_, i) => i === st.ti ? 0 : 0.25 + (nodes[i]?.s == null ? 0 : nodes[i].s) * 1.5);
+      let r = Math.random() * wts.reduce((a, b) => a + b, 0), pick = 0;
+      for (let i = 0; i < wts.length; i++) { r -= wts[i]; if (r <= 0) { pick = i; break; } }
+      st.ti = pick; st.mode = 'go'; st.dir = Math.random() < 0.5 ? -1 : 1;
+    }
+  }
+  const dx = gx - st.x, dy = gy - st.y, d = Math.hypot(dx, dy);
+  const want = Math.atan2(dy, dx);
+  let dh = want - st.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));   // góc lệch ngắn nhất
+  st.h += Math.max(-3 * dt, Math.min(3 * dt, dh));                       // quay đầu mềm, không giật
+  const spd = cfg.speed * Math.min(1, 0.35 + d / 40);
+  const wig = env === 'sea' ? Math.sin(now / 380) * 0.5 : 0;             // cá/cá mập lắc thân khi bơi
+  st.x += Math.cos(st.h + wig * 0.4) * spd * dt;
+  st.y += Math.sin(st.h + wig * 0.4) * spd * dt;
+  st.dist += spd * dt;
+  if (st.mode === 'go' && Math.hypot(tgt[0] - st.x, tgt[1] - st.y) < 9) {   // tới đỉnh: dừng lượn và báo cho radar loé sáng
+    st.mode = 'linger'; st.until = now + 2200 + Math.random() * 2200;
+    st.orb = Math.atan2(st.y - tgt[1], st.x - tgt[0]); st.arrive = { i: st.ti % pts.length, t: now };
+  }
+  if (now - st.tAt > 70) { st.tAt = now; st.trail.push({ x: st.x, y: st.y, t: now }); }
+  st.trail = st.trail.filter(p => now - p.t < 1100);
+  return { x: st.x, y: st.y, h: st.h + wig * 0.25, phase: st.dist * 0.45 };
+}
+function spDrawRoamTrail(ctx, st, env, now, acc) {
+  ctx.save();
+  if (env === 'sea') {   // bong bóng nhả ra phía sau, nổi dần lên
+    st.trail.forEach((p, i) => {
+      const a = 1 - (now - p.t) / 1100, r = 0.8 + ((i * 7) % 5) * 0.35;
+      ctx.strokeStyle = 'rgba(210,248,255,' + (a * 0.55).toFixed(2) + ')'; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.arc(p.x + Math.sin(p.t / 200) * 1.5, p.y - (now - p.t) * 0.012, r, 0, Math.PI * 2); ctx.stroke();
+    });
+  } else if (st.trail.length > 1) {   // vệt bay/vệt chân mờ dần
+    ctx.lineCap = 'round';
+    for (let i = 1; i < st.trail.length; i++) {
+      const a = 1 - (now - st.trail[i].t) / 1100;
+      ctx.strokeStyle = 'rgba(' + acc + ',' + (a * 0.4).toFixed(2) + ')'; ctx.lineWidth = 1.6 * a + 0.4;
+      ctx.beginPath(); ctx.moveTo(st.trail[i - 1].x, st.trail[i - 1].y); ctx.lineTo(st.trail[i].x, st.trail[i].y); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   if (!canvas || !canvas.clientWidth) return;
   const signature = nodes.map(nd => nd.name + ':' + (nd.s == null ? '-' : nd.s.toFixed(3)) + ':' + nd.t).join('|');
@@ -771,13 +1027,15 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   const n = nodes.length, cx = w / 2, cy = h / 2 + 2, R = Math.min(w / 2 - 34, h / 2 - 22);
   const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
   const pt = (i, f) => [cx + Math.cos(ang(i)) * R * f, cy + Math.sin(ang(i)) * R * f];
-  spDrawWeb(ctx, cx, cy, R, n, ang, now);
+  const env = spEnvId(), acc = env === 'web' ? null : SP_ENV[env].acc;
+  if (env === 'web') spDrawWeb(ctx, cx, cy, R, n, ang, now);
+  else { spDrawEnv(ctx, w, h, env, now); spDrawSonar(ctx, cx, cy, R, n, ang, now, acc); }
   // Tia quét radar quay liên tục quanh mạng nhện.
   const sweep = (now / 1900) % (Math.PI * 2) - Math.PI / 2;
   ctx.save();
   // Chỉ giữ vùng quét hình quạt, không vẽ tia vàng sắc chạy quanh radar.
   ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, sweep - 0.36, sweep); ctx.closePath();
-  ctx.fillStyle = 'rgba(255,176,72,.16)'; ctx.fill();
+  ctx.fillStyle = acc ? 'rgba(' + acc + ',.18)' : 'rgba(255,176,72,.16)'; ctx.fill();
   ctx.restore();
   const pulseAge = now - spRadarPulseAt;
   if (spRadarPulseAt > 0 && pulseAge >= 0 && pulseAge < 1250) {
@@ -802,6 +1060,12 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
     const pulse = (Math.sin(now / 360 + i * 1.7) + 1) / 2;
     ctx.beginPath(); ctx.arc(x, y, 5 + pulse * 2.2, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(110,255,222,' + (0.12 + pulse * 0.22) + ')'; ctx.lineWidth = 1; ctx.stroke();
+    const arr = acc && canvas._spRoam && canvas._spRoam.arrive;
+    if (arr && arr.i === i && now - arr.t < 1000) {   // con vật vừa tới đỉnh: vòng sóng lan ra
+      const q = (now - arr.t) / 1000;
+      ctx.beginPath(); ctx.arc(x, y, 4 + q * 16, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(' + acc + ',' + ((1 - q) * 0.8).toFixed(2) + ')'; ctx.lineWidth = 1.4; ctx.stroke();
+    }
     if (changeAge >= 0 && changeAge < 1100) {
       const flash = 1 - changeAge / 1100;
       ctx.beginPath(); ctx.arc(x, y, 4 + (1 - flash) * 13, 0, Math.PI * 2);
@@ -811,7 +1075,11 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
     const lx = cx + Math.cos(ang(i)) * (R + 13), ly = cy + Math.sin(ang(i)) * (R + 13);
     ctx.textAlign = Math.abs(Math.cos(ang(i))) < 0.25 ? 'center' : Math.cos(ang(i)) > 0 ? 'left' : 'right';
     const lxx = Math.abs(Math.cos(ang(i))) < 0.25 ? lx : lx + (Math.cos(ang(i)) > 0 ? -4 : 4);
-    ctx.fillStyle = '#8aa3b9'; ctx.fillText(nd.name, lxx, ly - 5);
+    if (acc) {   // viền tối quanh chữ để đọc được trên nền cảnh
+      ctx.save(); ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,10,22,.75)';
+      ctx.strokeText(nd.name, lxx, ly - 5); ctx.strokeText(nd.t, lxx, ly + 5); ctx.restore();
+    }
+    ctx.fillStyle = acc ? '#d3e2f0' : '#8aa3b9'; ctx.fillText(nd.name, lxx, ly - 5);
     ctx.fillStyle = spColor(nd.s); ctx.fillText(nd.t, lxx, ly + 5);
   });
   // Nhện bò trên chính các đoạn thẳng nối các đỉnh tín hiệu (Tin → Giá → RSI...).
@@ -823,17 +1091,24 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
     const radarLink = spiderTradeSharedLink.active ? spiderTradeSharedLink : spiderSharedLink;
     const linkMatches = radarLink.active
       && String($('symbol').value || '').toUpperCase() === radarLink.symbol;
-    const crawl = (now / 14500) % n;
-    const edge = Math.floor(crawl), along = crawl - edge;
-    const [ax, ay] = vertices[edge];
-    const [bx, by] = vertices[(edge + 1) % n];
-    const sx = ax + (bx - ax) * along;
-    const sy = ay + (by - ay) * along;
-    const heading = Math.atan2(by - ay, bx - ax);
+    let sx, sy, heading, gait = now / 150, wob = Math.sin(now / 650) * 0.10, size = 3.8;
+    if (acc) {   // không phải nhện: tự bơi/bay tự do trong cảnh thay vì bò theo cạnh đa giác
+      const rm = spRoam(canvas, vertices, nodes, env, now, cx, cy, R);
+      spDrawRoamTrail(ctx, canvas._spRoam, env, now, acc);
+      sx = rm.x; sy = rm.y; heading = rm.h; gait = rm.phase; wob = 0; size = SP_ROAM[env].size;
+    } else {
+      const crawl = (now / 14500) % n;
+      const edge = Math.floor(crawl), along = crawl - edge;
+      const [ax, ay] = vertices[edge];
+      const [bx, by] = vertices[(edge + 1) % n];
+      sx = ax + (bx - ax) * along;
+      sy = ay + (by - ay) * along;
+      heading = Math.atan2(by - ay, bx - ax);
+    }
     const linkedColor = linkMatches
       ? (radarLink.phase === 'danger' ? '#fb8796' : radarLink.phase === 'carry' ? '#ffe08a' : '#8debd1')
       : '#ffc16b';
-    spDrawMiniSpider(ctx, sx, sy, 3.8, linkedColor, now / 150, heading + Math.sin(now / 650) * 0.10);
+    spDrawMiniSpider(ctx, sx, sy, size, linkedColor, gait, heading + wob);
     // Giữ nhãn +H/+L cho cả tuần tra; chỉ chế độ tuần tra không có hiệu ứng phóng tơ. 
     const showPreyTag = linkMatches && radarLink.prey;
     if (showPreyTag) {
