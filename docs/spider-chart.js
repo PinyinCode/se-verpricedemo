@@ -2270,31 +2270,7 @@ function startSpiderZigZagPatrol(bars) {
   const _sp_legs = spSpiderParts(spider);
   const legs = _sp_legs.legs, tibs = _sp_legs.tibs;
 
-  // Pivot dùng thân bo tròn cùng phong cách nhện Volume–RSI; giữ nguyên chân/skin gait,
-  // chỉ thay phần thân SVG góc cạnh bằng hai khối oval mềm và lớp ánh sáng nhẹ.
-  const pivotBody = spider.querySelector('.sp-skin-body');
-  if (pivotBody) {
-    pivotBody.classList.remove('sp-skin-body');
-    pivotBody.classList.add('sp-pivot-body');
-    pivotBody.innerHTML =
-      '<defs>' +
-        '<linearGradient id="spPivotAbdGrad" x1="0" y1="0" x2="1" y2="1">' +
-          '<stop offset="0" stop-color="#e6fffb"/><stop offset=".32" stop-color="#7ce8dc"/>' +
-          '<stop offset="1" stop-color="#168f91"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="spPivotHeadGrad" x1="0" y1="0" x2="1" y2="1">' +
-          '<stop offset="0" stop-color="#f0fffd"/><stop offset=".48" stop-color="#9bece4"/>' +
-          '<stop offset="1" stop-color="#39aaa7"/>' +
-        '</linearGradient>' +
-      '</defs>' +
-      '<ellipse class="sp-pivot-abd" cx="-1.9" cy="0" rx="3.65" ry="2.55" fill="url(#spPivotAbdGrad)" stroke="rgba(226,255,251,.82)" stroke-width=".42"/>' +
-      '<ellipse cx="-2.7" cy="-1.05" rx="1.35" ry=".52" fill="rgba(255,255,255,.42)" transform="rotate(-18 -2.7 -1.05)"/>' +
-      '<ellipse class="sp-pivot-head" cx="2.35" cy="0" rx="2.05" ry="1.95" fill="url(#spPivotHeadGrad)" stroke="rgba(226,255,251,.9)" stroke-width=".42"/>' +
-      '<ellipse cx="2.05" cy="-.85" rx=".82" ry=".34" fill="rgba(255,255,255,.48)" transform="rotate(-20 2.05 -.85)"/>' +
-      '<g fill="#f8ffff"><circle cx="3.1" cy="-.72" r=".62"/><circle cx="3.1" cy=".72" r=".62"/></g>' +
-      '<g fill="#164b55"><circle cx="3.28" cy="-.72" r=".27"/><circle cx="3.28" cy=".72" r=".27"/></g>' +
-      '<path d="M4.05 -.38 Q4.65 -.55 5.05 -.18 M4.05 .38 Q4.65 .55 5.05 .18" fill="none" stroke="#eaffff" stroke-width=".42" stroke-linecap="round"/>';
-  }
+  // Thân/đầu/mắt được spSpiderParts dựng bằng chính canvasBody() của Volume–RSI.
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
   svg.replaceChildren(patrolTrail, preyGlow, preyCore, preyTag, spider);
 
