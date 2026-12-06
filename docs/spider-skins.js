@@ -1166,7 +1166,7 @@ function spSkinCss() {
   st.textContent = '.sp-sh{fill:url(#spShade);pointer-events:none}.sp-mk{fill:rgba(5,13,24,.5)}.sp-sheen{fill:rgba(255,255,255,.5)}'
     + '.sp-tibx{fill:none;stroke:#ecfeff;stroke-width:.45;stroke-linecap:round;opacity:.9}.sp-eyex{filter:drop-shadow(0 0 1.2px #fff)}'
     + '.sp-fang{fill:none;stroke:#ecfeff;stroke-width:.5;stroke-linecap:round}.sp-bodyx{stroke:rgba(236,254,255,.8);stroke-width:.3}'
-    + '#spiderWebFx .sp-shot-legs{stroke-width:.8;stroke-linejoin:round}#spiderWebFx .sp-shot-spider{filter:drop-shadow(0 0 3px rgba(45,212,191,.78))}'\n    // Làm mảnh viền thân/đầu của TẤT CẢ skin Pivot; bù theo size giống hệ nét SVG của Volume-RSI.\n    + '#spiderWebFx .sp-shot-spider :is(.sp-skin-body,.sp-pivot-body) :is(path,ellipse,circle,rect){stroke-width:calc(.4px * var(--sp-comp,1) * var(--sp-line,1))!important}'
+    + '#spiderWebFx .sp-shot-legs{stroke-width:.8;stroke-linejoin:round}#spiderWebFx .sp-shot-spider{filter:drop-shadow(0 0 3px rgba(45,212,191,.78))}'\n    // Áp dụng trực tiếp lên đúng các path/ellipse tạo thân và đầu của TẤT CẢ skin Pivot.\n    + '#spiderWebFx .sp-shot-spider .sp-skin-body .sp-shot-abdomen,#spiderWebFx .sp-shot-spider .sp-skin-body .sp-shot-body,#spiderWebFx .sp-shot-spider .sp-skin-body .sp-bodyx,#spiderWebFx .sp-shot-spider .sp-pivot-body .sp-pivot-abd,#spiderWebFx .sp-shot-spider .sp-pivot-body .sp-pivot-head{stroke-width:.16px!important}'
     + '#spiderWebFx.sp-sell .sp-shot-spider{filter:drop-shadow(0 0 3px rgba(240,107,126,.82))}'
     + mech + '.sp-tibx{stroke:#cbd5e1;stroke-width:.7;stroke-linecap:square}' + robot + '.sp-tibx{stroke:#67e8f9;stroke-width:.55}'
     + crab + '.sp-tibx{stroke:#ffe4e6;stroke-width:.65}' + crab + '.sp-fem{stroke-width:1.5}'
