@@ -1935,6 +1935,8 @@ function spCrawlTick(now) {
       c.silk.style.stroke = col;
       c.silk.style.opacity = (reach > 0 ? 0.38 + reach * 0.22 : 0).toFixed(2);
       c.silk.style.strokeWidth = danger ? '0.85px' : '0.7px';
+      // Kiểu bắn khác tơ nhện: ẩn sợi tơ/móc neo SVG, canvas (spWebShots) tự vẽ đường bắn
+      if (spShotType() !== 'silk') { c.silk.style.opacity = '0'; }
       // Tơ chạm đích thì xoè các móc neo nhỏ, ôm lấy mép vùng SL/TP như tơ bám.
       const anchorOn = Math.max(0, Math.min(1, (reach - 0.82) / 0.18));
       const ux = (endX - sx) / Math.max(1, Math.hypot(endX - sx, endY - sy));
@@ -1949,10 +1951,10 @@ function spCrawlTick(now) {
         + ' L' + (ax + px * spread * .55 - ux * 2).toFixed(1) + ' ' + (ay + py * spread * .55 - uy * 2).toFixed(1);
       c.silkAnchor.setAttribute('d', anchorD);
       c.silkAnchor.style.stroke = col;
-      c.silkAnchor.style.opacity = (anchorOn * .9).toFixed(2);
+      c.silkAnchor.style.opacity = spShotType() !== 'silk' ? '0' : (anchorOn * .9).toFixed(2);
       c.silkGrip.setAttribute('cx', ax.toFixed(1)); c.silkGrip.setAttribute('cy', ay.toFixed(1));
       c.silkGrip.style.stroke = col;
-      c.silkGrip.style.opacity = (anchorOn * .85).toFixed(2);
+      c.silkGrip.style.opacity = spShotType() !== 'silk' ? '0' : (anchorOn * .85).toFixed(2);
       c.silkGrip.setAttribute('r', (1.2 + anchorOn * 1.1).toFixed(1));
       if (age > 2.04) { c.silkAge = -1; c.silk.setAttribute('d', ''); c.silk.style.opacity = '0'; c.silkAnchor.setAttribute('d', ''); c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
     } else { c.silk.style.opacity = '0'; c.silkAnchor.style.opacity = '0'; c.silkGrip.style.opacity = '0'; }
@@ -3469,6 +3471,8 @@ function spWebShots(ctx, now) {
     };
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const shotType = spShotType();
+    if (shotType !== 'silk') { spDrawShotCurve(ctx, shotType, at, reach, age, fade, now); ctx.restore(); return; }
     const strand = (side, color, width) => {
       ctx.strokeStyle = color; ctx.lineWidth = width;
       ctx.beginPath();

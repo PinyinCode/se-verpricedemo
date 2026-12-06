@@ -1293,6 +1293,64 @@ function spDrawShotFx(ctx, type, sx, sy, tx, ty, now, firing, burst, ex, ey) {
   ctx.restore();
 }
 
+// Kiểu bắn riêng cho nhện Entry: at(t, side) trả [x, y] trên đường cong (t 0..1), reach = phần đã bay tới
+function spDrawShotCurve(ctx, type, at, reach, age, fade, now) {
+  const h = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const col = { water: '125,211,252', fire: '251,146,60', laser: '244,114,182', bubble: '186,230,253' }[type];
+  if (!col) return;
+  const line = (alpha, w, c) => {
+    ctx.strokeStyle = 'rgba(' + (c || col) + ',' + (alpha * fade).toFixed(3) + ')'; ctx.lineWidth = w;
+    ctx.beginPath();
+    for (let i = 0; i <= 30; i++) { const q = at(i / 30, 0); ctx[i ? 'lineTo' : 'moveTo'](q[0], q[1]); }
+    ctx.stroke();
+  };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (type === 'laser') { line(.28, 4); line(.95, 1, '255,255,255'); }
+  else if (type === 'water') line(.22, 2.4);
+  else if (type === 'fire') line(.2, 3.2);
+  const N = 22;
+  for (let i = 0; i < N; i++) {
+    const u = ((now / (type === 'laser' ? 260 : 520)) + i / N) % 1, j = (h(i, 1) - .5) * 2.6;
+    const q = at(u, j);
+    let x = q[0], y = q[1];
+    if (type === 'water') {
+      y += u * u * 2;
+      ctx.fillStyle = 'rgba(186,230,253,' + ((0.95 - u * .4) * fade).toFixed(2) + ')';
+      ctx.beginPath(); ctx.arc(x, y, 1 + h(i, 2) * 1.2, 0, 7); ctx.fill();
+    } else if (type === 'fire') {
+      const r = 1.5 + u * 2.6 * (.6 + h(i, 3) * .6);
+      ctx.fillStyle = 'rgba(' + (u < .35 ? '253,224,71' : u < .7 ? '251,146,60' : '239,68,68') + ',' + (0.85 * (1 - u * .8) * fade).toFixed(2) + ')';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    } else if (type === 'bubble') {
+      y -= u * 3;
+      const r = 1.5 + h(i, 4) * 2;
+      ctx.strokeStyle = 'rgba(224,242,254,' + (.85 * fade).toFixed(2) + ')'; ctx.lineWidth = .8;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,' + (.8 * fade).toFixed(2) + ')'; ctx.beginPath(); ctx.arc(x - r * .3, y - r * .3, r * .22, 0, 7); ctx.fill();
+    } else if (type === 'laser' && i % 4 === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,' + (.9 * fade).toFixed(2) + ')'; ctx.beginPath(); ctx.arc(x, y, 1.1, 0, 7); ctx.fill();
+    }
+  }
+  // Đầu tia + toé khi chạm đích
+  const [hx, hy] = at(1, 0);
+  const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, 9);
+  g.addColorStop(0, 'rgba(' + col + ',' + (.85 * fade).toFixed(2) + ')'); g.addColorStop(1, 'rgba(' + col + ',0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(hx, hy, 9, 0, 7); ctx.fill();
+  const burst = (age - 0.74) * 1000;
+  if (burst >= 0 && burst < 700) {
+    const qq = burst / 700;
+    for (let k = 0; k < 10; k++) {
+      const a = k / 10 * Math.PI * 2 + h(k, 7), r = 4 + qq * (9 + h(k, 8) * 8);
+      const x = hx + Math.cos(a) * r, y = hy + Math.sin(a) * r + (type === 'water' ? qq * qq * 7 : 0);
+      if (type === 'bubble') { ctx.strokeStyle = 'rgba(224,242,254,' + (1 - qq).toFixed(2) + ')'; ctx.lineWidth = .8; ctx.beginPath(); ctx.arc(x, y, 1.4 + h(k, 9) * 1.6, 0, 7); ctx.stroke(); }
+      else {
+        ctx.fillStyle = (type === 'water' ? 'rgba(186,230,253,' : type === 'fire' ? 'rgba(251,191,36,' : 'rgba(244,114,182,') + (1 - qq).toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(x, y, (type === 'laser' ? 1.1 : 1.8) * (1 - qq * .5), 0, 7); ctx.fill();
+      }
+    }
+  }
+}
+
 // ---------- Nhện canvas (radar, tuần tra, hiệu ứng) ----------
 const spFlipState = new WeakMap();   // chống lật nhấp nháy theo từng canvas
 function spDrawMiniSpider(ctx, x, y, r, color, phase = 0, heading = 0, curl = 0, skinId, flipKey) {
