@@ -575,14 +575,13 @@ def _fetch_finance_calendar(from_date: str, to_date: str) -> dict:
     if not FC_API_KEY:
         raise RuntimeError("Thiếu biến môi trường FC_API_KEY trên Render")
     from urllib.parse import urlencode
+    # Free Developer chỉ hỗ trợ country/impact và date narrowing.
+    # Lấy tối đa 20 sự kiện; lọc currency và đổi timezone ở phía server.
     query = urlencode({
         "from": from_date,
         "to": to_date,
         "impact": "high,medium",
-        "currency": "USD,EUR,GBP,JPY,CAD,AUD,NZD,CHF,CNY,HKD,NOK,SEK",
-        "tz": "Asia/Ho_Chi_Minh",
         "limit": 20,
-        "format": "json",
     })
     request = Request(
         f"{FC_CALENDAR_URL}?{query}",
@@ -1630,11 +1629,10 @@ def get_news_key_status():
     from_date = utc_today.isoformat()
     to_date = (utc_today + timedelta(days=6)).isoformat()
     from urllib.parse import urlencode
+    # Phải dùng đúng bộ tham số Free Developer; không gửi currency/tz (paid scope).
     query = urlencode({
         "from": from_date, "to": to_date,
-        "impact": "high,medium",
-        "currency": "USD,EUR,GBP,JPY,CAD,AUD,NZD,CHF,CNY,HKD,NOK,SEK",
-        "tz": "Asia/Ho_Chi_Minh", "limit": 20, "format": "json",
+        "impact": "high,medium", "limit": 20,
     })
     calendar_request = Request(
         f"{FC_CALENDAR_URL}?{query}",
