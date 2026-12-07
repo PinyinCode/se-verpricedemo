@@ -1536,16 +1536,9 @@ dialog[open]{animation:uiPop .18s ease-out}
           <div class="chart-overlay-top">
             <div class="panel-head chart-head">
               <div class="chart-pickers">
-                <strong id="chartTitle">EURUSD · M15</strong>
-                <select id="symbol">
-                  <option>EURUSD</option>
-                  <option>GBPUSD</option>
-                  <option>USDJPY</option>
-                  <option>XAUUSD</option>
-                  <option>BTCUSD</option>
-                  <option>USDCAD</option>
-                  <option>NZDUSD</option>
-                  <option>USDCHF</option>
+                <strong id="chartTitle">Đang chờ symbol · M15</strong>
+                <select id="symbol" disabled>
+                  <option value="">Đang chờ danh sách từ MT5…</option>
                 </select>
                 <select id="tf">
                   <option>M15</option>
@@ -4811,7 +4804,8 @@ async function openSignalChart(target) {
   if (!symbol) return false;
   const tf = String(target.timeframe || '').toUpperCase();
   const hasOption = (id, value) => [...$(id).options].some(o => o.value === value);
-  if (!hasOption('symbol', symbol)) $('symbol').add(new Option(symbol, symbol));
+  // Chỉ mở chart cho symbol đang có trong Market Watch (dropdown lấy từ MT5).
+  if (!hasOption('symbol', symbol)) return false;
   if (tf === 'D1') ensureD1Option(true);
   const nextTf = hasOption('tf', tf) ? tf : $('tf').value;
   const viewKey = symbol + '|' + nextTf;
@@ -5402,6 +5396,12 @@ async function load(forceNetwork = false) {
     return;
   }
   const symbol = $('symbol').value, tf = $('tf').value;
+  if (!symbol) {
+    // Chưa có symbol nào từ Market Watch: không tải chart, không dùng symbol mặc định.
+    $('chartTitle').textContent = 'Chưa có symbol · ' + tf;
+    $('feedState').textContent = 'Đang chờ danh sách symbol từ Market Watch (MT5).';
+    return;
+  }
   $('chartTitle').textContent = symbol + ' · ' + tf;
   $('feedState').textContent = 'Đang tải...';
   const seq = ++loadSeq;
@@ -5776,15 +5776,14 @@ function syncSymbolOptionsFromScanStatus(scanStatus) {
     item => String(item.component || '').toUpperCase() === 'AI-OOP-V8'
   );
   // Chỉ áp dụng danh sách mới khi trạng thái scan còn tươi; nếu EA mất kết nối,
-  // giữ nguyên dropdown hiện tại thay vì ẩn nhầm toàn bộ symbol.
+  // giữ nguyên danh sách đã nhận gần nhất (không có danh sách mặc định nào để quay về).
   if (!scan || Number(scan.age_seconds) > 30) return;
 
   const symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
     .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
     .filter(Boolean))];
-  // Danh sach rong khong duoc xem la lenh xoa toan bo dropdown.
-  // ServerConnector co fallback Market Watch cho candle feed; giu cac option
-  // hien co neu scan file tam thoi rong/loi de chart khong mat symbol.
+  // Indicator ghi danh sách rỗng khi STANDBY / NEWS BLOCKED / CRASHED: đó là trạng thái
+  // tạm thời, không phải lệnh xóa dropdown -> giữ nguyên danh sách hiện có.
   if (!symbols.length) return;
   const select = $('symbol');
   const current = String(select.value || '').toUpperCase();
@@ -5793,16 +5792,6 @@ function syncSymbolOptionsFromScanStatus(scanStatus) {
 
   select.dataset.scanSymbols = signature;
   select.replaceChildren();
-  if (!symbols.length) {
-    select.add(new Option('Không có symbol theo dõi', ''));
-    select.disabled = true;
-    if (current) {
-      $('chartTitle').textContent = 'Không có symbol theo dõi';
-      $('feedState').textContent = 'Hãy bật lại symbol trong Market Watch/EA trên MT5.';
-    }
-    return;
-  }
-
   select.disabled = false;
   symbols.forEach(symbol => select.add(new Option(symbol, symbol)));
   if (!symbols.includes(current)) {
