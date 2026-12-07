@@ -1580,6 +1580,65 @@ def get_news_status():
     return {"ok": True, **status, "feed": _news_feed_info(), "server_time": utc_now()}
 
 
+@app.get("/api/news/key-status", dependencies=[Depends(require_key)])
+def get_news_key_status():
+    """Kiểm tra FC_API_KEY trực tiếp với Finance Calendar, không tiết lộ credential."""
+    if not FC_API_KEY:
+        return {
+            "ok": False,
+            "configured": False,
+            "provider": "Finance Calendar",
+            "message": "Render chưa nạp biến môi trường FC_API_KEY. Hãy kiểm tra Environment và redeploy.",
+        }
+
+    request = Request(
+        "https://www.financecalendar.com/wp-json/fc/v1/keys/me",
+        headers={
+            "X-API-Key": FC_API_KEY,
+            "User-Agent": "ForexAI-NewsCalendar/1.0",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            payload = json.loads(response.read(65536).decode("utf-8"))
+            if not isinstance(payload, dict):
+                payload = {"response": payload}
+            return {
+                "ok": True,
+                "configured": True,
+                "provider": "Finance Calendar",
+                "http_status": response.status,
+                "key_valid": True,
+                "account": payload,
+                "checked_at": utc_now(),
+            }
+    except HTTPError as exc:
+        raw = exc.read(65536).decode("utf-8", errors="replace")
+        try:
+            provider_error = json.loads(raw)
+        except Exception:
+            provider_error = {"message": raw[:2000]}
+        return {
+            "ok": False,
+            "configured": True,
+            "provider": "Finance Calendar",
+            "http_status": exc.code,
+            "key_valid": False if exc.code in (401, 403) else None,
+            "provider_error": provider_error,
+            "checked_at": utc_now(),
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "configured": True,
+            "provider": "Finance Calendar",
+            "key_valid": None,
+            "error": f"{type(exc).__name__}: {str(exc)[:500]}",
+            "checked_at": utc_now(),
+        }
+
+
 @app.get("/api/news/cache", dependencies=[Depends(require_key)])
 def get_news_cache():
     with _news_feed_lock:
