@@ -952,7 +952,7 @@ void LoadCachedSettingsFromDisk()
 void PollSettings()
 {
    string response; int status;
-   if(!Request("GET", "/api/settings", "", response, status))
+   if(!Request("GET", "/api/settings?include_auto_news=true", "", response, status))
       return;
    string obj = JsonObjectValue(response, "settings");
    if(obj == "") return;
