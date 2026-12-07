@@ -2708,6 +2708,7 @@ function startSpiderZigZagPatrol(bars) {
   let routeLength = 0;
   let segmentStarts = [];
   let routeStarted = spiderFxActiveTime();
+  let phaseIdx = 0, phaseP = 0, phaseClock = null;   // trạng thái chu trình (cộng dồn từng frame)
   const rebuildRoute = () => {
     const data = spiderPatrolBars;
     if (!Array.isArray(data) || data.length < 12) return;
@@ -2720,6 +2721,7 @@ function startSpiderZigZagPatrol(bars) {
       routeKey = key;
       route = nextRoute;
       routeStarted = spiderFxActiveTime();
+      phaseIdx = 0; phaseP = 0; phaseClock = null;   // pivot mới → bắt đầu chu trình từ đầu
     }
     segmentStarts = [];
     routeLength = 0;
@@ -2783,82 +2785,81 @@ function startSpiderZigZagPatrol(bars) {
       svg.setAttribute('viewBox','0 0 '+width+' '+height);
       svg.setAttribute('width',width); svg.setAttribute('height',height);
 
-      // Đi theo ZigZag tới nến hiện tại, sau đó quay ngược đúng tuyến cũ.
-      // Nhện luôn hiện; mỗi lần chạm pivot trên cả hai chiều đều phát sáng và cập nhật mồi.
+      // Chu trình: bò tới nến hiện tại (vẽ dần zigzag) → quay đầu → bò ngược (xoá dần từng đoạn)
+      // → về điểm đầu → quay đầu → lặp lại. Tiến độ được cộng dồn theo từng frame (không lấy modulo
+      // theo thời gian tuyệt đối) nên khi zoom/pan hay giá nến cuối đổi làm độ dài pixel thay đổi,
+      // nhện không bị nhảy vị trí và không bị ngắt chu trình giữa chừng.
       const waypointCount = Math.min(route.length, coords.length - 1);
       if (waypointCount >= 1) {
-        const contactMs = 360;
+        const contactMs = 360, turnMs = 420, pauseMs = 520;
         const endIndex = coords.length - 1;
-        const path = [];
-        for (let i = 0; i <= endIndex; i++) path.push(i);
-        for (let i = endIndex - 1; i >= 0; i--) path.push(i);
+        const ang = (a, b) => Math.atan2(coords[b].y-coords[a].y, coords[b].x-coords[a].x);
+        const moveMs = (a, b) => Math.max(700, Math.hypot(coords[b].x-coords[a].x, coords[b].y-coords[a].y)/24*1000);
+        const ease = t => t*t*(3-2*t);
 
         const phases = [];
-        let cycleMs = 0;
-        for (let k = 1; k < path.length; k++) {
-          const fromIndex = path[k-1], toIndex = path[k];
-          const from = coords[fromIndex], to = coords[toIndex];
-          const d = Math.hypot(to.x-from.x,to.y-from.y);
-          const travel = Math.max(700, d/24*1000);
-          phases.push({kind:'move',fromIndex,toIndex,duration:travel});
-          cycleMs += travel;
-          if (toIndex < waypointCount) {
-            phases.push({kind:'touch',pivotIndex:toIndex,duration:contactMs});
-            cycleMs += contactMs;
-          }
+        // 1) Đi tới: vẽ dần từng đoạn zigzag
+        for (let i = 1; i <= endIndex; i++) {
+          phases.push({kind:'move',dir:1,fromIndex:i-1,toIndex:i,duration:moveMs(i-1,i)});
+          if (i < waypointCount) phases.push({kind:'touch',dir:1,pivotIndex:i,duration:contactMs});
         }
-        // Dừng ngắn tại điểm xuất phát rồi lặp lại, không ẩn hoặc tạo lại nhện.
-        phases.push({kind:'pause',pivotIndex:0,duration:520});
-        cycleMs += 520;
+        // 2) Tới nến hiện tại: quay đầu 180°
+        phases.push({kind:'turn',pivotIndex:endIndex,a0:ang(endIndex-1,endIndex),duration:turnMs});
+        // 3) Bò ngược: xoá dần từng đoạn zigzag
+        for (let i = endIndex-1; i >= 0; i--) {
+          phases.push({kind:'move',dir:-1,fromIndex:i+1,toIndex:i,duration:moveMs(i+1,i)});
+          phases.push({kind:'touch',dir:-1,pivotIndex:i,duration:contactMs});
+        }
+        // 4) Về điểm đầu: dừng ngắn, quay đầu rồi lặp lại (không ẩn hay tạo lại nhện)
+        phases.push({kind:'pause',pivotIndex:0,duration:pauseMs});
+        phases.push({kind:'turn',pivotIndex:0,a0:ang(1,0),duration:turnMs});
 
-        let phaseTime = (motionNow-routeStarted) % cycleMs;
-        let currentPhase = phases[phases.length-1];
-        for (const phase of phases) {
-          if (phaseTime < phase.duration) { currentPhase=phase; break; }
-          phaseTime -= phase.duration;
+        // Cộng dồn thời gian vào pha hiện tại, tràn sang pha kế tiếp khi hết pha.
+        phaseIdx = phaseIdx % phases.length;
+        let remain = phaseClock == null ? 0 : Math.min(250, Math.max(0, motionNow - phaseClock));
+        phaseClock = motionNow;
+        for (let guard = 0; guard < phases.length * 2 + 4; guard++) {
+          const need = (1 - phaseP) * phases[phaseIdx].duration;
+          if (remain >= need) { remain -= need; phaseIdx = (phaseIdx + 1) % phases.length; phaseP = 0; }
+          else { phaseP += remain / phases[phaseIdx].duration; break; }
         }
+        const currentPhase = phases[phaseIdx], pp = phaseP;
 
-        let pos, angle=0, moving=false, touching=false, carriedPivotIndex=0;
-        // Xác định pivot gần nhất đã được chạm trước pha hiện tại.
-        for (const phase of phases) {
-          if (phase === currentPhase) break;
-          if (phase.kind === 'touch' || phase.kind === 'pause') carriedPivotIndex=phase.pivotIndex;
-        }
+        let pos, angle = 0;
+        const moving = currentPhase.kind === 'move' || currentPhase.kind === 'turn';
+        const touching = currentPhase.kind === 'touch';
         if (currentPhase.kind === 'move') {
-          const from=coords[currentPhase.fromIndex], to=coords[currentPhase.toIndex];
-          const t=Math.max(0,Math.min(1,phaseTime/currentPhase.duration));
-          pos={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t};
-          angle=Math.atan2(to.y-from.y,to.x-from.x);
-          moving=true;
+          const from = coords[currentPhase.fromIndex], to = coords[currentPhase.toIndex];
+          pos = {x:from.x+(to.x-from.x)*pp, y:from.y+(to.y-from.y)*pp};
+          angle = ang(currentPhase.fromIndex, currentPhase.toIndex);
         } else {
-          touching=currentPhase.kind==='touch';
-          carriedPivotIndex=currentPhase.pivotIndex;
-          const p=coords[carriedPivotIndex];
-          pos={x:p.x,y:p.y};
-          if (carriedPivotIndex>0) {
-            const prev=coords[carriedPivotIndex-1];
-            angle=Math.atan2(p.y-prev.y,p.x-prev.x);
-          } else {
-            const next=coords[1];
-            angle=Math.atan2(next.y-p.y,next.x-p.x);
-          }
+          const at = coords[currentPhase.pivotIndex];
+          pos = {x:at.x, y:at.y};
+          if (currentPhase.kind === 'turn') angle = currentPhase.a0 + Math.PI * ease(pp);
+          else if (currentPhase.kind === 'touch') angle = currentPhase.dir > 0
+            ? ang(currentPhase.pivotIndex-1, currentPhase.pivotIndex)
+            : ang(currentPhase.pivotIndex+1, currentPhase.pivotIndex);
+          else angle = ang(1, 0);
         }
+        // Pivot gần nhất đã chạm (dùng cho nhãn +H/+L và liên kết với nhện bắn tơ)
+        const carriedPivotIndex = Math.max(0, Math.min(
+          currentPhase.kind === 'move' ? currentPhase.fromIndex : currentPhase.pivotIndex, endIndex - 1));
 
-        // Đường đi chỉ hiện phía sau nhện: kéo dài khi đi tới, thu ngắn khi quay về.
+        // Đường zigzag chỉ hiện phía sau nhện: dài ra khi bò tới, ngắn dần (bị xoá) khi bò ngược.
         let trailPoints = [];
-        if (currentPhase.kind === 'move' && currentPhase.fromIndex < currentPhase.toIndex) {
-          for (let i=0;i<=currentPhase.fromIndex;i++) trailPoints.push(coords[i]);
+        if (currentPhase.kind === 'move') {
+          const keep = Math.min(currentPhase.fromIndex, currentPhase.toIndex);
+          for (let i = 0; i <= keep; i++) trailPoints.push(coords[i]);
           trailPoints.push(pos);
-        } else if (currentPhase.kind === 'move' && currentPhase.fromIndex > currentPhase.toIndex) {
-          for (let i=0;i<=currentPhase.toIndex;i++) trailPoints.push(coords[i]);
-          trailPoints.push(pos);
-        } else {
-          for (let i=0;i<=Math.min(carriedPivotIndex,coords.length-1);i++) trailPoints.push(coords[i]);
-        }
-        if (currentPhase.kind === 'pause' && currentPhase.pivotIndex === 0) trailPoints = [];
+        } else if (currentPhase.kind === 'touch') {
+          for (let i = 0; i <= currentPhase.pivotIndex; i++) trailPoints.push(coords[i]);
+        } else if (currentPhase.kind === 'turn' && currentPhase.pivotIndex > 0) {
+          for (let i = 0; i <= endIndex; i++) trailPoints.push(coords[i]);   // quay đầu ở nến hiện tại: zigzag còn đủ
+        }                                                                    // pause/turn ở điểm đầu: đã xoá hết
         patrolTrail.setAttribute('d',trailPoints.length>1
           ? trailPoints.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)).join(' ')
           : '');
+
 
         const pivot=route[Math.min(carriedPivotIndex,route.length-1)];
         const prey=pivot?.type==='H'?'+H':'+L';
