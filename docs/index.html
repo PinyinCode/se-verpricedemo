@@ -2027,6 +2027,40 @@ let authorizedPollingStarted = false;
 let authorizedTimers = [];
 let initialSymbolSelectionDone = false;
 
+// Danh sách symbol (Market Watch) lần cuối nhận từ MT5, lưu trong trình duyệt để lần mở
+// sau có ngay cặp tiền và tải nến liền, không phải chờ MT5 gửi lại danh sách.
+const SYMBOL_LIST_CACHE_KEY = 'mwSymbolList.v1';
+function saveSymbolListCache(symbols) {
+  try { localStorage.setItem(SYMBOL_LIST_CACHE_KEY, JSON.stringify({ t: Date.now(), symbols })); } catch (_) {}
+}
+function loadSymbolListCache() {
+  try {
+    const raw = localStorage.getItem(SYMBOL_LIST_CACHE_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw)?.symbols;
+    return Array.isArray(list)
+      ? [...new Set(list.map(s => String(s || '').trim().toUpperCase()).filter(s => /^[A-Z0-9._#@-]{1,24}$/.test(s)))]
+      : [];
+  } catch (_) { return []; }
+}
+function applySymbolOptions(symbols) {
+  const select = $('symbol');
+  select.dataset.scanSymbols = symbols.join('|');
+  select.replaceChildren();
+  select.disabled = false;
+  symbols.forEach(symbol => select.add(new Option(symbol, symbol)));
+}
+// Chạy ngay khi trang tải (trước khi khởi tạo chart): điền dropdown từ cache nếu có.
+(function restoreCachedSymbols() {
+  const cached = loadSymbolListCache();
+  if (!cached.length) return;
+  applySymbolOptions(cached);
+  let saved = '';
+  try { saved = String(localStorage.getItem('mwLastSymbol.v1') || '').toUpperCase(); } catch (_) {}
+  $('symbol').value = cached.includes(saved) ? saved : cached[0];
+  $('chartTitle').textContent = $('symbol').value + ' · ' + $('tf').value;
+})();
+
 async function initializePreferredSymbol() {
   if (initialSymbolSelectionDone || !apiAccessGranted) return;
   try {
@@ -5397,11 +5431,12 @@ async function load(forceNetwork = false) {
   }
   const symbol = $('symbol').value, tf = $('tf').value;
   if (!symbol) {
-    // Chưa có symbol nào từ Market Watch: không tải chart, không dùng symbol mặc định.
+    // Chưa từng nhận symbol nào từ Market Watch: không tải chart, không dùng symbol mặc định.
     $('chartTitle').textContent = 'Chưa có symbol · ' + tf;
     $('feedState').textContent = 'Đang chờ danh sách symbol từ Market Watch (MT5).';
     return;
   }
+  try { localStorage.setItem('mwLastSymbol.v1', symbol); } catch (_) {}
   $('chartTitle').textContent = symbol + ' · ' + tf;
   $('feedState').textContent = 'Đang tải...';
   const seq = ++loadSeq;
@@ -5783,9 +5818,8 @@ function syncSymbolOptionsFromScanStatus(scanStatus, latestTicks) {
       .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
       .filter(Boolean))];
   }
-  // Scan rỗng/cũ (STANDBY, NEWS BLOCKED, indicator chưa chạy...): nếu dropdown CHƯA có
-  // danh sách nào thì lấy symbol từ tick mà ServerConnector gửi lên — đó chính là các
-  // cặp đang hiển thị trong Market Watch (không có danh sách mặc định).
+  // Scan rỗng/cũ (STANDBY, NEWS BLOCKED...) và dropdown chưa có danh sách (chưa có cache):
+  // lấy symbol từ tick ServerConnector gửi lên = các cặp đang hiển thị trong Market Watch.
   if (!symbols.length && !select.dataset.scanSymbols && latestTicks && typeof latestTicks === 'object') {
     const now = Date.now();
     symbols = [...new Set(Object.keys(latestTicks).filter(sym => {
@@ -5795,16 +5829,14 @@ function syncSymbolOptionsFromScanStatus(scanStatus, latestTicks) {
       return Number.isFinite(at) && now - at <= 120000;
     }).map(sym => String(sym).trim().toUpperCase()).filter(Boolean))].sort();
   }
-  // Đã có danh sách rồi mà scan rỗng/cũ là trạng thái tạm thời -> giữ nguyên danh sách hiện có.
+  // Scan rỗng/cũ là trạng thái tạm thời -> giữ danh sách hiện có (cache hoặc lần nhận gần nhất).
   if (!symbols.length) return;
   const current = String(select.value || '').toUpperCase();
   const signature = symbols.join('|');
-  if (select.dataset.scanSymbols === signature) return;
+  if (select.dataset.scanSymbols === signature) { saveSymbolListCache(symbols); return; }
 
-  select.dataset.scanSymbols = signature;
-  select.replaceChildren();
-  select.disabled = false;
-  symbols.forEach(symbol => select.add(new Option(symbol, symbol)));
+  saveSymbolListCache(symbols);
+  applySymbolOptions(symbols);
   if (!symbols.includes(current)) {
     select.value = symbols[0];
     // Trong lần khởi tạo đầu tiên, chờ xếp hạng ưu tiên xong mới tải chart.
