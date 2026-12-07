@@ -849,9 +849,9 @@ document.getElementById("newsSyncBtn")?.addEventListener("click", async (ev) => 
   btn.disabled = false;
 });
 
-window.addEventListener("forex-auth-ready", () => {
-  void refreshNewsCacheToFirestore();
-  void loadNewsFeed();
+window.addEventListener("forex-auth-ready", async () => {
+  await refreshNewsCacheToFirestore();
+  await loadNewsFeed();
 });
 
 async function loadSettings() {
@@ -873,8 +873,8 @@ async function loadSettings() {
     renderSettings(data.settings, { preserveDraft: hasDraft });
     if (!window._newsFeedAt || Date.now() - window._newsFeedAt > 60000) {
       window._newsFeedAt = Date.now();
-      void refreshNewsCacheToFirestore();
-      void loadNewsFeed();
+      await refreshNewsCacheToFirestore();
+      await loadNewsFeed();
     }
   } catch (e) {
     document.getElementById("statusDot").className = "status-dot offline";
