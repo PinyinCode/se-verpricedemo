@@ -2726,6 +2726,7 @@ function startSpiderZigZagPatrol(bars) {
     el.setAttribute('stroke-dasharray','7 4'); el.style.opacity = '0';
     return el;
   };
+  const TREND_OPACITY = 0.35;   // độ đậm trendline: chỉnh số này (0.2 = rất mờ, 0.9 = nổi như cũ)
   const trendSupport = mkTrend('#27c995'), trendResist = mkTrend('#f06b7e');
   // Nhãn cấu trúc thị trường HH / HL / LH / LL tại các pivot nhện đã đi qua.
   const structLabels = Array.from({length:8}, () => {
@@ -2996,7 +2997,7 @@ function startSpiderZigZagPatrol(bars) {
             else if (mode === 'erase') xt = Math.min(endX, sx + lag);
             if (!(xt > a.x + 1)) { el.style.opacity = '0'; return; }
             el.setAttribute('d', 'M' + a.x.toFixed(1) + ' ' + a.y.toFixed(1) + ' L' + xt.toFixed(1) + ' ' + (a.y + m * (xt - a.x)).toFixed(1));
-            el.style.opacity = mode === 'draw' ? Math.min(0.9, pp * 5).toFixed(2) : '0.9';
+            el.style.opacity = mode === 'draw' ? Math.min(TREND_OPACITY, pp * 5).toFixed(2) : String(TREND_OPACITY);
           };
           drawTrend(trendResist, lastTwo('H'));
           drawTrend(trendSupport, lastTwo('L'));
