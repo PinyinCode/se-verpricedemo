@@ -2475,7 +2475,11 @@ const priceChart = LightweightCharts.createChart($('priceChart'), {
   localization: {
     timeFormatter: formatGmt7FullTime,
   },
-  crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+  crosshair: {
+    mode: LightweightCharts.CrosshairMode.Normal,
+    vertLine: { visible: false, labelVisible: true },
+    horzLine: { visible: false, labelVisible: true },
+  },
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
   handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
 });
@@ -4857,6 +4861,8 @@ async function openSignalChart(target) {
   if (loadedKey === viewKey && $('symbol').value === symbol && $('tf').value === nextTf) return true;
 
   $('symbol').value = symbol;
+  // Đổi symbol bằng code không phát 'change' → báo cho dropdown symbol của tab Radar cập nhật theo.
+  try { $('symbol').dispatchEvent(new Event('symbols-updated')); } catch (_) {}
   $('tf').value = nextTf;
   serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = '';
   renderAskLine();
