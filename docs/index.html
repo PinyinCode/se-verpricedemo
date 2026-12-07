@@ -5846,6 +5846,8 @@ function syncSymbolOptionsFromScanStatus(scanStatus, latestTicks) {
   } else {
     select.value = current;
   }
+  // Báo cho ô chọn symbol trong panel nhện cập nhật theo (không kích hoạt tải lại chart).
+  try { select.dispatchEvent(new Event('symbols-updated')); } catch (_) {}
 }
 
 async function refreshChartPositions() {

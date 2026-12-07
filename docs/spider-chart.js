@@ -2397,6 +2397,7 @@ function ensureSpiderScanner() {
   syncSpiderSymbolOptions();
   if (chartSymbolSelect) {
     chartSymbolSelect.addEventListener('change', syncSpiderSymbolOptions);
+    chartSymbolSelect.addEventListener('symbols-updated', syncSpiderSymbolOptions);
     spiderSymbolSelect.addEventListener('change', () => {
       if (chartSymbolSelect.value === spiderSymbolSelect.value) return;
       chartSymbolSelect.value = spiderSymbolSelect.value;
