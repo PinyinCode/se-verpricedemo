@@ -5518,7 +5518,8 @@ async function load(forceNetwork = false) {
       const symbolChanged = lastLoadedSymbol !== symbol;
       const slVal = Number($('slPrice').value);
       const base = Number(bars[bars.length - 1].close), gap = defaultGap(base);
-      const slInvalidForMarket = activePreset === 'MARKET' && $('orderMode').value === 'MARKET' && (!(slVal > 0) || (autoDirection === 'BUY' && slVal >= base) || (autoDirection === 'SELL' && slVal <= base));
+      // Đang kéo SL thì không để lần tải nến tự đặt lại SL/TP (giá nến chậm hơn giá tick -> SL bị giật về)
+      const slInvalidForMarket = !isAnyLineDragging() && activePreset === 'MARKET' && $('orderMode').value === 'MARKET' && (!(slVal > 0) || (autoDirection === 'BUY' && slVal >= base) || (autoDirection === 'SELL' && slVal <= base));
       if (symbolChanged || slInvalidForMarket) {
         latestMarketPrice = base;
         if (activePreset === 'BUY_LIMIT' || activePreset === 'SELL_LIMIT') {
@@ -5886,7 +5887,14 @@ function setTradePanelVisible(visible) {
 
 // Đẩy vùng giá lên trên phiếu lệnh để nến và các đường SL/TP không bị che
 let ticketMargin = '';
+// var (hoisted): syncChartPriceOverlays có thể chạy trước dòng này khi khởi tạo chart
+var ticketFitDeferred = false;
 function fitChartAboveTicket() {
+  // Đang kéo Entry/SL/TP: KHÔNG đổi scaleMargins. Phiếu lệnh đổi chiều cao khi hướng BUY<->SELL đổi
+  // (nút Mua/Bán, dòng trạng thái, khối lượng/R:R) -> margin đổi -> thang giá dịch -> đường SL lệch khỏi
+  // con trỏ, vượt qua/lùi lại sau giá hiện tại -> hướng đổi lại -> vòng lặp nhấp nháy. Hoãn đến khi thả tay.
+  if (isAnyLineDragging()) { ticketFitDeferred = true; return; }
+  ticketFitDeferred = false;
   const open = !tradePanel.classList.contains('trade-panel-collapsed');
   const height = $('priceChart').clientHeight - (priceChart.timeScale().height() || 26);
   // khi mở rộng phiếu lệnh chỉ chừa chỗ tối đa gần một nửa chart
@@ -6447,6 +6455,8 @@ function initTradeHistory() {
 }
 
 function syncChartPriceOverlays() {
+  // Thả tay xong (pointerup/pointercancel đều gọi hàm này) thì áp lại margin đã hoãn lúc kéo
+  if (ticketFitDeferred && !isAnyLineDragging() && typeof fitChartAboveTicket === 'function') fitChartAboveTicket();
   scheduleTradeHistory();
   if (!activeFormDragKey) setLevelLines();
   renderAskLine();
@@ -6543,7 +6553,8 @@ function updateDirectionFromSL() {
   $('sendSell').classList.toggle('active', autoDirection === 'SELL');
   $('sendBuy').style.display = autoDirection === 'BUY' ? '' : 'none';
   $('sendSell').style.display = autoDirection === 'SELL' ? '' : 'none';
-  if (previousDirection !== autoDirection) $('requestState').textContent = 'SL đang xác định hướng ' + autoDirection + '.';
+  // Không ghi dòng trạng thái khi đang kéo: nó làm phiếu lệnh cao/thấp lên từng nhịp lúc SL vượt qua giá
+  if (previousDirection !== autoDirection && !isAnyLineDragging()) $('requestState').textContent = 'SL đang xác định hướng ' + autoDirection + '.';
 }
 
 function volumeDigits(step) {
