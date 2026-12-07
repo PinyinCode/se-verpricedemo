@@ -469,30 +469,10 @@ function spVpState(side) {
 function spChecks(side) {
   const items = [];
   const ea = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
-  // Tin tức: luôn hiển thị lịch liên quan USD và hai đồng tiền của mã đang xem.
-  const newsNow = Date.now();
-  const newsToday = spSettingsNewsEvents()
-    .filter(e => e.timeMs >= newsNow && e.timeMs <= newsNow + 7 * 24 * 60 * 60 * 1000)
-    .sort((a,b) => a.timeMs - b.timeMs);
-  const symbolNow = String($('symbol')?.value || '').toUpperCase().replace(/[^A-Z]/g, '');
-  const newsCurrencies = symbolNow.length >= 6
-    ? [...new Set([symbolNow.slice(0,3), symbolNow.slice(3,6), 'USD'])]
-    : ['USD'];
-  const relatedNews = newsToday.filter(e => {
-    const cur = String(e.currency || '').toUpperCase();
-    return cur === 'ALL' || newsCurrencies.includes(cur);
-  });
-  const newsScheduleText = relatedNews.length
-    ? relatedNews.map(e => {
-        const d = new Date(e.timeMs);
-        const dateTime = d.toLocaleDateString('vi-VN', { timeZone:'Asia/Ho_Chi_Minh', day:'2-digit', month:'2-digit' }) +
-          ' ' + spNewsTime(e.timeMs);
-        return dateTime + ' · ' + e.currency + ' · ' + e.title;
-      }).join('  |  ')
-    : 'Không có tin USD hoặc tin thuộc cặp ' + (symbolNow || 'đang xem') + ' trong 7 ngày tới';
-  if (spNews == null) items.push({ label: 'Tin tức', state: 'unk', text: 'Chưa có dữ liệu lịch tin · ' + newsScheduleText });
-  else if (spNews.blocked) items.push({ label: 'Tin tức', state: 'bad', text: 'ĐANG CHẶN · ' + newsScheduleText });
-  else items.push({ label: 'Tin tức', state: 'ok', text: newsScheduleText });
+  // Tab Kiểm tra chỉ hiển thị trạng thái; lịch chi tiết nằm ở tab Tin tức.
+  if (spNews == null) items.push({ label: 'Tin tức', state: 'unk', text: 'CHƯA CÓ DỮ LIỆU' });
+  else if (spNews.blocked) items.push({ label: 'Tin tức', state: 'bad', text: 'CẢNH BÁO' });
+  else items.push({ label: 'Tin tức', state: 'ok', text: 'AN TOÀN' });
   // Giờ giao dịch (GMT+7)
   const h = spHour7(), s = Number(ea.trading_start_hour), e = Number(ea.trading_end_hour);
   let outOfHours = false;
