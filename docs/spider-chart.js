@@ -2866,6 +2866,15 @@ function startSpiderZigZagPatrol(bars) {
     t.setAttribute('paint-order','stroke'); t.style.opacity = '0';
     return t;
   });
+  // Internal swings dùng nhãn nhỏ hơn; external giữ nguyên cỡ 10px như trước.
+  const internalLabels = Array.from({length:24}, () => {
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    t.setAttribute('text-anchor','middle'); t.setAttribute('font-size','7');
+    t.setAttribute('font-weight','700'); t.setAttribute('stroke','#0b1220');
+    t.setAttribute('stroke-width','2'); t.setAttribute('stroke-linejoin','round');
+    t.setAttribute('paint-order','stroke'); t.style.opacity = '0';
+    return t;
+  });
 
   // Hiệu ứng "nạp lực" tại nến hiện tại: báo hiệu nhện sắp vẽ trendline.
   const mkCircle = (fill, stroke, width) => {
@@ -2887,7 +2896,7 @@ function startSpiderZigZagPatrol(bars) {
   // (cùng spDrawMiniSpider, cỡ 5.2, độ dày chân của skin) để chân Pivot to bằng.
   spider.style.opacity = '0';
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
-  svg.replaceChildren(patrolTrail, trendSupport, trendResist, ...structLabels, ...anchorRings, effGlow, effRing1, effRing2, effBurst, preyGlow, preyCore, preyTag, spider);
+  svg.replaceChildren(patrolTrail, trendSupport, trendResist, ...structLabels, ...internalLabels, ...anchorRings, effGlow, effRing1, effRing2, effBurst, preyGlow, preyCore, preyTag, spider);
   let patrolCanvas = $('spiderPivotSpiderCanvas');
   if (!patrolCanvas) {
     patrolCanvas = document.createElement('canvas');
@@ -2900,6 +2909,7 @@ function startSpiderZigZagPatrol(bars) {
 
   let lastPaintAt = 0;
   let route = [];
+  let internalStructurePivots = [];
   let routeKey = '';
   let routeLength = 0;
   let segmentStarts = [];
@@ -2917,8 +2927,10 @@ function startSpiderZigZagPatrol(bars) {
     const data = spiderPatrolBars;
     if (!Array.isArray(data) || data.length < 12) return;
     // Chỉ dùng các pivot ZigZag đã xác nhận, không lấy high/low nến đang chạy làm mồi.
-    const allPivots = buildSpiderZigZagPivots(data);
-    // Nhãn cấu trúc: so với pivot cùng loại liền trước (đỉnh: HH/LH, đáy: HL/LL)
+    const allPivots = buildSpiderZigZagPivots(data); // External: giữ nguyên ngưỡng hiện tại.
+    // Internal: nhận các nhịp nhỏ hơn bằng depth/ngưỡng ATR thấp hơn, chỉ để hiển thị.
+    const internalPivots = buildSpiderZigZagPivots(data, {depth:2, backstep:1, deviationFactor:0.28});
+    // Nhãn cấu trúc: so với pivot cùng loại liền trước (đỉnh: HH/LH, đáy: HL/LL).
     const lastOf = {H:null, L:null};
     allPivots.forEach(p => {
       const prev = lastOf[p.type];
@@ -2926,7 +2938,21 @@ function startSpiderZigZagPatrol(bars) {
       lastOf[p.type] = p;
     });
     const nextRoute = allPivots.slice(-8)
-      .map(p => ({time:p.time, price:p.price, type:p.type, label:p.label}));
+      .map(p => ({index:p.index, time:p.time, price:p.price, type:p.type, label:p.label}));
+    const routeStart = nextRoute[0]?.index ?? 0, routeEnd = nextRoute[nextRoute.length-1]?.index ?? data.length-1;
+    const externalIndexes = new Set(allPivots.map(p => p.index));
+    const internalLastOf = {H:null, L:null};
+    internalStructurePivots = internalPivots
+      .filter(p => p.index >= routeStart && p.index <= routeEnd &&
+        ![...externalIndexes].some(i => Math.abs(i-p.index) <= 2))
+      .map(p => {
+        const prev = internalLastOf[p.type];
+        p.label = prev ? (p.type === 'H' ? (p.price > prev.price ? 'HH' : 'LH') : (p.price > prev.price ? 'HL' : 'LL')) : null;
+        internalLastOf[p.type] = p;
+        return p;
+      })
+      .filter(p => p.label)
+      .slice(-internalLabels.length);
     if (nextRoute.length < 2) return;
     const key = nextRoute.map(p => [p.time,p.price,p.type].join(':')).join('|');
     // Tuyến pivot chỉ được thay ở đầu chu trình mới. Giữa chừng (nhất là lúc kéo nhanh chart làm nạp thêm
@@ -3105,6 +3131,26 @@ function startSpiderZigZagPatrol(bars) {
             t.setAttribute('fill', p.label === 'HH' || p.label === 'HL' ? '#27c995' : '#f06b7e');
             t.style.opacity = reveal.toFixed(2);
           });
+          // Vẽ internal HH/HL/LH/LL nhỏ hơn, định vị trực tiếp theo time/price của pivot.
+          const stageRect = stage.getBoundingClientRect();
+          const priceRect = $('priceChart')?.getBoundingClientRect();
+          internalLabels.forEach((t, i) => {
+            const p = internalStructurePivots[i];
+            if (!p || !priceRect || typeof priceChart === 'undefined' || typeof candleSeries === 'undefined') {
+              t.style.opacity = '0'; return;
+            }
+            const x = priceChart.timeScale().timeToCoordinate(p.time);
+            const y = candleSeries.priceToCoordinate(p.price);
+            if (!Number.isFinite(x) || !Number.isFinite(y)) { t.style.opacity = '0'; return; }
+            const localX = x + priceRect.left - stageRect.left;
+            const localY = y + priceRect.top - stageRect.top;
+            const reveal = Math.max(0, Math.min(1, (sx - localX) / 14));
+            t.textContent = p.label;
+            t.setAttribute('x', localX.toFixed(1));
+            t.setAttribute('y', (localY + (p.type === 'H' ? -6 : 12)).toFixed(1));
+            t.setAttribute('fill', p.label === 'HH' || p.label === 'HL' ? '#62cfa7' : '#e98a98');
+            t.style.opacity = (reveal * 0.82).toFixed(2);
+          });
           const lastTwo = type => {
             const idx = [];
             route.forEach((p, i) => { if (p.type === type && coords[i]) idx.push(i); });
@@ -3197,9 +3243,11 @@ function startSpiderZigZagPatrol(bars) {
   spiderPatrolFrameId=spiderFxFrame=requestAnimationFrame(tick);
 }
 
-function buildSpiderZigZagPivots(bars) {
+function buildSpiderZigZagPivots(bars, options = {}) {
   if (!Array.isArray(bars) || bars.length < 12) return [];
-  const depth = 4, backstep = 3;
+  const depth = Number.isInteger(options.depth) ? Math.max(2, options.depth) : 4;
+  const backstep = Number.isInteger(options.backstep) ? Math.max(1, options.backstep) : 3;
+  const deviationFactor = Number.isFinite(Number(options.deviationFactor)) ? Number(options.deviationFactor) : 0.85;
   let atrSum = 0, atrCount = 0;
   for (let i = 1; i < bars.length; i++) {
     const h = Number(bars[i]?.high), l = Number(bars[i]?.low), pc = Number(bars[i-1]?.close);
@@ -3209,7 +3257,7 @@ function buildSpiderZigZagPivots(bars) {
   }
   const atr = atrCount ? atrSum / atrCount : 0;
   const lastClose = Math.abs(Number(bars[bars.length-1]?.close) || 0);
-  const deviation = Math.max(atr * 0.85, lastClose * 0.00008);
+  const deviation = Math.max(atr * deviationFactor, lastClose * 0.00008);
   const candidates = [];
   for (let i = depth; i < bars.length - depth; i++) {
     const high = Number(bars[i]?.high), low = Number(bars[i]?.low);
