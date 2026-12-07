@@ -1528,7 +1528,7 @@ def _format_account_rows(rows: list[sqlite3.Row]) -> list[dict]:
 
 
 @app.get("/api/settings", dependencies=[Depends(require_key)])
-def get_settings():
+def get_settings(include_auto_news: bool = Query(default=False)):
     with db() as conn:
         row = conn.execute("SELECT * FROM settings WHERE id=1").fetchone()
         if row is None:
@@ -1547,7 +1547,7 @@ def get_settings():
         manual_events = []
 
     merged_events = list(manual_events)
-    if settings_dict.get("news_auto_sync_enabled"):
+    if include_auto_news and settings_dict.get("news_auto_sync_enabled"):
         merged_events.extend(_auto_news_events(settings_dict, symbol=None))
 
     # Loại bản ghi trùng nếu một sự kiện có mặt ở cả lịch thủ công và tự động.
