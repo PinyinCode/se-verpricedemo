@@ -1582,61 +1582,105 @@ def get_news_status():
 
 @app.get("/api/news/key-status", dependencies=[Depends(require_key)])
 def get_news_key_status():
-    """Kiểm tra FC_API_KEY trực tiếp với Finance Calendar, không tiết lộ credential."""
+    """Kiểm tra credential và quyền gọi đúng endpoint calendar, không tiết lộ key."""
     if not FC_API_KEY:
         return {
             "ok": False,
             "configured": False,
             "provider": "Finance Calendar",
-            "message": "Render chưa nạp biến môi trường FC_API_KEY. Hãy kiểm tra Environment và redeploy.",
+            "message": "Render chưa nạp biến môi trường FC_API_KEY.",
         }
 
-    request = Request(
+    headers = {
+        "X-API-Key": FC_API_KEY,
+        "User-Agent": "ForexAI-NewsCalendar/1.0",
+        "Accept": "application/json",
+    }
+    checked_at = utc_now()
+
+    # Bước 1: kiểm tra key/account; endpoint này không tiêu hao quota lịch.
+    status_request = Request(
         "https://www.financecalendar.com/wp-json/fc/v1/keys/me",
-        headers={
-            "X-API-Key": FC_API_KEY,
-            "User-Agent": "ForexAI-NewsCalendar/1.0",
-            "Accept": "application/json",
-        },
+        headers=headers,
     )
     try:
-        with urlopen(request, timeout=15) as response:
-            payload = json.loads(response.read(65536).decode("utf-8"))
-            if not isinstance(payload, dict):
-                payload = {"response": payload}
-            return {
-                "ok": True,
-                "configured": True,
-                "provider": "Finance Calendar",
+        with urlopen(status_request, timeout=15) as response:
+            account = json.loads(response.read(65536).decode("utf-8"))
+            account_http = response.status
+    except HTTPError as exc:
+        raw = exc.read(65536).decode("utf-8", errors="replace")
+        try:
+            detail = json.loads(raw)
+        except Exception:
+            detail = {"message": raw[:2000]}
+        return {
+            "ok": False, "configured": True, "provider": "Finance Calendar",
+            "key_status_http": exc.code, "key_valid": False if exc.code in (401, 403) else None,
+            "provider_error": detail, "checked_at": checked_at,
+        }
+    except Exception as exc:
+        return {
+            "ok": False, "configured": True, "provider": "Finance Calendar",
+            "key_valid": None, "error": f"{type(exc).__name__}: {str(exc)[:500]}",
+            "checked_at": checked_at,
+        }
+
+    # Bước 2: thử đúng endpoint + query mà job đồng bộ đang sử dụng.
+    utc_today = datetime.now(timezone.utc).date()
+    from_date = utc_today.isoformat()
+    to_date = (utc_today + timedelta(days=6)).isoformat()
+    from urllib.parse import urlencode
+    query = urlencode({
+        "from": from_date, "to": to_date,
+        "impact": "high,medium",
+        "currency": "USD,EUR,GBP,JPY,CAD,AUD,NZD,CHF,CNY,HKD,NOK,SEK",
+        "tz": "Asia/Ho_Chi_Minh", "limit": 20, "format": "json",
+    })
+    calendar_request = Request(
+        f"{FC_CALENDAR_URL}?{query}",
+        headers=headers,
+    )
+    try:
+        with urlopen(calendar_request, timeout=20) as response:
+            calendar_payload = json.loads(response.read(1_000_000).decode("utf-8"))
+            calendar_check = {
                 "http_status": response.status,
-                "key_valid": True,
-                "account": payload,
-                "checked_at": utc_now(),
+                "ok": True,
+                "event_count": len(calendar_payload.get("events", [])) if isinstance(calendar_payload, dict) else None,
+                "window_from": from_date,
+                "window_to": to_date,
             }
     except HTTPError as exc:
         raw = exc.read(65536).decode("utf-8", errors="replace")
         try:
             provider_error = json.loads(raw)
         except Exception:
-            provider_error = {"message": raw[:2000]}
-        return {
-            "ok": False,
-            "configured": True,
-            "provider": "Finance Calendar",
+            provider_error = {"message": raw[:4000]}
+        calendar_check = {
             "http_status": exc.code,
-            "key_valid": False if exc.code in (401, 403) else None,
+            "ok": False,
+            "window_from": from_date,
+            "window_to": to_date,
             "provider_error": provider_error,
-            "checked_at": utc_now(),
         }
     except Exception as exc:
-        return {
+        calendar_check = {
             "ok": False,
-            "configured": True,
-            "provider": "Finance Calendar",
-            "key_valid": None,
             "error": f"{type(exc).__name__}: {str(exc)[:500]}",
-            "checked_at": utc_now(),
+            "window_from": from_date,
+            "window_to": to_date,
         }
+
+    return {
+        "ok": account_http == 200 and calendar_check.get("ok") is True,
+        "configured": True,
+        "provider": "Finance Calendar",
+        "key_http_status": account_http,
+        "key_valid": True,
+        "account": account,
+        "calendar_check": calendar_check,
+        "checked_at": utc_now(),
+    }
 
 
 @app.get("/api/news/cache", dependencies=[Depends(require_key)])
