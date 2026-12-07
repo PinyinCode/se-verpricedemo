@@ -2553,6 +2553,9 @@ function updateSpiderScanner(signals) {
 let spiderFxSeen = new Set();
 let spiderFxPrimed = false;
 let spiderFxFrame = 0;
+// id rAF của vòng tuần tra Pivot. Dùng để biết tuần tra còn "sống" hay đã bị animation khác (tơ phân kỳ) chiếm spiderFxFrame,
+// thay vì dựa vào spiderFxMode (index.html đặt 'signal' ở mỗi lần load → trước đây khiến tuần tra bị phá & dựng lại liên tục).
+let spiderPatrolFrameId = 0;
 // Đồng hồ animation chỉ chạy khi trang đang hiển thị; thời gian ở nền không làm nhện tua nhanh.
 let spiderFxHiddenAt = document.hidden ? performance.now() : 0;
 let spiderFxHiddenTotal = 0;
@@ -2605,6 +2608,7 @@ function stopSpiderSignalAnimation() {
   // Dừng animation cũ ngay khi RSI không còn cặp phân kỳ được renderer xác nhận.
   if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
   spiderFxFrame = 0;
+  spiderPatrolFrameId = 0;
   spiderFxQueue = [];
   spiderFxQueueRunning = false;
   spiderFxLastSignal = null;
@@ -2655,10 +2659,16 @@ function startSpiderZigZagPatrol(bars) {
     return;
   }
   const symbol = String($('symbol')?.value || '').toUpperCase();
-  if (spiderFxFrame && spiderFxMode === 'patrol' && spiderPatrolSymbol === symbol) {
+  // Tuần tra đang chạy (còn giữ spiderFxFrame, DOM còn nguyên, cùng mã) → chỉ cập nhật dữ liệu nến, TUYỆT ĐỐI không dựng lại.
+  // Trước đây điều kiện dùng spiderFxMode === 'patrol', nhưng renderRsiDivergences đặt mode = 'signal' trước mỗi lần gọi hàm này
+  // (mỗi lần load 30s khi hôm nay có phân kỳ) → luôn rơi xuống nhánh dựng lại: xoá canvas/SVG (trendline + con vật biến mất),
+  // và nếu trí nhớ hết hạn thì nhện xuất phát lại từ đầu.
+  if (spiderFxFrame && spiderFxFrame === spiderPatrolFrameId && spiderPatrolSymbol === symbol && $('spiderWebFx')?.isConnected) {
     spiderPatrolBars = bars;
+    spiderFxMode = 'patrol';   // vòng tick tự thoát nếu mode khác 'patrol' → phải trả mode về 'patrol'
     return;
   }
+  console.debug('[spider-patrol] dựng lại tuần tra', { symbol, hadMemo: !!spiderPatrolMemo, memoAgeMs: spiderPatrolMemo ? Math.round(performance.now() - spiderPatrolMemo.at) : null, mode: spiderFxMode });
   stopSpiderSignalAnimation();
   spiderPatrolBars = bars;
   spiderFxMode = 'patrol';
@@ -2768,7 +2778,8 @@ function startSpiderZigZagPatrol(bars) {
   let atCycleStart = false;   // vừa quay về điểm xuất phát → lúc duy nhất được đổi sang tuyến pivot mới
   let lastCoords = [];        // toạ độ hợp lệ gần nhất, dùng khi chart tạm không trả được toạ độ (đang kéo nhanh)
   // Dựng lại sau một lần stop/start (cùng mã, chưa quá 15 giây): nhận lại tuyến và tiến độ cũ.
-  if (spiderPatrolMemo && spiderPatrolMemo.symbol === symbol && performance.now() - spiderPatrolMemo.at < 15000) {
+  // 90s (trước là 15s): lần load lỗi/trống làm tuần tra dừng tới lần load kế (30s) không còn khiến nhện về lại điểm xuất phát.
+  if (spiderPatrolMemo && spiderPatrolMemo.symbol === symbol && performance.now() - spiderPatrolMemo.at < 90000) {
     route = spiderPatrolMemo.route; routeKey = spiderPatrolMemo.routeKey;
     phaseIdx = spiderPatrolMemo.phaseIdx; phaseP = spiderPatrolMemo.phaseP;
   }
@@ -2854,7 +2865,7 @@ function startSpiderZigZagPatrol(bars) {
     // sang pixel ở mỗi frame để nhện và zigzag luôn bám đúng cây nến.
     // routeStarted không đổi nên tiến độ tuần tra tiếp tục liên tục, không chạy bù.
     if (now-lastPaintAt < 33) {
-      spiderFxFrame=requestAnimationFrame(tick);
+      spiderPatrolFrameId=spiderFxFrame=requestAnimationFrame(tick);
       return;
     }
     lastPaintAt=now;
@@ -3051,9 +3062,9 @@ function startSpiderZigZagPatrol(bars) {
         };
       }
     }
-    spiderFxFrame=requestAnimationFrame(tick);
+    spiderPatrolFrameId=spiderFxFrame=requestAnimationFrame(tick);
   };
-  spiderFxFrame=requestAnimationFrame(tick);
+  spiderPatrolFrameId=spiderFxFrame=requestAnimationFrame(tick);
 }
 
 function buildSpiderZigZagPivots(bars) {
