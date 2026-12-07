@@ -475,26 +475,29 @@ def evaluate_news_filter(settings_dict: dict, now_ts: float | None = None, symbo
     }
 
 
-# ===== Tự động đồng bộ lịch tin (Forex Factory) =====
-# Nguồn không chính thức, có thể đổi/ngừng bất cứ lúc nào; lỗi thì giữ dữ liệu cũ.
-NEWS_FEED_URLS = (
-    "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
-    "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
-)
-NEWS_SYNC_INTERVAL_SEC = 3600       # đồng bộ định kỳ 1 giờ
-NEWS_RETRY_SEC = 600                # lỗi thì thử lại sau 10 phút
-NEWS_MIN_GAP_SEC = 300              # chặn gọi dồn (nguồn trả 429 nếu gọi dày)
-NEWS_429_BACKOFF_SEC = 3600         # bị 429 thì nghỉ 1 giờ, không bấm/thử lại dồn
-_news_blocked_until = 0.0
-NEWS_STALE_SEC = 6 * 3600
+# ===== Lịch kinh tế Finance Calendar (Free Developer) =====
+# API key chỉ nằm trong biến môi trường Render: FC_API_KEY.
+# Gói Free chỉ hỗ trợ UTC hôm nay đến hôm nay+6, tối đa 20 sự kiện.
+FC_API_KEY = os.getenv("FC_API_KEY", "").strip()
+FC_CALENDAR_URL = "https://www.financecalendar.com/wp-json/fc/v1/calendar"
+FC_ATTRIBUTION = {
+    "source": "Finance Calendar",
+    "url": "https://www.financecalendar.com",
+}
+NEWS_SYNC_HOUR = 0
+NEWS_SYNC_MINUTE = 5
+NEWS_STALE_SEC = 36 * 3600
 _news_feed_lock = threading.Lock()
-_news_feed: dict = {"events": [], "synced_at": 0.0, "status": "Chưa đồng bộ", "ok": False}
-_news_last_attempt = 0.0
+_news_feed: dict = {
+    "events": [], "synced_at": 0.0, "status": "Chưa đồng bộ",
+    "ok": False, "source": "Finance Calendar",
+    "attribution": FC_ATTRIBUTION, "window_from": None, "window_to": None,
+}
 _news_stop = threading.Event()
 
 
 def _symbol_currencies(symbol: str | None) -> set[str] | None:
-    """EURUSD -> {EUR, USD}; XAUUSD -> {XAU, USD}. Không đoán được (US30, NAS100...) thì None = áp mọi tin."""
+    """EURUSD -> {EUR, USD}; XAUUSD -> {XAU, USD}; mã không nhận dạng thì áp mọi tin."""
     if not symbol:
         return None
     letters = re.sub(r"[^A-Za-z0-9]", "", symbol).upper()
@@ -513,110 +516,153 @@ def _auto_news_events(settings_dict: dict, symbol: str | None) -> list[dict]:
     return [
         {"time": e["ts"], "title": e["title"], "currency": e["currency"]}
         for e in feed
-        if e["impact"] in allowed and (currencies is None or e["currency"] in currencies)
+        if e.get("ts") is not None
+        and e["impact"] in allowed
+        and (currencies is None or e["currency"] in currencies)
     ]
 
 
+def _finance_calendar_currency(country: object) -> str:
+    code = str(country or "").strip().upper()
+    mapping = {
+        "US": "USD", "GB": "GBP", "UK": "GBP", "EU": "EUR",
+        "DE": "EUR", "FR": "EUR", "IT": "EUR", "ES": "EUR",
+        "JP": "JPY", "CA": "CAD", "AU": "AUD", "NZ": "NZD",
+        "CH": "CHF", "CN": "CNY", "HK": "HKD", "NO": "NOK",
+        "SE": "SEK", "IN": "INR", "KR": "KRW", "MY": "MYR",
+    }
+    return mapping.get(code, code if len(code) == 3 else "")
+
+
 def _parse_news_feed(raw: object) -> list[dict]:
+    rows = raw.get("events", []) if isinstance(raw, dict) else raw
     out: list[dict] = []
-    if not isinstance(raw, list):
+    if not isinstance(rows, list):
         return out
-    for ev in raw:
+    for ev in rows:
         if not isinstance(ev, dict):
             continue
         impact = str(ev.get("impact") or "").strip().title()
-        currency = str(ev.get("country") or ev.get("currency") or "").strip().upper()
-        ts = _parse_news_timestamp(ev.get("date"))
-        if impact not in ("High", "Medium") or ts is None:
+        if impact not in ("High", "Medium"):
             continue
-        if len(currency) != 3 or currency == "ALL":
+        currency = _finance_calendar_currency(ev.get("country") or ev.get("currency"))
+        if not currency:
+            continue
+        release_at = ev.get("release_at_utc")
+        ts = _parse_news_timestamp(release_at) if release_at else None
+        # Finance Calendar có thể trả lịch chỉ có ngày; tuyệt đối không tự gán 00:00.
+        date_only = str(ev.get("date") or "").strip()
+        if ts is None and not date_only:
             continue
         out.append({
-            "ts": ts, "currency": currency, "impact": impact,
-            "title": str(ev.get("title") or "News").strip()[:80],
+            "id": str(ev.get("id") or ev.get("series_code") or ""),
+            "ts": ts,
+            "date": date_only,
+            "currency": currency,
+            "impact": impact,
+            "title": str(ev.get("name") or ev.get("title") or "Economic event").strip()[:120],
+            "time_precision": ev.get("time_precision"),
+            "all_day": bool(ev.get("all_day")),
+            "source_url": ev.get("source_url") or ev.get("url"),
         })
-    return out
+    out.sort(key=lambda e: (e["ts"] if e["ts"] is not None else float("inf"), e["date"], e["title"]))
+    return out[:20]
 
 
-def _fetch_news_url(url: str):
-    request = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; ForexAI/1.0)", "Accept": "application/json"})
-    with urlopen(request, timeout=10) as response:
-        return json.loads(response.read(2_000_000).decode("utf-8"))
+def _fetch_finance_calendar(from_date: str, to_date: str) -> dict:
+    if not FC_API_KEY:
+        raise RuntimeError("Thiếu biến môi trường FC_API_KEY trên Render")
+    from urllib.parse import urlencode
+    query = urlencode({
+        "from": from_date,
+        "to": to_date,
+        "impact": "high,medium",
+        "tz": "Asia/Ho_Chi_Minh",
+        "limit": 20,
+        "format": "json",
+    })
+    request = Request(
+        f"{FC_CALENDAR_URL}?{query}",
+        headers={
+            "X-API-Key": FC_API_KEY,
+            "User-Agent": "ForexAI-NewsCalendar/1.0",
+            "Accept": "application/json",
+        },
+    )
+    with urlopen(request, timeout=20) as response:
+        payload = json.loads(response.read(1_000_000).decode("utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("events"), list):
+        raise ValueError("Finance Calendar trả dữ liệu không đúng định dạng")
+    return payload
 
 
 def _news_feed_info() -> dict:
     with _news_feed_lock:
-        info = dict(_news_feed)
-        info["count"] = len(info.pop("events"))
+        info = {k: v for k, v in _news_feed.items() if k != "events"}
+        info["count"] = len(_news_feed["events"])
     age = time.time() - info["synced_at"] if info["synced_at"] else None
     info["synced_at_iso"] = datetime.fromtimestamp(info["synced_at"], timezone.utc).isoformat() if info["synced_at"] else None
     info["stale"] = age is None or age > NEWS_STALE_SEC
     return info
 
 
-def sync_news_feed(force: bool = False) -> dict:
-    global _news_last_attempt, _news_blocked_until
-    now = time.time()
-    with _news_feed_lock:
-        if now < _news_blocked_until:
-            mins = int((_news_blocked_until - now) / 60) + 1
-            _news_feed["status"] = f"Nguồn đang giới hạn (429), tự thử lại sau ~{mins} phút (giữ dữ liệu cũ)"
-            return {"ok": False, "skipped": True, "rate_limited": True}
-        if not force and now - _news_last_attempt < NEWS_MIN_GAP_SEC:
-            return {"ok": _news_feed["ok"], "skipped": True}
-        if force and now - _news_last_attempt < 60:
-            return {"ok": _news_feed["ok"], "skipped": True}
-        _news_last_attempt = now
-    events: list[dict] = []
-    errors: list[str] = []
-    week_ok = False
-    limited = False
-    for index, url in enumerate(NEWS_FEED_URLS):
-        # Tuần sau chỉ cần từ thứ 6 trở đi; bớt 1 request để tránh 429
-        if index == 1 and (limited or datetime.now(_GMT7).weekday() < 4):
-            continue
-        if index == 1:
-            time.sleep(3)
-        try:
-            events += _parse_news_feed(_fetch_news_url(url))
-            week_ok = week_ok or index == 0
-        except HTTPError as exc:
-            errors.append(f"HTTP {exc.code}")
-            if exc.code == 429:
-                limited = True
-        except Exception as exc:
-            errors.append(type(exc).__name__)
-    if not week_ok:
-        # Không có tuần hiện tại thì giữ dữ liệu cũ
-        with _news_feed_lock:
-            _news_feed["ok"] = False
-            if limited:
-                _news_blocked_until = time.time() + NEWS_429_BACKOFF_SEC
-                _news_feed["status"] = "Nguồn trả 429 (giới hạn tần suất), nghỉ 1 giờ rồi tự thử lại (giữ dữ liệu cũ)"
-            else:
-                _news_feed["status"] = "Lỗi đồng bộ: " + (errors[0] if errors else "không rõ") + " (giữ dữ liệu cũ)"
-        return {"ok": False, "error": errors[:2], "rate_limited": limited}
-    seen, unique = set(), []
-    for e in sorted(events, key=lambda x: x["ts"]):
-        key = (e["ts"], e["currency"], e["title"])
-        if key not in seen:
-            seen.add(key)
-            unique.append(e)
-    unique = [e for e in unique if e["ts"] >= now - 2 * 86400]
-    with _news_feed_lock:
-        _news_feed.update(events=unique, synced_at=now, ok=True,
-                          status=f"Đã đồng bộ {len(unique)} tin" + (" (tuần sau chưa có)" if errors else ""))
+def sync_news_feed() -> dict:
+    # Một request/ngày; chỉ chạy ngày thường từ 00:05 GMT+7.
+    now_local = datetime.now(_GMT7)
+    local_day = now_local.date().isoformat()
+    if now_local.weekday() >= 5:
+        return {"ok": False, "skipped": True, "reason": "weekend"}
+    if (now_local.hour, now_local.minute) < (NEWS_SYNC_HOUR, NEWS_SYNC_MINUTE):
+        return {"ok": False, "skipped": True, "reason": "before_schedule"}
+
+    with db() as conn:
+        row = conn.execute("SELECT last_attempt_date FROM news_sync_state WHERE id=1").fetchone()
+        if row and row["last_attempt_date"] == local_day:
+            return {"ok": True, "skipped": True, "reason": "already_attempted_today"}
+        conn.execute(
+            "INSERT OR REPLACE INTO news_sync_state(id, last_attempt_date) VALUES(1, ?)",
+            (local_day,),
+        )
+
+    utc_today = datetime.now(timezone.utc).date()
+    from_date = utc_today.isoformat()
+    to_date = (utc_today + timedelta(days=6)).isoformat()
     try:
+        payload = _fetch_finance_calendar(from_date, to_date)
+        events = _parse_news_feed(payload)
+        now = time.time()
+        with _news_feed_lock:
+            _news_feed.update(
+                events=events,
+                synced_at=now,
+                ok=True,
+                status=f"Finance Calendar: {len(events)} tin High/Medium",
+                source="Finance Calendar",
+                attribution=payload.get("attribution") or FC_ATTRIBUTION,
+                window_from=payload.get("from") or from_date,
+                window_to=payload.get("to") or to_date,
+                truncated=bool(payload.get("truncated")),
+                more_on_paid_plans=int(payload.get("more_on_paid_plans") or 0),
+            )
         with db() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO news_feed(id, events_json, synced_at) VALUES(1, ?, ?)",
-                (json.dumps(unique, ensure_ascii=False), now),
+                (json.dumps(events, ensure_ascii=False), now),
             )
-            conn.execute("INSERT INTO events(event_type,message,created_at) VALUES(?,?,?)",
-                         ("news_synced", f"{len(unique)} tin High/Medium", utc_now()))
+            conn.execute(
+                "INSERT INTO events(event_type,message,created_at) VALUES(?,?,?)",
+                ("news_synced", f"Finance Calendar: {len(events)} tin High/Medium", utc_now()),
+            )
+        return {"ok": True, "count": len(events), "from": from_date, "to": to_date}
+    except HTTPError as exc:
+        message = f"Finance Calendar HTTP {exc.code}"
     except Exception as exc:
-        print(f"[NEWS] save failed: {type(exc).__name__}")
-    return {"ok": True, "count": len(unique)}
+        message = f"{type(exc).__name__}: {str(exc)[:180]}"
+    with _news_feed_lock:
+        _news_feed["ok"] = False
+        _news_feed["status"] = f"Lỗi đồng bộ: {message} (giữ cache cũ)"
+    print(f"[NEWS] {message}")
+    return {"ok": False, "error": message}
 
 
 def _load_news_feed_from_db() -> None:
@@ -627,32 +673,30 @@ def _load_news_feed_from_db() -> None:
             events = json.loads(row["events_json"])
             if isinstance(events, list):
                 with _news_feed_lock:
-                    _news_feed.update(events=events, synced_at=float(row["synced_at"]), ok=True, status="Dữ liệu đã lưu")
+                    _news_feed.update(
+                        events=events,
+                        synced_at=float(row["synced_at"]),
+                        ok=True,
+                        status="Cache Finance Calendar đã lưu",
+                    )
     except Exception as exc:
         print(f"[NEWS] load failed: {type(exc).__name__}")
 
 
 def _news_sync_loop() -> None:
+    # Kiểm tra mỗi 30 giây; sau restart nếu đã qua 00:05 nhưng chưa chạy trong ngày
+    # thì chạy bù một lần. Thứ Bảy/Chủ nhật tuyệt đối không gọi API.
     _news_stop.wait(5)
     while not _news_stop.is_set():
-        wait = NEWS_SYNC_INTERVAL_SEC
         try:
-            with db() as conn:
-                row = conn.execute("SELECT news_auto_sync_enabled FROM settings WHERE id=1").fetchone()
-            if row and row["news_auto_sync_enabled"]:
-                with _news_feed_lock:
-                    fresh = time.time() - _news_feed["synced_at"] < NEWS_SYNC_INTERVAL_SEC
-                result = {"ok": True, "skipped": True} if fresh else sync_news_feed()
-                if result.get("rate_limited"):
-                    wait = NEWS_429_BACKOFF_SEC
-                elif not result.get("ok") and not result.get("skipped"):
-                    wait = NEWS_RETRY_SEC
-            else:
-                wait = 300     # đang tắt: kiểm tra lại công tắc sau 5 phút
+            now_local = datetime.now(_GMT7)
+            if now_local.weekday() < 5 and (now_local.hour, now_local.minute) >= (0, 5):
+                result = sync_news_feed()
+                if result.get("ok") and not result.get("skipped"):
+                    print(f"[NEWS] daily sync ok: {result.get('count')} events")
         except Exception as exc:
             print(f"[NEWS] sync loop error: {type(exc).__name__}")
-            wait = NEWS_RETRY_SEC
-        _news_stop.wait(wait)
+        _news_stop.wait(30)
 
 
 def _ensure_settings_news_columns(conn: sqlite3.Connection) -> None:
@@ -662,8 +706,8 @@ def _ensure_settings_news_columns(conn: sqlite3.Connection) -> None:
     if "news_impact_filter" not in cols:
         conn.execute("ALTER TABLE settings ADD COLUMN news_impact_filter TEXT NOT NULL DEFAULT 'High'")
     conn.execute("CREATE TABLE IF NOT EXISTS news_feed (id INTEGER PRIMARY KEY CHECK (id = 1), events_json TEXT NOT NULL, synced_at REAL NOT NULL)")
-
-
+    conn.execute("CREATE TABLE IF NOT EXISTS news_sync_state (id INTEGER PRIMARY KEY CHECK (id = 1), last_attempt_date TEXT NOT NULL)")
+    
 # Digits của từng mã (MT5 gửi kèm nến)
 _symbol_digits: dict[str, int] = {}
 
@@ -1467,22 +1511,24 @@ def get_news_status():
     return {"ok": True, **status, "feed": _news_feed_info(), "server_time": utc_now()}
 
 
-@app.get("/api/news/feed", dependencies=[Depends(require_key)])
-def get_news_feed():
+@app.get("/api/news/cache", dependencies=[Depends(require_key)])
+def get_news_cache():
     with _news_feed_lock:
         events = list(_news_feed["events"])
-    now = time.time()
-    upcoming = [
-        {"time": datetime.fromtimestamp(e["ts"], _GMT7).isoformat(timespec="minutes"), **{k: e[k] for k in ("currency", "impact", "title")}}
-        for e in events if e["ts"] >= now - 3600
-    ][:80]
-    return {"ok": True, "feed": _news_feed_info(), "events": upcoming}
-
-
-@app.post("/api/news/sync", dependencies=[Depends(require_key)])
-def post_news_sync():
-    result = sync_news_feed(force=False)
-    return {"ok": bool(result.get("ok")), "result": result, "feed": _news_feed_info()}
+    display_events = []
+    for event in events:
+        item = {
+            "date": event.get("date"),
+            "time": datetime.fromtimestamp(event["ts"], _GMT7).isoformat(timespec="minutes") if event.get("ts") is not None else None,
+            "currency": event["currency"],
+            "impact": event["impact"],
+            "title": event["title"],
+            "source_url": event.get("source_url"),
+            "time_precision": event.get("time_precision"),
+            "all_day": event.get("all_day", False),
+        }
+        display_events.append(item)
+    return {"ok": True, "feed": _news_feed_info(), "events": display_events}
 
 
 @app.get("/api/settings/commission", dependencies=[Depends(require_key)])
