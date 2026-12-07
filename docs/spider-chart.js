@@ -2622,6 +2622,7 @@ function resetSpiderForSymbolChange() {
   // để panel bắt đầu đọc dữ liệu mới từ đầu, không giữ tín hiệu cũ.
   stopSpiderSignalAnimation();
   spiderFxMemories = [];
+  spiderPatrolMemo = null;
   spiderFxSeen = new Set();
   spiderFxPrimed = false;
   spLatest = null;
@@ -2645,6 +2646,9 @@ function restartSpiderSignalAnimation() {
 let spiderFxMode = 'idle';
 let spiderPatrolBars = null;
 let spiderPatrolSymbol = '';
+// Trí nhớ hành trình: index.html gọi lại startSpiderZigZagPatrol mỗi lần nạp nến/RSI (kể cả lúc kéo chart làm nạp thêm lịch sử).
+// Mỗi lần gọi lại là dựng lại nhện từ đầu, nên lưu tuyến + tiến độ để dựng xong thì đi tiếp đúng chỗ cũ, không về điểm xuất phát.
+let spiderPatrolMemo = null;
 function startSpiderZigZagPatrol(bars) {
   if (!spiderPivotAllowed() || !Array.isArray(bars) || bars.length < 12) {
     stopSpiderSignalAnimation();
@@ -2761,6 +2765,13 @@ function startSpiderZigZagPatrol(bars) {
   let segmentStarts = [];
   let routeStarted = spiderFxActiveTime();
   let phaseIdx = 0, phaseP = 0, phaseClock = null;   // trạng thái chu trình (cộng dồn từng frame)
+  let atCycleStart = false;   // vừa quay về điểm xuất phát → lúc duy nhất được đổi sang tuyến pivot mới
+  let lastCoords = [];        // toạ độ hợp lệ gần nhất, dùng khi chart tạm không trả được toạ độ (đang kéo nhanh)
+  // Dựng lại sau một lần stop/start (cùng mã, chưa quá 15 giây): nhận lại tuyến và tiến độ cũ.
+  if (spiderPatrolMemo && spiderPatrolMemo.symbol === symbol && performance.now() - spiderPatrolMemo.at < 15000) {
+    route = spiderPatrolMemo.route; routeKey = spiderPatrolMemo.routeKey;
+    phaseIdx = spiderPatrolMemo.phaseIdx; phaseP = spiderPatrolMemo.phaseP;
+  }
   const rebuildRoute = () => {
     const data = spiderPatrolBars;
     if (!Array.isArray(data) || data.length < 12) return;
@@ -2777,29 +2788,38 @@ function startSpiderZigZagPatrol(bars) {
       .map(p => ({time:p.time, price:p.price, type:p.type, label:p.label}));
     if (nextRoute.length < 2) return;
     const key = nextRoute.map(p => [p.time,p.price,p.type].join(':')).join('|');
-    if (key !== routeKey) {
+    // Tuyến pivot chỉ được thay ở đầu chu trình mới. Giữa chừng (nhất là lúc kéo nhanh chart làm nạp thêm
+    // lịch sử, ATR đổi, pivot tính lại) thì giữ nguyên tuyến cũ để nhện không bị nhảy về điểm xuất phát.
+    if (key !== routeKey && (route.length === 0 || atCycleStart)) {
       routeKey = key;
       route = nextRoute;
       routeStarted = spiderFxActiveTime();
-      phaseIdx = 0; phaseP = 0; phaseClock = null;   // pivot mới → bắt đầu chu trình từ đầu
+      phaseIdx = 0; phaseP = 0; phaseClock = null;
+      lastCoords = [];
     }
+    atCycleStart = false;
     segmentStarts = [];
     routeLength = 0;
     const stageRect = stage.getBoundingClientRect();
     const priceRect = $('priceChart').getBoundingClientRect();
     const ox = priceRect.left-stageRect.left, oy = priceRect.top-stageRect.top;
-    const coords = route.map(p => ({
-      x: ox + priceChart.timeScale().timeToCoordinate(p.time),
-      y: oy + candleSeries.priceToCoordinate(p.price)
-    }));
+    // Chiếu time/price sang pixel; chart tạm không trả toạ độ (null/NaN) thì dùng toạ độ hợp lệ trước đó,
+    // tránh nhện bị hút về mép chart hoặc dính NaN rồi đứng hình.
+    const proj = (time, price, i) => {
+      const rx = priceChart.timeScale().timeToCoordinate(time), ry = candleSeries.priceToCoordinate(price);
+      const last = lastCoords[i];
+      return {
+        x: Number.isFinite(rx) ? ox + rx : (last ? last.x : ox),
+        y: Number.isFinite(ry) ? oy + ry : (last ? last.y : oy)
+      };
+    };
+    const coords = route.map((p, i) => proj(p.time, p.price, i));
     // Nối pivot cuối cùng tới giá đóng cửa của cây nến hiện tại.
     const currentBar = data[data.length - 1];
     if (currentBar && Number.isFinite(Number(currentBar.close))) {
-      coords.push({
-        x: ox + priceChart.timeScale().timeToCoordinate(Number(currentBar.time)),
-        y: oy + candleSeries.priceToCoordinate(Number(currentBar.close))
-      });
+      coords.push(proj(Number(currentBar.time), Number(currentBar.close), route.length));
     }
+    lastCoords = coords.map(c => ({x:c.x, y:c.y}));
     for (let i=1;i<coords.length;i++) {
       const a=coords[i-1], b=coords[i];
       const d=Math.hypot(b.x-a.x,b.y-a.y);
@@ -2855,7 +2875,7 @@ function startSpiderZigZagPatrol(bars) {
         const chargeMs = 900, drawMs = 1000, holdMs = 1500;   // nạp lực → vẽ trendline → giữ trendline trước khi quay đầu
         const endIndex = coords.length - 1;
         const ang = (a, b) => Math.atan2(coords[b].y-coords[a].y, coords[b].x-coords[a].x);
-        const moveMs = (a, b) => Math.max(700, Math.hypot(coords[b].x-coords[a].x, coords[b].y-coords[a].y)/24*1000);
+        const moveMs = (a, b) => Math.max(700, Math.hypot(coords[b].x-coords[a].x, coords[b].y-coords[a].y)/24*1000) || 700;
         const ease = t => t*t*(3-2*t);
 
         const phases = [];
@@ -2881,14 +2901,19 @@ function startSpiderZigZagPatrol(bars) {
 
         // Cộng dồn thời gian vào pha hiện tại, tràn sang pha kế tiếp khi hết pha.
         phaseIdx = phaseIdx % phases.length;
+        if (!Number.isFinite(phaseP) || phaseP < 0) phaseP = 0;
         let remain = phaseClock == null ? 0 : Math.min(250, Math.max(0, motionNow - phaseClock));
         phaseClock = motionNow;
         for (let guard = 0; guard < phases.length * 2 + 4; guard++) {
           const need = (1 - phaseP) * phases[phaseIdx].duration;
-          if (remain >= need) { remain -= need; phaseIdx = (phaseIdx + 1) % phases.length; phaseP = 0; }
+          if (remain >= need) {
+            remain -= need; phaseIdx = (phaseIdx + 1) % phases.length; phaseP = 0;
+            if (phaseIdx === 0) atCycleStart = true;   // hết một vòng: lần dựng tuyến kế tiếp được nhận pivot mới
+          }
           else { phaseP += remain / phases[phaseIdx].duration; break; }
         }
         const currentPhase = phases[phaseIdx], pp = phaseP;
+        spiderPatrolMemo = { symbol, route, routeKey, phaseIdx, phaseP, at: performance.now() };
 
         let pos, angle = 0;
         const moving = currentPhase.kind === 'move' || currentPhase.kind === 'turn' || currentPhase.kind === 'charge';
