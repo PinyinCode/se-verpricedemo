@@ -85,7 +85,7 @@ function spSettingsNewsEvents() {
   if (typeof events === 'string') { try { events = JSON.parse(events); } catch (_) { events = []; } }
   if (!Array.isArray(events)) events = [];
   // Ghép lịch Finance Calendar đã cache trên server với các mốc người dùng tự nhập.
-  if (settings.news_auto_sync_enabled && Array.isArray(spNewsEvents)) events = events.concat(spNewsEvents);
+  if (Array.isArray(spNewsEvents)) events = events.concat(spNewsEvents);
   const parseTime = raw => {
     if (raw === null || raw === undefined || raw === '') return NaN;
     if (typeof raw === 'number') return raw > 1e12 ? raw : raw * 1000;
@@ -1504,8 +1504,7 @@ function spiderPlusUpdate(panel, signals) {
 }
 
 async function spLoadServerNewsCache() {
-  const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
-  if (!apiAccessGranted || !settings.news_auto_sync_enabled) {
+  if (!apiAccessGranted) {
     spNewsEvents = [];
     spNewsFeedMeta = null;
     return;
