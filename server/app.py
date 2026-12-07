@@ -516,7 +516,7 @@ def _auto_news_events(settings_dict: dict, symbol: str | None) -> list[dict]:
     with _news_feed_lock:
         feed = list(_news_feed["events"])
     return [
-        {"time": e["ts"], "title": e["title"], "currency": e["currency"]}
+        {"time": int(e["ts"]), "title": e["title"], "currency": e["currency"]}
         for e in feed
         if e.get("ts") is not None
         and e["impact"] in allowed
