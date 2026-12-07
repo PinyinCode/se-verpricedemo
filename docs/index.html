@@ -6462,7 +6462,7 @@ function syncChartPriceOverlays() {
     }
   }
   // Đồng bộ nhện/tơ theo tọa độ giá ở mọi frame khi chart đang kéo/zoom.
-  if (typeof spDrawTradeSilk === 'function') spDrawTradeSilk();
+  if (typeof spDrawTradeSilkThrottled === 'function') spDrawTradeSilkThrottled();
 }
 
 let isChartPointerDown = false;

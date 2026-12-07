@@ -697,7 +697,7 @@ function spStartRadarAnimation(canvas, nodes, side) {
     if (!panel || panel.hidden || spTab !== 'radar' || document.hidden ||
         !canvas.isConnected || !panel.querySelector('.sp-pane.on .sp-radar') ||
         (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
-    if (now - spRadarLast >= 30) { spRadarLast = now; spDrawRadar(canvas, spRadarNodes, spRadarSide, now); }
+    if (now - spRadarLast >= (spLiteFx() ? 66 : 30)) { spRadarLast = now; spDrawRadar(canvas, spRadarNodes, spRadarSide, now); }
     spRadarRaf = requestAnimationFrame(tick);
   };
   spRadarRaf = requestAnimationFrame(tick);
@@ -1494,6 +1494,8 @@ function spStartFinale(sn) {
   const sp = [];
   for (let i = 0; i < (win ? 22 : 12); i++) sp.push({ a: Math.random() * Math.PI * 2, v: 20 + Math.random() * 70, r: 0.8 + Math.random() * 1.8, l: 0.8 + Math.random() * 0.9 });
   spFinale.list.push({ sn, win, t0: performance.now(), sp });
+  spSltp.bursts = [];   // lệnh đã đóng: bỏ trạng thái chọn/sóng chạm của tơ cũ
+  spSltpClearSelection();
   if (!spFinale.raf) spFinale.raf = requestAnimationFrame(spFinaleTick);
 }
 function spFinaleTick(now) {
@@ -1588,6 +1590,38 @@ function spFinaleTick(now) {
   if (spFinale.list.length) spFinale.raf = requestAnimationFrame(spFinaleTick);
   else { cv.remove(); spFinale.cv = null; }
 }
+// ===== Chống giật khi kéo SL/TP / chart =====
+// Đang kéo: bỏ hiệu ứng trang trí (sương, tia sáng, giọt rơi), radar vẽ thưa hơn.
+function spLiteFx() {
+  try { return !!(activeRealDragItem || activeFormDragKey || isChartPointerDown); } catch (_) { return false; }
+}
+// syncChartPriceOverlays gọi spDrawTradeSilk cho từng sự kiện kéo VÀ từng frame; mỗi lần dựng lại toàn bộ SVG
+// + đọc layout. Gộp lại: tối đa ~1 lần/12ms, lần bị bỏ qua được vẽ bù ngay sau đó nên tơ không bị trễ.
+let spSilkAt = 0, spSilkTimer = 0;
+function spDrawTradeSilkThrottled() {
+  const now = performance.now();
+  if (now - spSilkAt < 12) {
+    if (!spSilkTimer) spSilkTimer = setTimeout(() => { spSilkTimer = 0; spSilkAt = performance.now(); spDrawTradeSilk(); }, 14);
+    return;
+  }
+  spSilkAt = now;
+  spDrawTradeSilk();
+}
+// Mất pointerup (thả chuột ngoài cửa sổ, popup chen ngang...) làm trạng thái kéo bị kẹt đến khi reload:
+// thấy chuột không còn nhấn mà vẫn đang "kéo" thì dọn ngay, không gửi thay đổi SL/TP nào.
+document.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || e.buttons !== 0) return;
+  if (activeRealDragItem) {
+    activeRealDragItem = null;
+    try { clearSpiderTradePreview(); renderRealLines(); } catch (_) {}
+  }
+  if (activeFormDragKey) {
+    const line = dragLevels[activeFormDragKey];
+    if (line) { line.dataset.drag = '0'; line.dataset.dragMoved = '0'; }
+    activeFormDragKey = null;
+    try { setLevelLines(); } catch (_) {}
+  }
+}, true);
 // ===== Tự bỏ chọn tơ SL/TP sau 30s nếu không kéo đường đã chọn =====
 const SP_SLTP_SELECT_TIMEOUT = 30000;
 let spSltpSelectTimer = 0;
@@ -3587,11 +3621,12 @@ function spSltpTick(now) {
   svg?.querySelectorAll('.st-axis-label').forEach(box => {
     const isOld = item && !box.closest('.st-drag-preview')
       && box.dataset.ticket === ticket && box.dataset.key === key;
-    box.style.opacity = isOld ? '0.4' : '';
+    const op = isOld ? '0.4' : '';
+    if (box.style.opacity !== op) box.style.opacity = op;
   });
   const lines = visible ? [...svg.querySelectorAll('.st-line')] : [];
   // Mọi đường tơ đều do canvas vẽ; đường SVG gốc chỉ giữ để lấy tọa độ
-  lines.forEach(node => { node.style.opacity = '0'; node.style.animation = 'none'; });
+  lines.forEach(node => { if (node.style.opacity !== '0') node.style.opacity = '0'; if (node.style.animation !== 'none') node.style.animation = 'none'; });
   if (!visible || (!lines.length && !line && !spSltp.bursts.length)) {
     spSltp.cv?.remove(); spSltp.cv = null; spSltp.level = 0;
     return;
@@ -3616,10 +3651,11 @@ function spSltpTick(now) {
   ctx.clearRect(0, 0, w, h);
 
   const confirmed = svg.classList.contains('st-confirm');
+  const lite = spLiteFx();
   lines.forEach(node => {
     const k = node.dataset.key;
     if (line && node.dataset.ticket === ticket && k === key) return;
-    spWebThread(ctx, node.getAttribute('d'), now, SP_SLTP_RGB[k], node.classList.contains('st-near'), confirmed);
+    spWebThread(ctx, node.getAttribute('d'), now, SP_SLTP_RGB[k], node.classList.contains('st-near'), confirmed, lite);
   });
   if (!activeRealDragItem) spWebShots(ctx, now);
 
@@ -3749,7 +3785,7 @@ function spDewSprite(rgb) {
   spDewSprites.set(rgb, cv);
   return cv;
 }
-function spWebThread(ctx, d, now, rgb, near, confirmed) {
+function spWebThread(ctx, d, now, rgb, near, confirmed, lite = false) {
   const v = (d || '').match(/-?\d+(\.\d+)?/g)?.map(Number);
   if (!v || v.length !== 6) return;
   const [x0, y0, mx, my0, x1, y1] = v;
@@ -3794,6 +3830,7 @@ function spWebThread(ctx, d, now, rgb, near, confirmed) {
     ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
   }
   ctx.stroke();
+  if (lite) { ctx.restore(); return; }   // đang kéo: chỉ giữ sợi tơ, bỏ sương/tia sáng
   // Hạt li ti trên sợi phụ
   ctx.fillStyle = silk(0.38);
   for (let i = 0; i < rungs; i++) {
