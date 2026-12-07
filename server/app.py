@@ -545,7 +545,7 @@ def _parse_news_feed(raw: object) -> list[dict]:
         if not isinstance(ev, dict):
             continue
         impact = str(ev.get("impact") or "").strip().title()
-        if impact not in ("High", "Medium"):
+        if impact != "High":
             continue
         currency = _finance_calendar_currency(ev.get("country") or ev.get("currency"))
         if not currency:
@@ -580,7 +580,7 @@ def _fetch_finance_calendar(from_date: str, to_date: str) -> dict:
     query = urlencode({
         "from": from_date,
         "to": to_date,
-        "impact": "high,medium",
+        "impact": "high",
         "limit": 20,
     })
     request = Request(
@@ -665,7 +665,7 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
                 events=events,
                 synced_at=now,
                 ok=True,
-                status=f"Finance Calendar: {len(events)} tin High/Medium",
+                status=f"Finance Calendar: {len(events)} tin High (đỏ)",
                 source="Finance Calendar",
                 attribution=payload.get("attribution") or FC_ATTRIBUTION,
                 window_from=payload.get("from") or from_date,
@@ -681,7 +681,7 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
             conn.execute("UPDATE news_sync_state SET last_success_date=? WHERE id=1", (local_day,))
             conn.execute(
                 "INSERT INTO events(event_type,message,created_at) VALUES(?,?,?)",
-                ("news_synced", f"Finance Calendar: {len(events)} tin High/Medium", utc_now()),
+                ("news_synced", f"Finance Calendar: {len(events)} tin High (đỏ)", utc_now()),
             )
         return {
             "ok": True, "count": len(events), "from": from_date, "to": to_date,
@@ -1632,7 +1632,7 @@ def get_news_key_status():
     # Phải dùng đúng bộ tham số Free Developer; không gửi currency/tz (paid scope).
     query = urlencode({
         "from": from_date, "to": to_date,
-        "impact": "high,medium", "limit": 20,
+        "impact": "high", "limit": 20,
     })
     calendar_request = Request(
         f"{FC_CALENDAR_URL}?{query}",
