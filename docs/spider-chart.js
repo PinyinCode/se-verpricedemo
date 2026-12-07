@@ -2570,6 +2570,10 @@ let spiderFxLastBars = null;
 let spiderFxLastRsi = null;
 // Lưu dấu tối đa 4 cặp pivot đã được phát; chỉ là lớp hiển thị, không tạo tín hiệu mới.
 let spiderFxMemories = [];
+// Nhện Pivot (tuần tra zigzag + nhện bắn tơ theo phân kỳ) chỉ hoạt động trên M15; H1/D1... không vẽ.
+function spiderPivotAllowed() {
+  return String(($('tf') && $('tf').value) || '').toUpperCase() === 'M15';
+}
 function stopSpiderSignalAnimation() {
   // Dừng animation cũ ngay khi RSI không còn cặp phân kỳ được renderer xác nhận.
   if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
@@ -2606,6 +2610,7 @@ function clearSpiderWebFx() {
   // Chỉ cập nhật cặp pivot mới khi có tín hiệu hợp lệ.
 }
 function restartSpiderSignalAnimation() {
+  if (!spiderPivotAllowed()) { stopSpiderSignalAnimation(); return; }
   if (spiderFxFrame || !spiderFxLastSignal || !spiderFxLastBars) return;
   requestAnimationFrame(() => animateSpiderSignalCarry(spiderFxLastSignal, spiderFxLastBars, spiderFxLastRsi || []));
 }
@@ -2614,7 +2619,7 @@ let spiderFxMode = 'idle';
 let spiderPatrolBars = null;
 let spiderPatrolSymbol = '';
 function startSpiderZigZagPatrol(bars) {
-  if (!Array.isArray(bars) || bars.length < 12) {
+  if (!spiderPivotAllowed() || !Array.isArray(bars) || bars.length < 12) {
     stopSpiderSignalAnimation();
     return;
   }
@@ -2932,6 +2937,7 @@ function buildSpiderZigZagPivots(bars) {
 }
 
 function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repeat = true) {
+  if (!spiderPivotAllowed()) { stopSpiderSignalAnimation(); return; }
   spiderFxLastSignal = signal;
   spiderFxLastBars = bars;
   spiderFxLastRsi = rsiData;

@@ -3633,6 +3633,11 @@ function renderRsiDivergences(signals, bars) {
       }
     }
   });
+  // Nhện Pivot chỉ chạy trên M15; đổi sang H1/D1... thì dừng và xoá nhện/tơ ngay.
+  if (!spiderPivotAllowed()) {
+    stopSpiderSignalAnimation();
+    return;
+  }
   if (spiderRsiSignals.length) {
     spiderFxMode = 'signal';
     queueSpiderSignalAnimation(spiderRsiSignals, bars, rsiData);
@@ -7026,7 +7031,7 @@ async function sendOrderNow(direction) {
 $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
 $('symbol').addEventListener('change', () => { resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
-$('tf').addEventListener('change', () => { liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
+$('tf').addEventListener('change', () => { if (!spiderPivotAllowed()) stopSpiderSignalAnimation(); liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
 $('refresh').addEventListener('click', async () => {
   const button = $('refresh');
   if (button.classList.contains('spinning')) return;
