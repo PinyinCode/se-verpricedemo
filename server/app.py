@@ -487,6 +487,8 @@ FC_ATTRIBUTION = {
 NEWS_SYNC_HOUR = 0
 NEWS_SYNC_MINUTE = 5
 NEWS_STALE_SEC = 36 * 3600
+NEWS_MAX_ATTEMPTS_PER_DAY = 3
+NEWS_RETRY_INTERVAL_SEC = 15 * 60
 _news_feed_lock = threading.Lock()
 _news_feed: dict = {
     "events": [], "synced_at": 0.0, "status": "Chưa đồng bộ",
@@ -607,22 +609,49 @@ def _news_feed_info() -> dict:
     return info
 
 
-def sync_news_feed() -> dict:
-    # Một request/ngày; chỉ chạy ngày thường từ 00:05 GMT+7.
+def sync_news_feed(mode: str = "scheduled") -> dict:
+    # Tối đa 3 request/ngày GMT+7, tính chung cả gọi bù và lịch 00:05.
     now_local = datetime.now(_GMT7)
     local_day = now_local.date().isoformat()
     if now_local.weekday() >= 5:
         return {"ok": False, "skipped": True, "reason": "weekend"}
-    if (now_local.hour, now_local.minute) < (NEWS_SYNC_HOUR, NEWS_SYNC_MINUTE):
+    if mode not in ("scheduled", "backfill"):
+        return {"ok": False, "skipped": True, "reason": "invalid_mode"}
+    if mode == "scheduled" and (now_local.hour, now_local.minute) < (NEWS_SYNC_HOUR, NEWS_SYNC_MINUTE):
         return {"ok": False, "skipped": True, "reason": "before_schedule"}
+    if mode == "backfill":
+        with _news_feed_lock:
+            if _news_feed["synced_at"] > 0:
+                return {"ok": True, "skipped": True, "reason": "cache_already_initialized"}
 
+    now_ts = time.time()
     with db() as conn:
-        row = conn.execute("SELECT last_attempt_date FROM news_sync_state WHERE id=1").fetchone()
-        if row and row["last_attempt_date"] == local_day:
-            return {"ok": True, "skipped": True, "reason": "already_attempted_today"}
+        row = conn.execute(
+            "SELECT last_attempt_date, attempt_count, last_attempt_ts, last_success_date "
+            "FROM news_sync_state WHERE id=1"
+        ).fetchone()
+        attempts = int(row["attempt_count"] or 0) if row and row["last_attempt_date"] == local_day else 0
+        last_attempt_ts = float(row["last_attempt_ts"] or 0) if row and row["last_attempt_date"] == local_day else 0
+        last_success_date = str(row["last_success_date"] or "") if row else ""
+
+        if attempts >= NEWS_MAX_ATTEMPTS_PER_DAY:
+            return {"ok": False, "skipped": True, "reason": "daily_limit_reached", "attempts_today": attempts}
+        if mode == "scheduled" and last_success_date == local_day:
+            return {"ok": True, "skipped": True, "reason": "already_synced_today", "attempts_today": attempts}
+        if last_attempt_ts and now_ts - last_attempt_ts < NEWS_RETRY_INTERVAL_SEC:
+            return {
+                "ok": False, "skipped": True, "reason": "retry_cooldown",
+                "attempts_today": attempts,
+                "retry_in_seconds": int(NEWS_RETRY_INTERVAL_SEC - (now_ts - last_attempt_ts)),
+            }
+
+        attempts += 1
         conn.execute(
-            "INSERT OR REPLACE INTO news_sync_state(id, last_attempt_date) VALUES(1, ?)",
-            (local_day,),
+            "INSERT INTO news_sync_state(id,last_attempt_date,attempt_count,last_attempt_ts,last_success_date) "
+            "VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+            "last_attempt_date=excluded.last_attempt_date,attempt_count=excluded.attempt_count,"
+            "last_attempt_ts=excluded.last_attempt_ts",
+            (local_day, attempts, now_ts, last_success_date),
         )
 
     utc_today = datetime.now(timezone.utc).date()
@@ -650,11 +679,15 @@ def sync_news_feed() -> dict:
                 "INSERT OR REPLACE INTO news_feed(id, events_json, synced_at) VALUES(1, ?, ?)",
                 (json.dumps(events, ensure_ascii=False), now),
             )
+            conn.execute("UPDATE news_sync_state SET last_success_date=? WHERE id=1", (local_day,))
             conn.execute(
                 "INSERT INTO events(event_type,message,created_at) VALUES(?,?,?)",
                 ("news_synced", f"Finance Calendar: {len(events)} tin High/Medium", utc_now()),
             )
-        return {"ok": True, "count": len(events), "from": from_date, "to": to_date}
+        return {
+            "ok": True, "count": len(events), "from": from_date, "to": to_date,
+            "mode": mode, "attempts_today": attempts, "max_attempts_per_day": NEWS_MAX_ATTEMPTS_PER_DAY,
+        }
     except HTTPError as exc:
         message = f"Finance Calendar HTTP {exc.code}"
     except Exception as exc:
@@ -662,8 +695,8 @@ def sync_news_feed() -> dict:
     with _news_feed_lock:
         _news_feed["ok"] = False
         _news_feed["status"] = f"Lỗi đồng bộ: {message} (giữ cache cũ)"
-    print(f"[NEWS] {message}")
-    return {"ok": False, "error": message}
+    print(f"[NEWS] {message}; attempt {attempts}/{NEWS_MAX_ATTEMPTS_PER_DAY} ({mode})")
+    return {"ok": False, "error": message, "mode": mode, "attempts_today": attempts, "max_attempts_per_day": NEWS_MAX_ATTEMPTS_PER_DAY}
 
 
 def _load_news_feed_from_db() -> None:
@@ -685,16 +718,24 @@ def _load_news_feed_from_db() -> None:
 
 
 def _news_sync_loop() -> None:
-    # Kiểm tra mỗi 30 giây; sau restart nếu đã qua 00:05 nhưng chưa chạy trong ngày
-    # thì chạy bù một lần. Thứ Bảy/Chủ nhật tuyệt đối không gọi API.
+    # Cache chưa từng có dữ liệu: gọi bù ngay khi server khởi động.
+    # Nếu lỗi, thử lại sau 15 phút; mọi request dùng chung hạn mức 3 lần/ngày.
+    # Khi đã có cache, lịch đồng bộ thường ngày vẫn chạy lúc 00:05 GMT+7.
     _news_stop.wait(5)
     while not _news_stop.is_set():
         try:
             now_local = datetime.now(_GMT7)
-            if now_local.weekday() < 5 and (now_local.hour, now_local.minute) >= (0, 5):
-                result = sync_news_feed()
-                if result.get("ok") and not result.get("skipped"):
-                    print(f"[NEWS] daily sync ok: {result.get('count')} events")
+            if now_local.weekday() < 5:
+                with _news_feed_lock:
+                    needs_backfill = _news_feed["synced_at"] <= 0
+                mode = "backfill" if needs_backfill else "scheduled"
+                if mode == "backfill" or (now_local.hour, now_local.minute) >= (NEWS_SYNC_HOUR, NEWS_SYNC_MINUTE):
+                    result = sync_news_feed(mode=mode)
+                    if result.get("ok") and not result.get("skipped"):
+                        print(
+                            f"[NEWS] {mode} sync ok: {result.get('count')} events "
+                            f"(attempt {result.get('attempts_today')}/{NEWS_MAX_ATTEMPTS_PER_DAY})"
+                        )
         except Exception as exc:
             print(f"[NEWS] sync loop error: {type(exc).__name__}")
         _news_stop.wait(30)
@@ -707,7 +748,34 @@ def _ensure_settings_news_columns(conn: sqlite3.Connection) -> None:
     if "news_impact_filter" not in cols:
         conn.execute("ALTER TABLE settings ADD COLUMN news_impact_filter TEXT NOT NULL DEFAULT 'High'")
     conn.execute("CREATE TABLE IF NOT EXISTS news_feed (id INTEGER PRIMARY KEY CHECK (id = 1), events_json TEXT NOT NULL, synced_at REAL NOT NULL)")
-    conn.execute("CREATE TABLE IF NOT EXISTS news_sync_state (id INTEGER PRIMARY KEY CHECK (id = 1), last_attempt_date TEXT NOT NULL)")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS news_sync_state ("
+        "id INTEGER PRIMARY KEY CHECK (id = 1), last_attempt_date TEXT NOT NULL, "
+        "attempt_count INTEGER NOT NULL DEFAULT 0, last_attempt_ts REAL NOT NULL DEFAULT 0, "
+        "last_success_date TEXT NOT NULL DEFAULT '')"
+    )
+    state_cols = {row["name"] for row in conn.execute("PRAGMA table_info(news_sync_state)").fetchall()}
+    if "attempt_count" not in state_cols:
+        conn.execute("ALTER TABLE news_sync_state ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0")
+    if "last_attempt_ts" not in state_cols:
+        conn.execute("ALTER TABLE news_sync_state ADD COLUMN last_attempt_ts REAL NOT NULL DEFAULT 0")
+    if "last_success_date" not in state_cols:
+        conn.execute("ALTER TABLE news_sync_state ADD COLUMN last_success_date TEXT NOT NULL DEFAULT ''")
+    # Tương thích DB cũ: lần gọi trong hôm nay được tính là 1 attempt.
+    today_local = datetime.now(_GMT7).date().isoformat()
+    conn.execute(
+        "UPDATE news_sync_state SET attempt_count=1 "
+        "WHERE last_attempt_date=? AND attempt_count=0",
+        (today_local,),
+    )
+    cached = conn.execute("SELECT synced_at FROM news_feed WHERE id=1").fetchone()
+    if cached:
+        cached_day = datetime.fromtimestamp(float(cached["synced_at"]), _GMT7).date().isoformat()
+        conn.execute(
+            "UPDATE news_sync_state SET last_success_date=? "
+            "WHERE id=1 AND last_success_date=''",
+            (cached_day,),
+        )
     
 # Digits của từng mã (MT5 gửi kèm nến)
 _symbol_digits: dict[str, int] = {}
