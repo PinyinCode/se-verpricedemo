@@ -270,7 +270,7 @@ function spNewsOverviewText(symbol) {
   const allToday = spSettingsNewsEvents()
     .filter(e => spNewsDayKey(e.timeMs) === today)
     .sort((a,b) => a.timeMs - b.timeMs);
-  if (!allToday.length) return 'Lịch tin hôm nay hiện có 0 sự kiện.';
+  if (!allToday.length) return 'Hôm nay không có tin tức.';
   const pair = String(symbol || '').toUpperCase().replace(/[^A-Z]/g, '');
   const currencies = pair.length >= 6 ? [...new Set([pair.slice(0,3), pair.slice(3,6), 'USD'])] : ['USD'];
   const relevant = allToday.filter(e => {
