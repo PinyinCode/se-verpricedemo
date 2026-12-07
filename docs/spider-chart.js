@@ -265,30 +265,43 @@ function spTradeChatLines() {
   }
   return [];
 }
+function spNewsOverviewText(symbol) {
+  const today = spNewsDayKey(Date.now());
+  const allToday = spSettingsNewsEvents()
+    .filter(e => spNewsDayKey(e.timeMs) === today)
+    .sort((a,b) => a.timeMs - b.timeMs);
+  if (!allToday.length) return 'Lịch tin hôm nay hiện có 0 sự kiện.';
+  const pair = String(symbol || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const currencies = pair.length >= 6 ? [...new Set([pair.slice(0,3), pair.slice(3,6), 'USD'])] : ['USD'];
+  const relevant = allToday.filter(e => {
+    const cur = String(e.currency || '').toUpperCase();
+    return cur === 'ALL' || currencies.includes(cur);
+  });
+  const schedule = relevant.length
+    ? relevant.map(e => e.currency + ' ' + spNewsTime(e.timeMs) + ' ' + e.title).join('; ')
+    : 'không có tin USD hoặc tiền tệ thuộc cặp ' + (symbol || 'đang xem');
+  return 'Lịch tin hôm nay có ' + allToday.length + ' sự kiện; các tin liên quan USD và cặp ' +
+    (symbol || 'đang xem') + ': ' + schedule + '.';
+}
+
 function spQuietMarketChatLines() {
   const W = spWho(), WC = spWhoCap();
   const now = new Date();
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', weekday:'long', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(now);
   const get = k => parts.find(p => p.type === k)?.value || '';
-  const weekday = get('weekday'), hour = Number(get('hour')), minute = get('minute');
+  const weekday = get('weekday'), hour = Number(get('hour'));
   const symbol = String($('symbol')?.value || 'mã đang xem').toUpperCase();
   const d1 = spD1Trend();
   const count = spPool.size;
   const lines = [];
-  let news = null;
-  try { news = spNewsLine(); } catch (_) {}
   if (hour >= 0 && hour < 4) lines.push('Đêm đã sâu rồi · ' + W + ' vẫn kiên nhẫn quan sát, không phải chuyển động nào cũng đáng để ra tay.');
   else if (hour >= 10 && hour < 12) lines.push('Buổi sáng đang trôi qua · ' + W + ' rà lại nhịp giá trước khi thị trường sôi động hơn.');
   else if (hour >= 12 && hour < 14) lines.push('Đến giờ nghỉ trưa · ' + W + ' tranh thủ đọc lại dấu chân giá trên biểu đồ.');
-  else if (hour >= 17 && hour < 20) {
-    lines.push('Buổi tối bắt đầu · dòng tiền Âu-Mỹ có thể làm nhịp thị trường đổi khác.');
-    if (news && news.event) lines.push('Lịch tin tối nay · ' + news.text + '.');
-  }
-  else if (hour >= 20 || hour < 1) {
-    lines.push('Phiên Mỹ đang là tâm điểm · ' + W + ' chú ý biến động, nhưng không vội kết luận.');
-    if (news && news.event) lines.push('Tin cần chú ý trong phiên · ' + news.text + '.');
-  }
+  else if (hour >= 17 && hour < 20) lines.push('Buổi tối bắt đầu · dòng tiền Âu-Mỹ có thể làm nhịp thị trường đổi khác.');
+  else if (hour >= 20 || hour < 1) lines.push('Phiên Mỹ đang là tâm điểm · ' + W + ' chú ý biến động, nhưng không vội kết luận.');
   else lines.push('' + WC + ' đang tuần tra ' + symbol + ' · chờ giá để lại dấu chân rõ ràng hơn.');
+  // Tổng quan tin luôn nối vào lời thoại hiện tại, không phụ thuộc phiên giao dịch.
+  lines[0] += ' ' + spNewsOverviewText(symbol);
   lines.push(d1 === 'UP' ? 'Khung ngày đang nghiêng lên · ' + W + ' ghi nhận xu hướng, vẫn cần giá xác nhận ở khung nhỏ.'
     : d1 === 'DOWN' ? 'Khung ngày đang nghiêng xuống · ' + W + ' ghi nhận áp lực giảm, chưa tự suy diễn điểm vào.'
     : d1 === 'FLAT' ? 'D1 đang khá phẳng · thị trường có vẻ đang kể câu chuyện giằng co.'
