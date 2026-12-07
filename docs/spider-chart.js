@@ -275,7 +275,8 @@ function spQuietMarketChatLines() {
   const d1 = spD1Trend();
   const count = spPool.size;
   const lines = [];
-  const news = readSection('evening news', spNewsLine, x => x && typeof x.text === 'string' && x.text.trim());
+  let news = null;
+  try { news = spNewsLine(); } catch (_) {}
   if (hour >= 0 && hour < 4) lines.push('Đêm đã sâu rồi · ' + W + ' vẫn kiên nhẫn quan sát, không phải chuyển động nào cũng đáng để ra tay.');
   else if (hour >= 10 && hour < 12) lines.push('Buổi sáng đang trôi qua · ' + W + ' rà lại nhịp giá trước khi thị trường sôi động hơn.');
   else if (hour >= 12 && hour < 14) lines.push('Đến giờ nghỉ trưa · ' + W + ' tranh thủ đọc lại dấu chân giá trên biểu đồ.');
