@@ -1533,7 +1533,40 @@ def get_settings():
         row = conn.execute("SELECT * FROM settings WHERE id=1").fetchone()
         if row is None:
             raise HTTPException(status_code=500, detail="Settings chưa khởi tạo")
-        return {"ok": True, "settings": _settings_row_to_dict(row)}
+
+    settings_dict = _settings_row_to_dict(row)
+
+    # MT5 V9 nhận cả tin thủ công và lịch Finance Calendar qua cùng
+    # news_events_json; không cần tạo thêm một luồng polling riêng.
+    raw_manual = settings_dict.get("news_events_json") or "[]"
+    try:
+        manual_events = json.loads(raw_manual) if isinstance(raw_manual, str) else raw_manual
+        if not isinstance(manual_events, list):
+            manual_events = []
+    except Exception:
+        manual_events = []
+
+    merged_events = list(manual_events)
+    if settings_dict.get("news_auto_sync_enabled"):
+        merged_events.extend(_auto_news_events(settings_dict, symbol=None))
+
+    # Loại bản ghi trùng nếu một sự kiện có mặt ở cả lịch thủ công và tự động.
+    unique_events = []
+    seen_events = set()
+    for event in merged_events:
+        if not isinstance(event, dict):
+            continue
+        event_time = event.get("time") or event.get("timestamp") or event.get("date") or ""
+        currency = str(event.get("currency") or "").strip().upper()
+        title = str(event.get("title") or event.get("name") or event.get("event") or "").strip()
+        key = (str(event_time), currency, title.casefold())
+        if key in seen_events:
+            continue
+        seen_events.add(key)
+        unique_events.append(event)
+
+    settings_dict["news_events_json"] = json.dumps(unique_events, ensure_ascii=False)
+    return {"ok": True, "settings": settings_dict}
 
 
 @app.put("/api/settings", dependencies=[Depends(require_key)])
