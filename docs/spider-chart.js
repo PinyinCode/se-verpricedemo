@@ -469,10 +469,24 @@ function spVpState(side) {
 function spChecks(side) {
   const items = [];
   const ea = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
-  // Tin tức
-  if (spNews == null) items.push({ label: 'Tin tức', state: 'unk', text: 'Chưa có dữ liệu' });
-  else if (spNews.blocked) items.push({ label: 'Tin tức', state: 'bad', text: 'Đang chặn: ' + (spNews.reason || 'có tin') });
-  else items.push({ label: 'Tin tức', state: 'ok', text: 'An toàn' });
+  // Tin tức: luôn hiển thị lịch liên quan USD và hai đồng tiền của mã đang xem.
+  const newsToday = spSettingsNewsEvents()
+    .filter(e => spNewsDayKey(e.timeMs) === spNewsDayKey(Date.now()))
+    .sort((a,b) => a.timeMs - b.timeMs);
+  const symbolNow = String($('symbol')?.value || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const newsCurrencies = symbolNow.length >= 6
+    ? [...new Set([symbolNow.slice(0,3), symbolNow.slice(3,6), 'USD'])]
+    : ['USD'];
+  const relatedNews = newsToday.filter(e => {
+    const cur = String(e.currency || '').toUpperCase();
+    return cur === 'ALL' || newsCurrencies.includes(cur);
+  });
+  const newsScheduleText = relatedNews.length
+    ? relatedNews.map(e => e.currency + ' ' + spNewsTime(e.timeMs) + ' · ' + e.title).join(' | ')
+    : 'Không có tin USD hoặc tin thuộc cặp ' + (symbolNow || 'đang xem') + ' hôm nay';
+  if (spNews == null) items.push({ label: 'Tin tức', state: 'unk', text: 'Chưa có dữ liệu lịch tin · ' + newsScheduleText });
+  else if (spNews.blocked) items.push({ label: 'Tin tức', state: 'bad', text: 'ĐANG CHẶN · ' + newsScheduleText });
+  else items.push({ label: 'Tin tức', state: 'ok', text: newsScheduleText });
   // Giờ giao dịch (GMT+7)
   const h = spHour7(), s = Number(ea.trading_start_hour), e = Number(ea.trading_end_hour);
   let outOfHours = false;
