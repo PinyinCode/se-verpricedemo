@@ -482,7 +482,12 @@ function spChecks(side) {
     return cur === 'ALL' || newsCurrencies.includes(cur);
   });
   const newsScheduleText = relatedNews.length
-    ? relatedNews.map(e => e.currency + ' ' + spNewsTime(e.timeMs) + ' · ' + e.title).join(' | ')
+    ? relatedNews.map(e => {
+        const d = new Date(e.timeMs);
+        const dateTime = d.toLocaleDateString('vi-VN', { timeZone:'Asia/Ho_Chi_Minh', day:'2-digit', month:'2-digit' }) +
+          ' ' + spNewsTime(e.timeMs);
+        return dateTime + ' · ' + e.currency + ' · ' + e.title;
+      }).join('  |  ')
     : 'Không có tin USD hoặc tin thuộc cặp ' + (symbolNow || 'đang xem') + ' trong 7 ngày tới';
   if (spNews == null) items.push({ label: 'Tin tức', state: 'unk', text: 'Chưa có dữ liệu lịch tin · ' + newsScheduleText });
   else if (spNews.blocked) items.push({ label: 'Tin tức', state: 'bad', text: 'ĐANG CHẶN · ' + newsScheduleText });
