@@ -412,7 +412,7 @@ h1,.card h2,.confirm-dialog h3{color:#7ee8d6}
       </div>
 
       <div class="toggle-row" style="margin-bottom:10px;">
-        <div class="toggle-label">Tự động đồng bộ tin (Forex Factory)<small>Server tự tải lịch tin mỗi giờ, chỉ chặn cặp có tiền tệ liên quan. Nguồn không chính thức.</small></div>
+        <div class="toggle-label">Tự động đồng bộ tin (Finance Calendar)<small>Server lấy lịch lúc 00:05 GMT+7 từ thứ Hai đến thứ Sáu. Gói Free giới hạn tối đa 20 sự kiện/lần.</small></div>
         <div class="switch" data-key="news_auto_sync_enabled"></div>
       </div>
       <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 10px;">
@@ -430,6 +430,7 @@ h1,.card h2,.confirm-dialog h3{color:#7ee8d6}
         </div>
       </div>
       <div id="newsFeedList" style="font-size:12px;opacity:.8;margin-bottom:14px;"></div>
+      <div style="font-size:11px;color:#94a3b8;margin:-6px 0 14px;">Nguồn dữ liệu: <a href="https://www.financecalendar.com" target="_blank" rel="noopener noreferrer" style="color:#7ee8d6;">Finance Calendar</a></div>
 
       <div class="news-add-form">
         <div class="field-box">
@@ -741,38 +742,116 @@ function escHtml(t) {
   return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-async function loadNewsFeed(syncFirst = false) {
+function getNewsFirestoreDoc() {
+  if (!window.accountAuthGranted || !window.firebase || !firebase.apps.length) return null;
+  return firebase.firestore().collection("system_data").doc("news_feed");
+}
+
+function renderNewsFeedData(data) {
   const statusEl = document.getElementById("newsFeedStatus");
   const listEl = document.getElementById("newsFeedList");
-  if (!statusEl) return;
-  const key = (localStorage.getItem(API_KEY_STORAGE) || "").trim();
-  try {
-    if (syncFirst) {
-      const sr = await fetch(`${API_BASE}/api/news/sync`, { method: "POST", headers: { "X-API-Key": key } });
-      if (!sr.ok) throw new Error(`HTTP ${sr.status}`);
-    }
-    const r = await fetch(`${API_BASE}/api/news/feed`, { cache: "no-store", headers: { "X-API-Key": key } });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const d = await r.json();
-    const f = d.feed || {};
-    let text = f.status || "—";
-    if (f.synced_at_iso) text += " · " + new Date(f.synced_at_iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-    if (f.stale && currentSettings.news_auto_sync_enabled) text += " ⚠ dữ liệu cũ, kiểm tra lại";
-    statusEl.textContent = text;
-    const ev = (d.events || []).slice(0, 8);
-    listEl.innerHTML = ev.length
-      ? ev.map(e => `${escHtml(e.time.replace("T", " "))} · <b>${escHtml(e.currency)}</b> · ${escHtml(e.impact)} · ${escHtml(e.title)}`).join("<br>")
-      : "";
-  } catch (e) {
-    statusEl.textContent = "Không lấy được trạng thái: " + e.message;
+  if (!statusEl || !listEl) return;
+  const f = data || {};
+  let status = f.status || (f.synced_at ? "Đã lưu lịch tin vào Firestore" : "Chưa có dữ liệu trong Firestore");
+  if (f.synced_at) {
+    const dt = new Date(f.synced_at);
+    if (!Number.isNaN(dt.getTime())) status += " · " + dt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
   }
+  if (f.truncated) status += " · Nguồn còn sự kiện ngoài giới hạn Free";
+  statusEl.textContent = status;
+  const events = Array.isArray(f.events) ? f.events.slice(0, 8) : [];
+  listEl.innerHTML = events.length
+    ? events.map(e => {
+        const time = e.time
+          ? escHtml(String(e.time).replace("T", " "))
+          : (e.date ? escHtml(e.date) + " · Chưa có giờ cụ thể" : "Chưa rõ giờ");
+        return `${time} · <b>${escHtml(e.currency || "")}</b> · ${escHtml(e.impact || "")} · ${escHtml(e.title || "")}`;
+      }).join("<br>")
+    : "Chưa có lịch tin tự động.";
+}
+
+async function loadNewsFeed() {
+  const statusEl = document.getElementById("newsFeedStatus");
+  if (!statusEl) return;
+  const doc = getNewsFirestoreDoc();
+  if (!doc) {
+    statusEl.textContent = "Đăng nhập để đọc lịch tin Firestore";
+    return;
+  }
+  try {
+    const snap = await doc.get();
+    renderNewsFeedData(snap.exists ? snap.data() : {});
+  } catch (e) {
+    statusEl.textContent = "Không đọc được Firestore: " + e.message;
+  }
+}
+
+// HTML chỉ chuyển cache do Render đã lấy theo lịch; tuyệt đối không gọi FinanceCalendar trực tiếp.
+async function refreshNewsCacheToFirestore() {
+  const doc = getNewsFirestoreDoc();
+  if (!doc) return;
+  const key = (localStorage.getItem(API_KEY_STORAGE) || "").trim();
+  if (!key) return;
+  try {
+    const response = await fetch(`${API_BASE}/api/news/cache`, {
+      cache: "no-store",
+      headers: { "X-API-Key": key }
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    if (!payload.ok || !payload.feed) return;
+    const current = await doc.get();
+    const currentData = current.exists ? current.data() : {};
+    const incomingTime = String(payload.feed.synced_at_iso || "");
+    const savedTime = String(currentData.synced_at || "");
+    if (!incomingTime || incomingTime <= savedTime) {
+      renderNewsFeedData(currentData);
+      return;
+    }
+    const events = (payload.events || []).slice(0, 20).map(e => ({
+      date: e.date || null,
+      time: e.time || null,
+      currency: String(e.currency || ""),
+      impact: String(e.impact || ""),
+      title: String(e.title || ""),
+      source_url: e.source_url || null,
+      time_precision: e.time_precision || null,
+      all_day: !!e.all_day
+    }));
+    const data = {
+      events,
+      synced_at: incomingTime,
+      source: "Finance Calendar",
+      source_url: "https://www.financecalendar.com",
+      window_from: payload.feed.window_from || null,
+      window_to: payload.feed.window_to || null,
+      truncated: !!payload.feed.truncated,
+      more_on_paid_plans: Number(payload.feed.more_on_paid_plans || 0),
+      status: payload.feed.status || `Đã đồng bộ ${events.length} tin`
+    };
+    await doc.set(data, { merge: true });
+    renderNewsFeedData(data);
+  } catch (e) {
+    console.warn("[NEWS] cache-to-Firestore failed:", e);
+    statusElSafe("Không chuyển được cache sang Firestore: " + e.message);
+  }
+}
+
+function statusElSafe(message) {
+  const el = document.getElementById("newsFeedStatus");
+  if (el) el.textContent = message;
 }
 
 document.getElementById("newsSyncBtn")?.addEventListener("click", async (ev) => {
   const btn = ev.currentTarget;
   btn.disabled = true;
-  await loadNewsFeed(true);
+  await loadNewsFeed(); // Nút thủ công chỉ đọc Firestore, không gọi Render/API nguồn.
   btn.disabled = false;
+});
+
+window.addEventListener("forex-auth-ready", () => {
+  void refreshNewsCacheToFirestore();
+  void loadNewsFeed();
 });
 
 async function loadSettings() {
@@ -794,7 +873,8 @@ async function loadSettings() {
     renderSettings(data.settings, { preserveDraft: hasDraft });
     if (!window._newsFeedAt || Date.now() - window._newsFeedAt > 60000) {
       window._newsFeedAt = Date.now();
-      loadNewsFeed(false);
+      void refreshNewsCacheToFirestore();
+      void loadNewsFeed();
     }
   } catch (e) {
     document.getElementById("statusDot").className = "status-dot offline";
