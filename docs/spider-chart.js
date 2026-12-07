@@ -697,7 +697,7 @@ function spStartRadarAnimation(canvas, nodes, side) {
     if (!panel || panel.hidden || spTab !== 'radar' || document.hidden ||
         !canvas.isConnected || !panel.querySelector('.sp-pane.on .sp-radar') ||
         (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
-    if (now - spRadarLast >= (spLiteFx() ? 66 : 30)) { spRadarLast = now; spDrawRadar(canvas, spRadarNodes, spRadarSide, now); }
+    if (now - spRadarLast >= (spLiteFx() ? 66 : (spIsStandalone() ? 45 : 30))) { spRadarLast = now; spDrawRadar(canvas, spRadarNodes, spRadarSide, now); }
     spRadarRaf = requestAnimationFrame(tick);
   };
   spRadarRaf = requestAnimationFrame(tick);
@@ -1009,7 +1009,7 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   }
   const changeAge = now - (canvas._spChangedAt || now);
   const w = canvas.clientWidth, h = canvas.clientHeight || 150;
-  const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+  const dpr = Math.min(2, Math.max(1, Number(window.devicePixelRatio) || 1));   // giới hạn 2x: iPhone 3x vẽ nhiều gấp ~2,25 lần điểm ảnh, dễ giật
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1503,7 +1503,7 @@ function spFinaleTick(now) {
   spFinale.raf = 0;
   const cv = spFinale.cv;
   if (!cv || !cv.isConnected) { spFinale.list = []; return; }
-  const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, Math.max(1, Number(window.devicePixelRatio) || 1));
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
@@ -1593,6 +1593,10 @@ function spFinaleTick(now) {
 }
 // ===== Chống giật khi kéo SL/TP / chart =====
 // Đang kéo: bỏ hiệu ứng trang trí (sương, tia sáng, giọt rơi), radar vẽ thưa hơn.
+// Chạy dạng ứng dụng trên màn hình chính (Add to Home Screen): dùng chế độ nhẹ cho các hiệu ứng trang trí.
+function spIsStandalone() {
+  try { return !!navigator.standalone || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); } catch (_) { return false; }
+}
 function spLiteFx() {
   try { return !!(activeRealDragItem || activeFormDragKey || isChartPointerDown); } catch (_) { return false; }
 }
@@ -4077,6 +4081,7 @@ function spLiveStyle() {
     + '@keyframes spPaneIn{from{opacity:0;transform:translateY(5px)}}'
     + '#spiderScanner .sp-act:active{transform:scale(.94)}'
     + '@media(prefers-reduced-motion:reduce){#spiderScanner,#spiderScanner .sp-pane.on,#spiderScanner .sp-state::after{animation:none!important}}';
+  if (spIsStandalone()) st.textContent += '#spiderScanner[class*="sp-m-"]{animation:none!important}';   // bỏ viền sáng lặp vô hạn
   document.head.appendChild(st);
 }
 
