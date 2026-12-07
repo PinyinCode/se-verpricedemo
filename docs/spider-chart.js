@@ -792,17 +792,6 @@ const SP_SCENES = {
       const x = ((t / 1000 * (12 + i * 3) + i * w * 0.37) % (w + 70)) - 35;
       spBgFish(ctx, x, h * (0.2 + 0.5 * spH(i, 3)) + Math.sin(t / 900 + i * 1.7) * 4, 3 + spH(i, 5) * 2.2, 0.2);
     }
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    for (let i = 0; i < 7; i++) {   // rong biển đung đưa
-      const bx = w * (0.05 + i * 0.15 + 0.03 * spH(i, 1)), hh = h * (0.16 + 0.14 * spH(i, 2));
-      ctx.strokeStyle = 'rgba(20,184,166,' + (0.32 + 0.12 * spH(i, 4)).toFixed(2) + ')'; ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      for (let k = 0; k <= 6; k++) {
-        const x = bx + Math.sin(t / 900 + i + k * 0.7) * k * 1.5, y = h - hh * k / 6;
-        k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-      }
-      ctx.stroke();
-    }
     const sand = ctx.createLinearGradient(0, h - 9, 0, h);
     sand.addColorStop(0, 'rgba(214,190,140,0)'); sand.addColorStop(1, 'rgba(214,190,140,.22)');
     ctx.fillStyle = sand; ctx.fillRect(0, h - 9, w, 9);
