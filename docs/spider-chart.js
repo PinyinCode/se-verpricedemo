@@ -126,10 +126,10 @@ function spNewsCountdown(ms, now = Date.now()) {
 function spRelevantNewsEvents() {
   const sym = String($('symbol')?.value || '').toUpperCase().replace(/[^A-Z]/g, '');
   const currencies = sym.length >= 6 ? [sym.slice(0,3), sym.slice(3,6)] : null;
-  const now = Date.now(), today = spNewsDayKey(now);
+  const now = Date.now(), horizon = now + 7 * 24 * 60 * 60 * 1000;
   return spSettingsNewsEvents().filter(e => {
     const cur = String(e.currency || '').toUpperCase();
-    return spNewsDayKey(e.timeMs) === today &&
+    return e.timeMs >= now - 24 * 60 * 60 * 1000 && e.timeMs <= horizon &&
       (!currencies || cur === 'ALL' || currencies.includes(cur));
   }).sort((a,b) => a.timeMs - b.timeMs);
 }
@@ -142,8 +142,6 @@ function spNewsLine() {
   const today = spNewsDayKey(now);
   const todays = all.filter(e => spNewsDayKey(e.timeMs) === today).sort((a,b) => a.timeMs - b.timeMs);
   const relevant = spRelevantNewsEvents();
-  if (!todays.length) return { text:'Hôm nay chưa có mốc tin trong lịch · ' + all.length + ' mốc ở các ngày khác', state:'ok' };
-
   const before = Math.max(0, Number(settings.news_block_before_min) || 0);
   const after = Math.max(0, Number(settings.news_block_after_min) || 0);
   const active = relevant.find(e => now >= e.timeMs - before * 60000 && now <= e.timeMs + after * 60000);
@@ -160,8 +158,9 @@ function spNewsLine() {
   }
   if (!next) {
     const other = todays.filter(e => !relevant.includes(e));
-    return { text:countText + ' · ' + (other.length ? 'không có tin tiếp theo liên quan mã này' : 'đã qua các mốc trong ngày'),
-      state:'ok', todayCount };
+    const note = !todays.length ? 'không có tin hôm nay' :
+      (other.length ? 'không có tin tiếp theo liên quan mã này trong 7 ngày' : 'đã qua các mốc trong ngày');
+    return { text:countText + ' · ' + note, state:'ok', todayCount };
   }
   const mins = Math.max(0, Math.ceil((next.timeMs - now) / 60000));
   const when = spNewsTime(next.timeMs);
@@ -470,8 +469,9 @@ function spChecks(side) {
   const items = [];
   const ea = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
   // Tin tức: luôn hiển thị lịch liên quan USD và hai đồng tiền của mã đang xem.
+  const newsNow = Date.now();
   const newsToday = spSettingsNewsEvents()
-    .filter(e => spNewsDayKey(e.timeMs) === spNewsDayKey(Date.now()))
+    .filter(e => e.timeMs >= newsNow && e.timeMs <= newsNow + 7 * 24 * 60 * 60 * 1000)
     .sort((a,b) => a.timeMs - b.timeMs);
   const symbolNow = String($('symbol')?.value || '').toUpperCase().replace(/[^A-Z]/g, '');
   const newsCurrencies = symbolNow.length >= 6
@@ -483,7 +483,7 @@ function spChecks(side) {
   });
   const newsScheduleText = relatedNews.length
     ? relatedNews.map(e => e.currency + ' ' + spNewsTime(e.timeMs) + ' · ' + e.title).join(' | ')
-    : 'Không có tin USD hoặc tin thuộc cặp ' + (symbolNow || 'đang xem') + ' hôm nay';
+    : 'Không có tin USD hoặc tin thuộc cặp ' + (symbolNow || 'đang xem') + ' trong 7 ngày tới';
   if (spNews == null) items.push({ label: 'Tin tức', state: 'unk', text: 'Chưa có dữ liệu lịch tin · ' + newsScheduleText });
   else if (spNews.blocked) items.push({ label: 'Tin tức', state: 'bad', text: 'ĐANG CHẶN · ' + newsScheduleText });
   else items.push({ label: 'Tin tức', state: 'ok', text: newsScheduleText });
@@ -551,7 +551,7 @@ function spNodes(sig, side) {
     { name: 'K.cách', s: dist == null ? null : (dist >= 8 && dist <= 30 ? 1 : dist >= 5 && dist <= 40 ? 0.6 : 0.3), t: dist == null ? '—' : String(dist) },
     { name: 'Vùng RSI', s: zone == null ? null : spClamp((zone - 45) / 30), t: zone == null ? '—' : zone.toFixed(0) },
     { name: 'D1', s: d1s, t: d1t },
-    { name: 'Tin', s: spNews == null ? null : (spNews.blocked ? 0.05 : 1), t: spNews == null ? '—' : (spNews.blocked ? 'Chặn' : 'OK') },
+    { name: 'Tin', s: spNews == null ? null : (spNews.blocked ? 0.05 : (spNews.event && spNews.minutes <= 60 ? 0.35 : 1)), t: spNews == null ? '—' : (spNews.blocked ? 'Chặn' : (spNews.event ? spNews.event.currency + ' ' + spNewsCountdown(spNews.event.timeMs) : 'OK')) },
   ];
 }
 
