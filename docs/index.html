@@ -2461,7 +2461,7 @@ function applyLockState() {
 
 const priceChart = LightweightCharts.createChart($('priceChart'), {
   layout: { background: { color: '#0b1422' }, textColor: '#a9b8ca', attributionLogo: false },
-  grid: { vertLines: { color: '#1c2a3e' }, horzLines: { color: '#1c2a3e' } },
+  grid: { vertLines: { visible: false }, horzLines: { visible: false } },
   rightPriceScale: { borderColor: '#34445c' },
   timeScale: {
     borderColor: '#34445c',
@@ -3383,7 +3383,7 @@ function buildIndicatorPanel(manager) {
 
 const rsiChart = LightweightCharts.createChart($('rsiChart'), {
   layout: { background: { color: '#0b1422' }, textColor: '#a9b8ca', attributionLogo: false },
-  grid: { vertLines: { color: '#1c2a3e' }, horzLines: { color: '#1c2a3e' } },
+  grid: { vertLines: { visible: false }, horzLines: { visible: false } },
   rightPriceScale: { borderColor: '#34445c', scaleMargins: { top: 0.04, bottom: 0.04 }, autoScale: true },
   timeScale: {
     visible: false,
