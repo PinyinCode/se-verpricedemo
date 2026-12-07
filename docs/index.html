@@ -5771,21 +5771,32 @@ function renderChartPositions(positions, pendingOrders = []) {
   renderRealLines();
 }
 
-function syncSymbolOptionsFromScanStatus(scanStatus) {
+function syncSymbolOptionsFromScanStatus(scanStatus, latestTicks) {
+  const select = $('symbol');
   const scan = (Array.isArray(scanStatus) ? scanStatus : []).find(
     item => String(item.component || '').toUpperCase() === 'AI-OOP-V8'
   );
-  // Chỉ áp dụng danh sách mới khi trạng thái scan còn tươi; nếu EA mất kết nối,
-  // giữ nguyên danh sách đã nhận gần nhất (không có danh sách mặc định nào để quay về).
-  if (!scan || Number(scan.age_seconds) > 30) return;
-
-  const symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
-    .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
-    .filter(Boolean))];
-  // Indicator ghi danh sách rỗng khi STANDBY / NEWS BLOCKED / CRASHED: đó là trạng thái
-  // tạm thời, không phải lệnh xóa dropdown -> giữ nguyên danh sách hiện có.
+  // Ưu tiên danh sách từ scan của indicator khi còn tươi.
+  let symbols = [];
+  if (scan && Number(scan.age_seconds) <= 30) {
+    symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
+      .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
+      .filter(Boolean))];
+  }
+  // Scan rỗng/cũ (STANDBY, NEWS BLOCKED, indicator chưa chạy...): nếu dropdown CHƯA có
+  // danh sách nào thì lấy symbol từ tick mà ServerConnector gửi lên — đó chính là các
+  // cặp đang hiển thị trong Market Watch (không có danh sách mặc định).
+  if (!symbols.length && !select.dataset.scanSymbols && latestTicks && typeof latestTicks === 'object') {
+    const now = Date.now();
+    symbols = [...new Set(Object.keys(latestTicks).filter(sym => {
+      const t = latestTicks[sym];
+      if (!t || !(Number(t.bid) > 0 || Number(t.ask) > 0)) return false;
+      const at = Date.parse(t.updated_at || '');
+      return Number.isFinite(at) && now - at <= 120000;
+    }).map(sym => String(sym).trim().toUpperCase()).filter(Boolean))].sort();
+  }
+  // Đã có danh sách rồi mà scan rỗng/cũ là trạng thái tạm thời -> giữ nguyên danh sách hiện có.
   if (!symbols.length) return;
-  const select = $('symbol');
   const current = String(select.value || '').toUpperCase();
   const signature = symbols.join('|');
   if (select.dataset.scanSymbols === signature) return;
@@ -5813,7 +5824,7 @@ async function refreshChartPositions() {
     const d = await r.json();
     rememberDigits(d.symbol_digits);
     rememberBrokerOffset(d.broker_offset_sec);
-    syncSymbolOptionsFromScanStatus(d.scan_status);
+    syncSymbolOptionsFromScanStatus(d.scan_status, d.latest_ticks);
     if (Array.isArray(d.today_signals)) applyRealtimeList(d.today_signals);
     if (Array.isArray(d.today_signals) && d.today_signals.length) updateSpiderScanner(d.today_signals);
     const openList = Array.isArray(d.mt5_positions) ? d.mt5_positions : [];
