@@ -577,6 +577,7 @@ def _fetch_finance_calendar(from_date: str, to_date: str) -> dict:
         "from": from_date,
         "to": to_date,
         "impact": "high,medium",
+        "currency": "USD,EUR,GBP,JPY,CAD,AUD,NZD,CHF,CNY,HKD,NOK,SEK",
         "tz": "Asia/Ho_Chi_Minh",
         "limit": 20,
         "format": "json",
