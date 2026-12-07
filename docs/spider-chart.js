@@ -2702,6 +2702,18 @@ function startSpiderZigZagPatrol(bars) {
     return t;
   });
 
+  // Hiệu ứng "nạp lực" tại nến hiện tại: báo hiệu nhện sắp vẽ trendline.
+  const mkCircle = (fill, stroke, width) => {
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    c.setAttribute('fill', fill); c.setAttribute('stroke', stroke); c.setAttribute('stroke-width', width);
+    c.setAttribute('r', '0'); c.style.opacity = '0';
+    return c;
+  };
+  const effGlow = mkCircle('rgba(255,209,102,.18)', '#ffd166', '1.5');
+  const effRing1 = mkCircle('none', '#ffd166', '2'), effRing2 = mkCircle('none', '#ffd166', '2');
+  const effBurst = mkCircle('none', '#fff7d6', '2.5');
+  const anchorRings = [0,1,2,3].map(() => mkCircle('none', '#ffd166', '2'));   // 4 điểm neo sắp được nối
+
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
   const _sp_legs = spSpiderParts(spider);
@@ -2710,7 +2722,7 @@ function startSpiderZigZagPatrol(bars) {
   // (cùng spDrawMiniSpider, cỡ 5.2, độ dày chân của skin) để chân Pivot to bằng.
   spider.style.opacity = '0';
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
-  svg.replaceChildren(patrolTrail, trendSupport, trendResist, ...structLabels, preyGlow, preyCore, preyTag, spider);
+  svg.replaceChildren(patrolTrail, trendSupport, trendResist, ...structLabels, ...anchorRings, effGlow, effRing1, effRing2, effBurst, preyGlow, preyCore, preyTag, spider);
   let patrolCanvas = $('spiderPivotSpiderCanvas');
   if (!patrolCanvas) {
     patrolCanvas = document.createElement('canvas');
@@ -2819,6 +2831,7 @@ function startSpiderZigZagPatrol(bars) {
       const waypointCount = Math.min(route.length, coords.length - 1);
       if (waypointCount >= 1) {
         const contactMs = 360, turnMs = 420, pauseMs = 520;
+        const chargeMs = 900, drawMs = 1000, holdMs = 1500;   // nạp lực → vẽ trendline → giữ trendline trước khi quay đầu
         const endIndex = coords.length - 1;
         const ang = (a, b) => Math.atan2(coords[b].y-coords[a].y, coords[b].x-coords[a].x);
         const moveMs = (a, b) => Math.max(700, Math.hypot(coords[b].x-coords[a].x, coords[b].y-coords[a].y)/24*1000);
@@ -2830,8 +2843,12 @@ function startSpiderZigZagPatrol(bars) {
           phases.push({kind:'move',dir:1,fromIndex:i-1,toIndex:i,duration:moveMs(i-1,i)});
           if (i < waypointCount) phases.push({kind:'touch',dir:1,pivotIndex:i,duration:contactMs});
         }
-        // 2) Tới nến hiện tại: quay đầu 180°
-        phases.push({kind:'turn',pivotIndex:endIndex,a0:ang(endIndex-1,endIndex),duration:turnMs});
+        // 2) Tới nến hiện tại: hiệu ứng mạnh báo sắp vẽ trendline → vẽ trendline → giữ lại → quay đầu 180°
+        const endA0 = ang(endIndex-1,endIndex);
+        phases.push({kind:'charge',pivotIndex:endIndex,a0:endA0,duration:chargeMs});
+        phases.push({kind:'draw',pivotIndex:endIndex,a0:endA0,duration:drawMs});
+        phases.push({kind:'hold',pivotIndex:endIndex,a0:endA0,duration:holdMs});
+        phases.push({kind:'turn',pivotIndex:endIndex,a0:endA0,duration:turnMs});
         // 3) Bò ngược: xoá dần từng đoạn zigzag
         for (let i = endIndex-1; i >= 0; i--) {
           phases.push({kind:'move',dir:-1,fromIndex:i+1,toIndex:i,duration:moveMs(i+1,i)});
@@ -2853,7 +2870,7 @@ function startSpiderZigZagPatrol(bars) {
         const currentPhase = phases[phaseIdx], pp = phaseP;
 
         let pos, angle = 0;
-        const moving = currentPhase.kind === 'move' || currentPhase.kind === 'turn';
+        const moving = currentPhase.kind === 'move' || currentPhase.kind === 'turn' || currentPhase.kind === 'charge';
         const touching = currentPhase.kind === 'touch';
         if (currentPhase.kind === 'move') {
           const from = coords[currentPhase.fromIndex], to = coords[currentPhase.toIndex];
@@ -2866,6 +2883,7 @@ function startSpiderZigZagPatrol(bars) {
           else if (currentPhase.kind === 'touch') angle = currentPhase.dir > 0
             ? ang(currentPhase.pivotIndex-1, currentPhase.pivotIndex)
             : ang(currentPhase.pivotIndex+1, currentPhase.pivotIndex);
+          else if (currentPhase.pivotIndex > 0) angle = currentPhase.a0;   // charge / draw / hold ở nến hiện tại
           else angle = ang(1, 0);
         }
         // Pivot gần nhất đã chạm (dùng cho nhãn +H/+L và liên kết với nhện bắn tơ)
@@ -2880,7 +2898,7 @@ function startSpiderZigZagPatrol(bars) {
           trailPoints.push(pos);
         } else if (currentPhase.kind === 'touch') {
           for (let i = 0; i <= currentPhase.pivotIndex; i++) trailPoints.push(coords[i]);
-        } else if (currentPhase.kind === 'turn' && currentPhase.pivotIndex > 0) {
+        } else if (['turn','charge','draw','hold'].includes(currentPhase.kind) && currentPhase.pivotIndex > 0) {
           for (let i = 0; i <= endIndex; i++) trailPoints.push(coords[i]);   // quay đầu ở nến hiện tại: zigzag còn đủ
         }                                                                    // pause/turn ở điểm đầu: đã xoá hết
         patrolTrail.setAttribute('d',trailPoints.length>1
@@ -2905,16 +2923,53 @@ function startSpiderZigZagPatrol(bars) {
             route.forEach((p, i) => { if (p.type === type && coords[i]) idx.push(i); });
             return idx.length >= 2 ? idx.slice(-2) : null;
           };
+          const kind = currentPhase.kind;
+          // Chế độ trendline: none (chưa vẽ) → draw (vẽ dài ra) → show (giữ nguyên) → erase (bị xoá dần theo nhện khi bò ngược)
+          let mode = 'none';
+          if (kind === 'draw') mode = 'draw';
+          else if (kind === 'hold' || (kind === 'turn' && currentPhase.pivotIndex > 0)) mode = 'show';
+          else if ((kind === 'move' || kind === 'touch') && currentPhase.dir < 0) mode = 'erase';
+          const lag = 70;   // nhện đã lùi 70px thì tơ mới bị xoá → trendline lưu lại lâu hơn một chút
           const drawTrend = (el, pair) => {
             const a = pair && coords[pair[0]], b = pair && coords[pair[1]];
-            if (!a || !b || !(b.x - a.x > 1) || sx <= b.x) { el.style.opacity = '0'; return; }
+            if (!a || !b || !(b.x - a.x > 1) || mode === 'none') { el.style.opacity = '0'; return; }
             const m = (b.y - a.y) / (b.x - a.x);
-            const xt = Math.max(b.x, Math.min(sx, endX));
+            let xt = endX;
+            if (mode === 'draw') xt = a.x + (endX - a.x) * ease(pp);
+            else if (mode === 'erase') xt = Math.min(endX, sx + lag);
+            if (!(xt > a.x + 1)) { el.style.opacity = '0'; return; }
             el.setAttribute('d', 'M' + a.x.toFixed(1) + ' ' + a.y.toFixed(1) + ' L' + xt.toFixed(1) + ' ' + (a.y + m * (xt - a.x)).toFixed(1));
-            el.style.opacity = Math.min(0.9, (sx - b.x) / 20).toFixed(2);
+            el.style.opacity = mode === 'draw' ? Math.min(0.9, pp * 5).toFixed(2) : '0.9';
           };
           drawTrend(trendResist, lastTwo('H'));
           drawTrend(trendSupport, lastTwo('L'));
+
+          // Hiệu ứng mạnh tại nến hiện tại: nạp lực (vòng sóng, quầng sáng, 4 điểm neo nhấp nháy) rồi nổ tia lúc bắt đầu vẽ.
+          const charging = kind === 'charge', drawing = kind === 'draw';
+          const setCircle = (el, cx, cy, r, op) => {
+            el.setAttribute('cx', cx.toFixed(1)); el.setAttribute('cy', cy.toFixed(1));
+            el.setAttribute('r', Math.max(0, r).toFixed(1));
+            el.style.opacity = Math.max(0, Math.min(1, op)).toFixed(2);
+          };
+          if (charging) {
+            const e = ease(pp);
+            setCircle(effGlow, pos.x, pos.y, 10 + 24 * e + Math.sin(now / 45) * 2.5, 0.35 + 0.5 * e);
+            [effRing1, effRing2].forEach((rg, k) => { const t = (pp * 2.2 + k * 0.5) % 1; setCircle(rg, pos.x, pos.y, 6 + 44 * t, (1 - t) * 0.95); });
+            effBurst.style.opacity = '0';
+          } else if (drawing) {
+            setCircle(effGlow, pos.x, pos.y, 8 + 34 * (1 - pp), 0.7 * (1 - pp));
+            setCircle(effBurst, pos.x, pos.y, 10 + 70 * pp, 1 - pp);
+            effRing1.style.opacity = '0'; effRing2.style.opacity = '0';
+          } else {
+            effGlow.style.opacity = '0'; effRing1.style.opacity = '0'; effRing2.style.opacity = '0'; effBurst.style.opacity = '0';
+          }
+          const anchors = [...(lastTwo('H') || []), ...(lastTwo('L') || [])];
+          anchorRings.forEach((rg, i) => {
+            const idx = anchors[i], c = idx != null ? coords[idx] : null;
+            if (!c || !(charging || drawing)) { rg.style.opacity = '0'; return; }
+            rg.setAttribute('stroke', route[idx]?.type === 'H' ? '#f06b7e' : '#27c995');
+            setCircle(rg, c.x, c.y, 7 + 3 * Math.sin(now / 55), charging ? 0.35 + 0.65 * ease(pp) : 1 - pp);
+          });
         }
 
         const pivot=route[Math.min(carriedPivotIndex,route.length-1)];
@@ -2928,7 +2983,9 @@ function startSpiderZigZagPatrol(bars) {
           patrolCtx.setTransform(dpr,0,0,dpr,0,0);
           patrolCtx.clearRect(0,0,width,height);
           const bob=moving?Math.sin(now/75)*.85:Math.sin(now/180)*.3;
-          spDrawMiniSpider(patrolCtx,pos.x,pos.y+bob,5.2,'#2dd4bf',now/95,angle);
+          const charge=currentPhase.kind==='charge';
+          const jx=charge?Math.sin(now/22)*1.3*ease(pp):0;   // rung nhẹ khi nạp lực
+          spDrawMiniSpider(patrolCtx,pos.x+jx,pos.y+bob,5.2,'#2dd4bf',now/(charge?40:95),angle);
         }
 
         preyGlow.setAttribute('cx',targetPoint.x);
