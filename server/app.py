@@ -653,9 +653,9 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
             (local_day, attempts, now_ts, last_success_date),
         )
 
-    utc_today = datetime.now(timezone.utc).date()
-    from_date = utc_today.isoformat()
-    to_date = (utc_today + timedelta(days=6)).isoformat()
+    local_today = datetime.now(_GMT7).date()
+    from_date = local_today.isoformat()
+    to_date = (local_today + timedelta(days=6)).isoformat()
     try:
         payload = _fetch_finance_calendar(from_date, to_date)
         events = _parse_news_feed(payload)
@@ -1625,9 +1625,9 @@ def get_news_key_status():
         }
 
     # Bước 2: thử đúng endpoint + query mà job đồng bộ đang sử dụng.
-    utc_today = datetime.now(timezone.utc).date()
-    from_date = utc_today.isoformat()
-    to_date = (utc_today + timedelta(days=6)).isoformat()
+    local_today = datetime.now(_GMT7).date()
+    from_date = local_today.isoformat()
+    to_date = (local_today + timedelta(days=6)).isoformat()
     from urllib.parse import urlencode
     # Phải dùng đúng bộ tham số Free Developer; không gửi currency/tz (paid scope).
     query = urlencode({
