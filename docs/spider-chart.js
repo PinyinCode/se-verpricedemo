@@ -90,12 +90,12 @@ function spSettingsNewsEvents() {
     if (raw === null || raw === undefined || raw === '') return NaN;
     if (typeof raw === 'number') return raw > 1e12 ? raw : raw * 1000;
     const value = String(raw).trim();
-    if (/^\\d+(\\.\\d+)?$/.test(value)) {
+    if (/^\d+(\.\d+)?$/.test(value)) {
       const n = Number(value);
       return n > 1e12 ? n : n * 1000;
     }
-    // Settings lưu giờ không kèm múi giờ theo GMT+7.
-    const hasZone = /[zZ]|[+-]\\d{2}:?\\d{2}$/.test(value);
+    // Finance Calendar cache đã có offset +07:00; chỉ gắn GMT+7 cho giờ không có múi giờ.
+    const hasZone = /[zZ]|[+-]\d{2}:?\d{2}$/.test(value);
     return Date.parse(hasZone ? value : value.replace(' ', 'T') + '+07:00');
   };
   return events.filter(e => e && typeof e === 'object').map(e => ({
