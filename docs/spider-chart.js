@@ -83,10 +83,25 @@ function spSettingsNewsEvents() {
   const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
   let events = settings.news_events_json;
   if (typeof events === 'string') { try { events = JSON.parse(events); } catch (_) { events = []; } }
-  return Array.isArray(events) ? events.map(e => ({
+  if (!Array.isArray(events)) return [];
+  const parseTime = raw => {
+    if (raw === null || raw === undefined || raw === '') return NaN;
+    if (typeof raw === 'number') return raw > 1e12 ? raw : raw * 1000;
+    const value = String(raw).trim();
+    if (/^\\d+(\\.\\d+)?$/.test(value)) {
+      const n = Number(value);
+      return n > 1e12 ? n : n * 1000;
+    }
+    // Settings lưu giờ không kèm múi giờ theo GMT+7.
+    const hasZone = /[zZ]|[+-]\\d{2}:?\\d{2}$/.test(value);
+    return Date.parse(hasZone ? value : value.replace(' ', 'T') + '+07:00');
+  };
+  return events.filter(e => e && typeof e === 'object').map(e => ({
     ...e,
-    timeMs: Date.parse(e && e.time ? e.time : '')
-  })).filter(e => Number.isFinite(e.timeMs)) : [];
+    title: String(e.title || e.name || e.event || 'News Event'),
+    currency: String(e.currency || 'ALL').toUpperCase(),
+    timeMs: parseTime(e.time || e.timestamp)
+  })).filter(e => Number.isFinite(e.timeMs));
 }
 function spNewsDayKey(ms) {
   return new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Ho_Chi_Minh', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(ms));
