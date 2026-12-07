@@ -5175,7 +5175,7 @@ function syncPresetButtons() {
   $('presetSellLimit').setAttribute('aria-pressed', String(isSellLimit));
 }
 
-function clearPresetSelection() {
+function clearPresetSelection(keepMessage = false) {
   activePreset = null;
   $('showEntry').checked = false;
   $('showSL').checked = false;
@@ -5185,7 +5185,7 @@ function clearPresetSelection() {
   syncPresetButtons();
   setLevelLines();
   calcLot();
-  $('requestState').textContent = 'Đã bỏ chọn chế độ và bỏ tick SL/TP form mới.';
+  if (!keepMessage) $('requestState').textContent = 'Đã bỏ chọn chế độ và bỏ tick SL/TP form mới.';
 }
 
 function handleLevelAdjusted() {
@@ -6988,6 +6988,8 @@ async function sendOrderNow(direction) {
       const d = await r.json();
       if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
       unconfirmedOrder = null;
+      // Gửi xong: tự bỏ chọn chế độ + ẩn đường Entry/SL/TP kéo; muốn đặt tiếp phải bấm chọn lại
+      clearPresetSelection(true);
       $('requestState').textContent = 'Đã đưa ' + limitLabel + ' vào hàng đợi MT5 · ID ' + d.signal_id;
       $('apiKeyStatus').textContent = 'API key hợp lệ.'; $('apiKeyStatus').classList.add('ok');
     } catch (err) {
@@ -7020,6 +7022,8 @@ async function sendOrderNow(direction) {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
     unconfirmedOrder = null;
+    // Gửi xong: tự bỏ chọn chế độ + ẩn đường Entry/SL/TP kéo; muốn đặt tiếp phải bấm chọn lại
+    clearPresetSelection(true);
     $('requestState').textContent = 'Đã đưa ' + direction + ' vào hàng đợi MT5 · ID ' + d.signal_id;
     $('apiKeyStatus').textContent = 'API key hợp lệ.'; $('apiKeyStatus').classList.add('ok');
   } catch (err) {
