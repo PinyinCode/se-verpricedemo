@@ -10,7 +10,8 @@ const spStore = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
 };
 let spCollapsed = spStore.get(SP_LS.collapsed, '0') === '1';
-let spTab = ['radar', 'check', 'today', 'scan'].includes(spStore.get(SP_LS.tab, 'radar')) ? spStore.get(SP_LS.tab, 'radar') : 'radar';
+const spSavedTab = spStore.get(SP_LS.tab, 'radar');
+let spTab = ['radar', 'check', 'today', 'news'].includes(spSavedTab) ? spSavedTab : (spSavedTab === 'scan' ? 'today' : 'radar');
 let spNews = null;               // trạng thái chặn tin từ /api/news/status
 let spNewsEvents = [];
 let spNewsFeedMeta = null;
@@ -27,13 +28,13 @@ function spiderSkeleton() {
     + '<div class="sp-body">'
     + '<div class="sp-mood"></div>'
     + '<div class="sp-main"><b class="sp-dir">—</b><span class="sp-sym">—</span><span class="sp-type">—</span></div>'
-    + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Radar</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay</button><button type="button" class="sp-tab sp-act" data-tab="scan">Quét mã</button></div>'
+    + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Radar</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay + mã</button><button type="button" class="sp-tab sp-act" data-tab="news">Tin tức</button></div>'
     + '<div class="sp-pane" data-pane="radar"><canvas class="sp-radar"></canvas>'
     + '<div class="sp-gauge"><div class="sp-gauge-bar"><div class="sp-gauge-fill"></div><div class="sp-gauge-mark"></div></div><div class="sp-gauge-txt"><span class="sp-g-left">—</span><span class="sp-g-right">—</span></div></div>'
     + '<div class="sp-symbol-wrap"><span class="sp-symbol-label">SYMBOL</span><button type="button" class="sp-symbol-step sp-act" data-symbol-step="-1" aria-label="Cặp tiền trước">‹</button><select class="sp-symbol-picker" aria-label="Chọn cặp tiền"></select><button type="button" class="sp-symbol-step sp-act" data-symbol-step="1" aria-label="Cặp tiền tiếp theo">›</button></div></div>'
     + '<div class="sp-pane" data-pane="check"><div class="sp-checks"></div><div class="sp-verdict">—</div></div>'
-    + '<div class="sp-pane" data-pane="today"><div class="sp-line"></div><div class="sp-sum sp-sum-sig">—</div><div class="sp-res"></div><div class="sp-sum sp-sum-res">—</div></div>'
-    + '<div class="sp-pane" data-pane="scan"><div class="sp-scanlist"></div><div class="sp-sum sp-sum-scan">—</div></div>'
+    + '<div class="sp-pane" data-pane="today"><div class="sp-section-title">TÍN HIỆU MÃ ĐANG XEM</div><div class="sp-line"></div><div class="sp-sum sp-sum-sig">—</div><div class="sp-res"></div><div class="sp-sum sp-sum-res">—</div><div class="sp-section-title sp-scan-title">QUÉT TÍN HIỆU CÁC MÃ</div><div class="sp-scanlist"></div><div class="sp-sum sp-sum-scan">—</div></div>'
+    + '<div class="sp-pane" data-pane="news"><div class="sp-news-meta">LỊCH KINH TẾ · 7 NGÀY TỚI</div><div class="sp-news-list"></div></div>'
     + '</div>';
 }
 
@@ -1457,7 +1458,8 @@ function spiderPlusRender(panel, latest, list) {
     panel.querySelector('.sp-sum-res').textContent = results.length
       ? 'Hôm nay: ' + wins + ' thắng · ' + losses + ' thua · ' + (net > 0 ? '+' : '') + net.toFixed(2) : 'Hôm nay chưa có lệnh đóng';
   }
-  if (spTab === 'scan') spRenderScan(panel, checks);
+  if (spTab === 'today') spRenderScan(panel, checks);
+  if (spTab === 'news') spRenderNews(panel);
   spDrawTradeSilk();
 }
 
@@ -1495,6 +1497,37 @@ function spRenderScan(panel, curChecks) {
   const none = allSyms.filter(x => !best.has(x)).length;
   panel.querySelector('.sp-sum-scan').textContent = rows.length
     ? rows.length + ' mã có tín hiệu' + (none > 0 ? ' · ' + none + ' mã chưa có' : '') + ' · chạm để mở · chấm xám: mở mã để dò đủ' : '';
+}
+
+function spRenderNews(panel) {
+  const now = Date.now();
+  const horizon = now + 7 * 24 * 60 * 60 * 1000;
+  const unique = new Map();
+  spSettingsNewsEvents().forEach(e => {
+    if (!Number.isFinite(e.timeMs) || e.timeMs < now || e.timeMs > horizon) return;
+    const currency = String(e.currency || 'ALL').toUpperCase();
+    const title = String(e.title || 'Tin kinh tế').trim();
+    const key = Math.round(e.timeMs / 60000) + '|' + currency + '|' + title.toLowerCase();
+    if (!unique.has(key)) unique.set(key, { ...e, currency, title });
+  });
+  const events = [...unique.values()].sort((a,b) => a.timeMs - b.timeMs).slice(0, 30);
+  const list = panel.querySelector('.sp-news-list');
+  if (!list) return;
+  list.innerHTML = events.length ? events.map(e => {
+    const date = new Date(e.timeMs).toLocaleDateString('vi-VN', {
+      timeZone:'Asia/Ho_Chi_Minh', day:'2-digit', month:'2-digit', year:'numeric'
+    });
+    const time = spNewsTime(e.timeMs);
+    const impact = String(e.impact || 'Tin kinh tế');
+    return '<article class="sp-news-item">'
+      + '<div class="sp-news-datetime"><time>' + date + ' · ' + time + ' GMT+7</time>'
+      + '<span class="sp-news-currency">' + esc(e.currency) + '</span></div>'
+      + '<div class="sp-news-title">' + esc(e.title) + '</div>'
+      + '<div class="sp-news-foot"><span>' + esc(impact) + '</span><span>' + esc(spNewsCountdown(e.timeMs, now)) + '</span></div>'
+      + '</article>';
+  }).join('') : '<div class="sp-news-empty">Chưa có tin sắp công bố trong 7 ngày tới.</div>';
+  const meta = panel.querySelector('.sp-news-meta');
+  if (meta) meta.textContent = 'LỊCH KINH TẾ · ' + events.length + ' SỰ KIỆN · GMT+7';
 }
 
 function spiderPlusRefresh() {
