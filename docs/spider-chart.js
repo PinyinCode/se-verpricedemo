@@ -275,7 +275,7 @@ function spSpiderChat(panel, mood) {
 
   let activeRt = null;
   try {
-    const candidates = [latest, latestRealtimeSignal, ...(Array.isArray(rtSignals) ? rtSignals : [])];
+    const candidates = [spLatest, latestRealtimeSignal,...(Array.isArray(rtSignals) ? rtSignals : [])];
     activeRt = candidates.filter(s => s && String(s.signal_type || '').toUpperCase() === 'RT' &&
       String(s.symbol || '').trim() && Number(s.signal_time) > 0 &&
       (Date.now()/1000 - (Number(s.signal_time) - brokerOffsetSec)) >= -60 &&
@@ -977,15 +977,16 @@ function spRoam(canvas, pts, nodes, env, now, cx, cy, R) {
     st.mode = 'linger'; st.until = now + 2200 + Math.random() * 2200;
     st.orb = Math.atan2(st.y - tgt[1], st.x - tgt[0]); st.arrive = { i: st.ti % pts.length, t: now };
   }
-  if (now - st.tAt > 70) { st.tAt = now; st.trail.push({ x: st.x, y: st.y, t: now }); }
+  // r cố định theo từng bong bóng (trước đây suy ra từ chỉ số mảng nên đổi liên tục => nhấp nháy/rung)
+  if (now - st.tAt > 70) { st.tAt = now; st.bubbleSeq = ((st.bubbleSeq || 0) + 1) % 5; st.trail.push({ x: st.x, y: st.y, t: now, r: 0.8 + st.bubbleSeq * 0.35 }); }
   st.trail = st.trail.filter(p => now - p.t < 1100);
   return { x: st.x, y: st.y, h: st.h + wig * 0.25, phase: st.dist * 0.45 };
 }
 function spDrawRoamTrail(ctx, st, env, now, acc) {
   ctx.save();
   if (env === 'sea') {   // bong bóng nhả ra phía sau, nổi dần lên
-    st.trail.forEach((p, i) => {
-      const a = 1 - (now - p.t) / 1100, r = 0.8 + ((i * 7) % 5) * 0.35;
+    st.trail.forEach(p => {
+      const a = 1 - (now - p.t) / 1100, r = p.r || 1;
       ctx.strokeStyle = 'rgba(210,248,255,' + (a * 0.55).toFixed(2) + ')'; ctx.lineWidth = 0.7;
       ctx.beginPath(); ctx.arc(p.x + Math.sin(p.t / 200) * 1.5, p.y - (now - p.t) * 0.012, r, 0, Math.PI * 2); ctx.stroke();
     });
