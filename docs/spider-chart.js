@@ -2678,10 +2678,29 @@ function startSpiderZigZagPatrol(bars) {
   const patrolTrail = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   patrolTrail.setAttribute('fill','none');
   patrolTrail.setAttribute('stroke','#e6a044');
-  patrolTrail.setAttribute('stroke-width','1.65');
+  patrolTrail.setAttribute('stroke-width','1');
   patrolTrail.setAttribute('stroke-linecap','round');
   patrolTrail.setAttribute('stroke-linejoin','round');
-  patrolTrail.setAttribute('opacity','0.72');
+  patrolTrail.setAttribute('opacity','0.2');   // zigzag chỉ còn là vệt mờ làm lối đi; đặt '0' để ẩn hẳn
+
+  // Trendline: kháng cự nối 2 đỉnh gần nhất, hỗ trợ nối 2 đáy gần nhất; nhện dệt dần tới nến hiện tại.
+  const mkTrend = color => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    el.setAttribute('fill','none'); el.setAttribute('stroke',color);
+    el.setAttribute('stroke-width','1.6'); el.setAttribute('stroke-linecap','round');
+    el.setAttribute('stroke-dasharray','7 4'); el.style.opacity = '0';
+    return el;
+  };
+  const trendSupport = mkTrend('#27c995'), trendResist = mkTrend('#f06b7e');
+  // Nhãn cấu trúc thị trường HH / HL / LH / LL tại các pivot nhện đã đi qua.
+  const structLabels = Array.from({length:8}, () => {
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    t.setAttribute('text-anchor','middle'); t.setAttribute('font-size','10');
+    t.setAttribute('font-weight','800'); t.setAttribute('stroke','#0b1220');
+    t.setAttribute('stroke-width','3'); t.setAttribute('stroke-linejoin','round');
+    t.setAttribute('paint-order','stroke'); t.style.opacity = '0';
+    return t;
+  });
 
   const spider = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   spider.setAttribute('class', 'sp-shot-spider');
@@ -2691,7 +2710,7 @@ function startSpiderZigZagPatrol(bars) {
   // (cùng spDrawMiniSpider, cỡ 5.2, độ dày chân của skin) để chân Pivot to bằng.
   spider.style.opacity = '0';
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
-  svg.replaceChildren(patrolTrail, preyGlow, preyCore, preyTag, spider);
+  svg.replaceChildren(patrolTrail, trendSupport, trendResist, ...structLabels, preyGlow, preyCore, preyTag, spider);
   let patrolCanvas = $('spiderPivotSpiderCanvas');
   if (!patrolCanvas) {
     patrolCanvas = document.createElement('canvas');
@@ -2713,8 +2732,16 @@ function startSpiderZigZagPatrol(bars) {
     const data = spiderPatrolBars;
     if (!Array.isArray(data) || data.length < 12) return;
     // Chỉ dùng các pivot ZigZag đã xác nhận, không lấy high/low nến đang chạy làm mồi.
-    const nextRoute = buildSpiderZigZagPivots(data).slice(-8)
-      .map(p => ({time:p.time, price:p.price, type:p.type}));
+    const allPivots = buildSpiderZigZagPivots(data);
+    // Nhãn cấu trúc: so với pivot cùng loại liền trước (đỉnh: HH/LH, đáy: HL/LL)
+    const lastOf = {H:null, L:null};
+    allPivots.forEach(p => {
+      const prev = lastOf[p.type];
+      p.label = prev ? (p.type === 'H' ? (p.price > prev.price ? 'HH' : 'LH') : (p.price > prev.price ? 'HL' : 'LL')) : null;
+      lastOf[p.type] = p;
+    });
+    const nextRoute = allPivots.slice(-8)
+      .map(p => ({time:p.time, price:p.price, type:p.type, label:p.label}));
     if (nextRoute.length < 2) return;
     const key = nextRoute.map(p => [p.time,p.price,p.type].join(':')).join('|');
     if (key !== routeKey) {
@@ -2860,6 +2887,35 @@ function startSpiderZigZagPatrol(bars) {
           ? trailPoints.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)).join(' ')
           : '');
 
+        // Nhãn + trendline hiện theo vị trí x của nhện: bò tới = hiện/vẽ dài ra, quay về = bị xoá dần.
+        {
+          const sx = pos.x, endX = coords[endIndex].x;
+          structLabels.forEach((t, i) => {
+            const p = route[i], c = coords[i];
+            if (!p || !p.label || !c) { t.style.opacity = '0'; return; }
+            const reveal = Math.max(0, Math.min(1, (sx - c.x) / 14));
+            t.textContent = p.label;
+            t.setAttribute('x', c.x.toFixed(1));
+            t.setAttribute('y', (c.y + (p.type === 'H' ? -9 : 17)).toFixed(1));
+            t.setAttribute('fill', p.label === 'HH' || p.label === 'HL' ? '#27c995' : '#f06b7e');
+            t.style.opacity = reveal.toFixed(2);
+          });
+          const lastTwo = type => {
+            const idx = [];
+            route.forEach((p, i) => { if (p.type === type && coords[i]) idx.push(i); });
+            return idx.length >= 2 ? idx.slice(-2) : null;
+          };
+          const drawTrend = (el, pair) => {
+            const a = pair && coords[pair[0]], b = pair && coords[pair[1]];
+            if (!a || !b || !(b.x - a.x > 1) || sx <= b.x) { el.style.opacity = '0'; return; }
+            const m = (b.y - a.y) / (b.x - a.x);
+            const xt = Math.max(b.x, Math.min(sx, endX));
+            el.setAttribute('d', 'M' + a.x.toFixed(1) + ' ' + a.y.toFixed(1) + ' L' + xt.toFixed(1) + ' ' + (a.y + m * (xt - a.x)).toFixed(1));
+            el.style.opacity = Math.min(0.9, (sx - b.x) / 20).toFixed(2);
+          };
+          drawTrend(trendResist, lastTwo('H'));
+          drawTrend(trendSupport, lastTwo('L'));
+        }
 
         const pivot=route[Math.min(carriedPivotIndex,route.length-1)];
         const prey=pivot?.type==='H'?'+H':'+L';
