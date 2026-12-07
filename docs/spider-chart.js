@@ -12,7 +12,7 @@ const spStore = {
 let spCollapsed = spStore.get(SP_LS.collapsed, '0') === '1';
 let spTab = ['radar', 'check', 'today', 'scan'].includes(spStore.get(SP_LS.tab, 'radar')) ? spStore.get(SP_LS.tab, 'radar') : 'radar';
 let spNews = null;               // trạng thái chặn tin từ /api/news/status
-let spNewsEvents = null;
+let spNewsEvents = [];
 let spNewsFeedMeta = null;
 let spLatest = null, spList = [];
 const spPool = new Map();        // tín hiệu hôm nay đã thấy (mọi mã), khóa theo signalKey
@@ -83,7 +83,9 @@ function spSettingsNewsEvents() {
   const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
   let events = settings.news_events_json;
   if (typeof events === 'string') { try { events = JSON.parse(events); } catch (_) { events = []; } }
-  if (!Array.isArray(events)) return [];
+  if (!Array.isArray(events)) events = [];
+  // Ghép lịch Finance Calendar đã cache trên server với các mốc người dùng tự nhập.
+  if (settings.news_auto_sync_enabled && Array.isArray(spNewsEvents)) events = events.concat(spNewsEvents);
   const parseTime = raw => {
     if (raw === null || raw === undefined || raw === '') return NaN;
     if (typeof raw === 'number') return raw > 1e12 ? raw : raw * 1000;
@@ -1501,10 +1503,30 @@ function spiderPlusUpdate(panel, signals) {
   spiderPlusRender(panel, spLatest, list);
 }
 
+async function spLoadServerNewsCache() {
+  const settings = (typeof eaState !== 'undefined' && eaState.settings) ? eaState.settings : {};
+  if (!apiAccessGranted || !settings.news_auto_sync_enabled) {
+    spNewsEvents = [];
+    spNewsFeedMeta = null;
+    return;
+  }
+  try {
+    // Đọc cache đã đồng bộ trên server; endpoint này không gọi Finance Calendar và không tiêu quota nhà cung cấp.
+    const response = await apiFetch(API_BASE + '/api/news/cache', { cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!data || !Array.isArray(data.events)) return;
+    spNewsEvents = data.events.filter(e => e && String(e.impact || '').toLowerCase() === 'high' && (e.time || e.timestamp));
+    spNewsFeedMeta = data.feed || null;
+  } catch (e) {
+    console.warn('Spider không đọc được lịch tin cache:', e);
+  }
+}
+
 async function spPollNews() {
   if (!apiAccessGranted) return;
-  // Chỉ đồng bộ cấu hình Settings (/api/settings); tuyệt đối không đọc /api/news/feed hoặc ForexFactory.
   await syncEaSettings();
+  await spLoadServerNewsCache();
   spRefreshNewsStateFromSettings();
   spiderPlusRefresh();
 }
