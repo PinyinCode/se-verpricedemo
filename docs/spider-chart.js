@@ -20,7 +20,7 @@ const SP_TF_SEC = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D
 
 function spiderSkeleton() {
   return '<div class="sp-head"><div class="spider" aria-hidden="true"><div class="sp-legs"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>'
-    + '<b class="sp-title">SPIDER SCANNER</b><span class="sp-badge"></span><span class="sp-state">ĐANG QUÉT</span>'
+    + '<b class="sp-title">' + spWhoTitle() + '</b><span class="sp-badge"></span><span class="sp-state">ĐANG QUÉT</span>'
     + '<button type="button" class="sp-min-toggle sp-act" aria-label="Thu gọn / mở rộng">−</button>'
     + '<button type="button" class="sp-view-toggle" aria-label="Chuyển sang nến D1">D1</button></div>'
     + '<div class="sp-scan"></div>'
@@ -151,6 +151,26 @@ function spWho() {
   return name || 'nhân vật';   // con mới thêm vào SP_SKINS mà chưa có trong SP_WHO thì lấy tên hiển thị của nó
 }
 function spWhoCap() { const w = spWho(); return w.charAt(0).toUpperCase() + w.slice(1); }
+// Tiêu đề panel theo con đang dùng: SPIDER SCANNER, SHARK SCANNER, EAGLE SCANNER...
+const SP_WHO_EN = { classic: 'SPIDER', mech: 'SPIDER', robot: 'SPIDER', crab: 'CRAB', beetle: 'LADYBUG', ufo: 'UFO', rabbit: 'RABBIT',
+  squirrel: 'SQUIRREL', cat: 'CAT', bee: 'BEE', dragonfly: 'DRAGONFLY', crane: 'CRANE', bull: 'BULL', bear: 'PANDA', monkey: 'MONKEY',
+  dog: 'DOG', eagle: 'EAGLE', shark: 'SHARK', whale: 'WHALE', cheetah: 'CHEETAH', owl: 'OWL', turtle: 'TURTLE', heli: 'HELI',
+  drone: 'DRONE', rocket: 'ROCKET' };
+function spWhoTitle() {
+  const id = typeof spActiveSkinId === 'function' ? spActiveSkinId() : 'classic';
+  return (SP_WHO_EN[id] || spWho().toUpperCase()) + ' SCANNER';   // con mới chưa có trong bảng thì lấy tên tiếng Việt
+}
+function spWhoState() { return spWho().toUpperCase() + ' QUAN SÁT'; }   // NHỆN QUAN SÁT, CÁ MẬP QUAN SÁT...
+// Cập nhật tên đang hiển thị trên panel ngay khi đổi con (không chờ lần render kế tiếp)
+function spRefreshWhoNames() {
+  const panel = $('spiderScanner');
+  if (!panel) return;
+  const title = panel.querySelector('.sp-title'), t = spWhoTitle();
+  if (title && title.textContent !== t) title.textContent = t;
+  const st = panel.querySelector('.sp-state');
+  if (st && /QUAN SÁT$/.test(st.textContent) && st.textContent !== spWhoState()) st.textContent = spWhoState();
+}
+new MutationObserver(spRefreshWhoNames).observe(document.documentElement, { attributes: true, attributeFilter: ['data-sp-skin'] });
 function spTradeChatLines() {
   const W = spWho(), WC = spWhoCap();
   const positions = Array.isArray(chartOpenPositions) ? chartOpenPositions : [];
@@ -293,7 +313,7 @@ function spSpiderChat(panel, mood) {
       ? [{ state:mood.state, text:mood.text, link:mood.link || null, kind:'mood' }] : []),
     ...realtime.map(text => ({ state:'TÍN HIỆU RT', text, kind:'realtime' })),
     ...tradeLines.map(text => ({ state:'GIAO DỊCH', text, kind:'trade' })),
-    ...quietLines.map(text => ({ state:'NHỆN QUAN SÁT', text, kind:'quiet' })),
+    ...quietLines.map(text => ({ state:spWhoState(), text, kind:'quiet' })),
     ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
     ...(spVolRsiAssessment ? [{ state:'VOLUME · RSI', text:spVolRsiAssessment, kind:'volume-rsi' }] : []),
     ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' }] : []),
@@ -1236,6 +1256,7 @@ function spRealtimeChatLines(signal) {
 
 function spiderPlusRender(panel, latest, list) {
   if (!panel || !panel.querySelector('.sp-body')) return;
+  spRefreshWhoNames();
   spRefreshNewsStateFromSettings();
   const side = spSideOf(latest);
   const checks = spChecks(side);
