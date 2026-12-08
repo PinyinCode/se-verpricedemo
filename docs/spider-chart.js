@@ -1,3 +1,9 @@
+// Cờ thử nghiệm qua URL (không cần mở console): thêm ?t=anim,radar,snap sau địa chỉ trang.
+//   anim  = tắt mọi animation/transition CSS trong panel
+//   radar = radar chỉ vẽ 1 lần, không chạy vòng lặp
+//   snap  = tắt canh pixel canvas
+const SP_TEST = new Set(String(new URLSearchParams(location.search).get('t') || '').split(',').filter(Boolean));
+if (SP_TEST.has('anim')) document.head.insertAdjacentHTML('beforeend', '<style>#spiderScanner,#spiderScanner *,#spiderScanner *:before,#spiderScanner *:after{animation:none!important;transition:none!important}</style>');
 /* Spider Chart module
  * Phụ trách panel/radar, chat, spider trên chart, tơ SL/TP và animation.
  * Hình dáng nhện nằm ở spider-skins.js (nạp trước file này).
@@ -806,7 +812,7 @@ function spStopRadarAnimation() {
 // Canh canvas radar về đúng pixel thiết bị (chống rung 1px do toạ độ lẻ khi dpr > 1).
 // Đo vị trí gốc (đã trừ phần bù cũ) rồi bù lại phần lẻ bằng translate; chỉ ghi style khi giá trị đổi.
 function spSnapCanvas(c) {
-  if (!c || !c.isConnected) return;
+  if (SP_TEST.has('snap') || !c || !c.isConnected) return;
   const k = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
   const ox = c._spSnapX || 0, oy = c._spSnapY || 0;
   const bx = r.left - ox, by = r.top - oy;
@@ -821,6 +827,7 @@ function spStartRadarAnimation(canvas, nodes, side) {
   if (!canvas || !canvas.clientWidth) return;
   spSnapCanvas(canvas);
   spDrawRadar(canvas, nodes, side, performance.now());
+  if (SP_TEST.has('radar')) return;
   if (spRadarRaf || document.hidden || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
   const tick = now => {
     spRadarRaf = 0;
