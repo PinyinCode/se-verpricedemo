@@ -1260,8 +1260,8 @@ function spMood(latest, checks, results, other, openPositions) {
     return { k: 'prey', state: 'MÃ KHÁC', link: other, text: String(other.symbol || '') + ' vừa có tín hiệu ' + (sd === 'BUY' ? '▲' : '▼') + (sc == null ? '' : ' ' + sc.toFixed(0)) + ', chạm để xem' };
   }
   if (results.length) {
-    if (results[0].profit > 0) return { k: 'happy', state: 'VỪA THẮNG', text: 'Nhiệm vụ trước đã xong, ' + W + ' đang tuần tra tiếp' };
-    if (results[0].profit < 0) return { k: 'sad', state: 'VỪA THUA', text: '' + WC + ' vừa khép lại một lệnh, đang tìm nhịp mới' };
+    if (results[0].profit > 0) return { k: 'happy', state: 'GIAO DỊCH VỪA THẮNG', text: 'Nhiệm vụ trước đã xong, ' + W + ' đang tuần tra tiếp' };
+    if (results[0].profit < 0) return { k: 'sad', state: 'GIAO DỊCH VỪA THUA', text: '' + WC + ' vừa khép lại một lệnh, đang tìm nhịp mới' };
   }
   return latest ? { k: '', state: 'CHỜ XÁC NHẬN', text: WC + ' đã thấy tín hiệu, đang chờ nến xác nhận' } : { k: '', state: 'ĐANG TUẦN TRA', text: 'Chưa có lệnh, ' + W + ' đang tuần tra tìm tín hiệu…' };
 }
