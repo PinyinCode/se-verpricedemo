@@ -1111,7 +1111,9 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const n = nodes.length, cx = w / 2, cy = h / 2 + 2, R = Math.min(w / 2 - 34, h / 2 - 22);
+  // Panel thu gọn (mini): bỏ nhãn 2 dòng quanh đỉnh để radar to hơn gấp ~1,6 lần, chỉ giữ điểm + đỉnh yếu nhất.
+  const mini = !!(canvas.closest && canvas.closest('.sp-collapsed'));
+  const n = nodes.length, cx = w / 2, cy = h / 2 + (mini ? 1 : 2), R = mini ? Math.max(14, Math.min(w / 2 - 14, h / 2 - 9)) : Math.min(w / 2 - 34, h / 2 - 22);
   const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
   const pt = (i, f) => [cx + Math.cos(ang(i)) * R * f, cy + Math.sin(ang(i)) * R * f];
   const env = spEnvId(), acc = env === 'web' ? null : SP_ENV[env].acc;
@@ -1159,6 +1161,16 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
       ctx.strokeStyle = 'rgba(255,239,166,' + (flash * 0.8) + ')'; ctx.lineWidth = 1.5; ctx.stroke();
     }
     ctx.beginPath(); ctx.arc(x, y, 3.2 + pulse * 0.8, 0, Math.PI * 2); ctx.fillStyle = spColor(nd.s); ctx.fill();
+    if (mini) {   // mini: không in nhãn; chỉ gắn tên + giá trị cho đỉnh yếu nhất (nếu < 0.5)
+      if (i === weakest && nd.s != null && nd.s < 0.5) {
+        const tx = Math.min(w - 16, Math.max(16, x + (cx - x) * 0.32)), ty = Math.min(h - 6, Math.max(7, y + (cy - y) * 0.32 + (y < cy ? 7 : -7)));
+        const label = nd.name + ' ' + nd.t;
+        ctx.save(); ctx.font = '800 8px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,10,22,.85)'; ctx.strokeText(label, tx, ty);
+        ctx.fillStyle = spColor(nd.s); ctx.fillText(label, tx, ty); ctx.restore();
+      }
+      return;
+    }
     const lx = cx + Math.cos(ang(i)) * (R + 13), ly = cy + Math.sin(ang(i)) * (R + 13);
     ctx.textAlign = Math.abs(Math.cos(ang(i))) < 0.25 ? 'center' : Math.cos(ang(i)) > 0 ? 'left' : 'right';
     const lxx = Math.abs(Math.cos(ang(i))) < 0.25 ? lx : lx + (Math.cos(ang(i)) > 0 ? -4 : 4);
@@ -1169,6 +1181,17 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
     ctx.fillStyle = acc ? '#d3e2f0' : '#8aa3b9'; ctx.fillText(nd.name, lxx, ly - 5);
     ctx.fillStyle = spColor(nd.s); ctx.fillText(nd.t, lxx, ly + 5);
   });
+  if (mini && known) {   // huy hiệu góc trái trên: hướng + điểm tổng, đọc ra ngay không cần chữ nhỏ
+    const sc = nodes[0] && nodes[0].s != null ? nodes[0].t : '—';
+    const col = side === 'SELL' ? '#f58a9a' : side === 'BUY' ? '#52dcab' : '#9fb3c8';
+    ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+    ctx.font = '900 16px system-ui, sans-serif'; ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(3,10,22,.9)';
+    ctx.strokeText(sc, 5, 16); ctx.fillStyle = spColor(nodes[0] ? nodes[0].s : null); ctx.fillText(sc, 5, 16);
+    ctx.font = '900 9px system-ui, sans-serif'; ctx.lineWidth = 3;
+    const arrow = side === 'SELL' ? '▼ SELL' : side === 'BUY' ? '▲ BUY' : '';
+    if (arrow) { ctx.strokeText(arrow, 5, 27); ctx.fillStyle = col; ctx.fillText(arrow, 5, 27); }
+    ctx.restore();
+  }
   // Nhện bò trên chính các đoạn thẳng nối các đỉnh tín hiệu (Tin → Giá → RSI...).
   // Không bò theo vòng lưới cố định; vị trí luôn bám theo giá trị radar hiện tại.
   if (n >= 2) {
@@ -2523,6 +2546,15 @@ function spiderPlusInit() {
   spVolumeRsiPatrolStart();
   setInterval(spPollNews, 60000);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spDrawTradeSilk(); }, 500);
+  // Ẩn/hiện panel (nút D1/SP, đổi khung giờ...): ẩn thì dọn tơ + nhện entry và vẽ line ngang thường; hiện lại thì ngược lại.
+  let spLastPanelOn = null;
+  setInterval(() => {
+    const p = $('spiderScanner'), on = !!p && !p.hidden;
+    if (on === spLastPanelOn) return;
+    spLastPanelOn = on;
+    if (!on) { const fx = $('spiderTradeFx'); if (fx) fx.remove(); spGeo = []; spCrawlStop(); }
+    try { if (typeof renderRealLines === 'function') renderRealLines(); } catch (_) {}
+  }, 300);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spiderPlusRefresh(); }, 15000);
   window.addEventListener('resize', () => {
     // Thay đổi kích thước/zoom không được tạo một bước dt lớn cho nhện.

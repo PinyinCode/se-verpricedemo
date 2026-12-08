@@ -310,6 +310,8 @@ body.trade-fullscreen .chart-pickers select{flex:0 1 auto;min-width:0;width:clam
   bottom:-7px;
 }
 .real-line.draggable{cursor:ns-resize}
+.real-line.pos-sl::before,.real-line.pos-tp::before{top:-11px;bottom:-11px}
+.real-line.pos-sl.draggable .rl-tag::after,.real-line.pos-tp.draggable .rl-tag::after{content:' ⇅';opacity:.7}
 .real-line.locked{cursor:not-allowed;opacity:.6}
 .real-line span{
   position:absolute;
@@ -2519,6 +2521,7 @@ d1ModeSwitch.addEventListener('click', () => {
   drawD1Panel();
   const spider = ensureSpiderScanner();
   if (spider) spider.hidden = chartOverlayMode === 'D1' && $('tf').value !== 'D1';
+  renderRealLines();   // đổi chế độ: nhện+tơ <-> line ngang thường
   if (chartOverlayMode === 'SPIDER') {
     positionSpiderScanner();
     spiderPlusRefresh();
@@ -2569,6 +2572,7 @@ function drawD1Panel() {
   d1Panel.classList.toggle('collapsed', d1PanelCollapsed);
   d1PanelCanvas.hidden = !showD1 || d1PanelCollapsed;
   if (spider) spider.hidden = !showSpider;
+  if (typeof renderRealLines === 'function' && window.__rlSpiderOn !== showSpider) { window.__rlSpiderOn = showSpider; renderRealLines(); }
   d1ModeSwitch.textContent = showSpider ? 'D1' : 'SP';
   d1ModeSwitch.setAttribute('aria-label', showSpider ? 'Tắt Spider, chuyển về D1' : 'Bật Spider Scanner');
   d1PanelToggle.setAttribute('aria-expanded', String(!d1PanelCollapsed));
@@ -3991,6 +3995,11 @@ function bindRealLayerToggles() {
 
 let pendingPendingChange = null;
 
+// Panel Spider đang hiện thì Entry/SL/TP của lệnh market do nhện + tơ hiển thị; ẩn panel (chế độ D1) thì vẽ line ngang thường.
+function spiderPanelOn() {
+  const p = $('spiderScanner');
+  return !!p && !p.hidden;
+}
 function clearRealLines() {
   realLineEls.forEach(x => { try { x.el.remove(); } catch (_) {} });
   realLineEls = [];
@@ -4014,7 +4023,8 @@ function renderRealLines() {
     el.className = 'real-line ' + type;
     const isPendingOrder = Boolean(payload && payload.kind === 'pending');
     const ticketId = String((payload && payload.data && (payload.data.ticket ?? payload.data.id)) || '');
-    const canDragReal = !realSltpLocked && key === 'entry' && isPendingOrder;
+    const canDragReal = !realSltpLocked && ((key === 'entry' && isPendingOrder) || (!isPendingOrder && (key === 'sl' || key === 'tp')));
+    if (canDragReal) el.classList.add('draggable');
     if (realSltpLocked && (key === 'sl' || key === 'tp' || isPendingOrder)) {
       el.classList.add('locked');
     }
@@ -4073,8 +4083,14 @@ function renderRealLines() {
     const entry = Number(p.entry) || 0;
     const sl = Number(p.sl) || 0;
     const tp = Number(p.tp) || 0;
-    // Entry/SL/TP/lot của lệnh market hiển thị bằng nhện entry và tơ nhện, không vẽ line.
-    // SL/TP của lệnh đang mở được hiển thị tại đầu tơ nhện, không vẽ line/box cũ.
+    // Panel Spider hiện: Entry/SL/TP/lot của lệnh market hiển thị bằng nhện entry và tơ nhện, không vẽ line.
+    // Panel Spider ẩn: thay nhện + tơ bằng line ngang thường; chạm giữ SL/TP để kéo.
+    if (!spiderPanelOn()) {
+      const payload = { kind: 'position', data: p };
+      if (realEntryVisible && entry > 0) makeLine({ price: entry, type: 'pos-entry', key: 'entry', side: dir, payload });
+      if (realSlVisible && sl > 0) makeLine({ price: sl, type: 'pos-sl', key: 'sl', side: dir, payload });
+      if (realTpVisible && tp > 0) makeLine({ price: tp, type: 'pos-tp', key: 'tp', side: dir, payload });
+    }
   });
 
   pendings.forEach(o => {
@@ -4119,7 +4135,8 @@ function paintRealLabel(el, key, payload, price) {
   let name, money = null;
   if (key === 'entry') {
     name = dir + (pending ? ' LIMIT' : '') + (volume > 0 ? ' ' + fmtLot(volume) : '');
-    // Entry chỉ hiển thị hướng/lô; profit thực được đưa lên đầu nhện SL/TP.
+    // Panel Spider hiện: Entry chỉ hiển thị hướng/lô (profit nằm ở đầu nhện). Panel ẩn: thêm lãi/lỗ đang chạy.
+    if (!pending && !spiderPanelOn() && Number.isFinite(Number(d.profit))) money = Number(d.profit);
   } else {
     name = key.toUpperCase() + (pending ? ' chờ' : '');
     // đang kéo Entry của lệnh chờ thì chưa biết mức tiền nên chỉ tính cho SL/TP
