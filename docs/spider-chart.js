@@ -2713,13 +2713,7 @@ function spBindPanelDrag(panel) {
   // kích thước không được phép kích hoạt việc tính lại top/left của panel.
   const stage = panel.closest('.chart-stage') || document.querySelector('.chart-stage');
   if (window.ResizeObserver && stage) {
-    let lastStageWidth = stage.clientWidth, lastStageHeight = stage.clientHeight;
-    const stageObserver = new ResizeObserver(() => {
-      const width = stage.clientWidth, height = stage.clientHeight;
-      if (width === lastStageWidth && height === lastStageHeight) return;
-      lastStageWidth = width; lastStageHeight = height;
-      positionSpiderScanner();
-    });
+    const stageObserver = new ResizeObserver(() => positionSpiderScanner());
     stageObserver.observe(stage);
     panel._spiderStageObserver = stageObserver;
   }
@@ -2727,14 +2721,8 @@ function spBindPanelDrag(panel) {
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
   if (!panel) return;
-  const wasHidden = panel.hidden;
   panel.hidden = chartOverlayMode === 'D1' && $('tf').value !== 'D1';
-  // Chỉ định vị lúc khởi tạo hoặc khi trạng thái ẩn/hiện đổi; không chạy
-  // spPlacePanel theo từng nhịp cập nhật nội dung của scanner.
-  if (panel._spiderWasHidden === undefined || wasHidden !== panel.hidden) {
-    if (!panel.hidden) positionSpiderScanner();
-    panel._spiderWasHidden = panel.hidden;
-  }
+  positionSpiderScanner();
   spiderPlusUpdate(panel, signals);
 }
 
