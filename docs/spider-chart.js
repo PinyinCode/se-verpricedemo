@@ -1360,7 +1360,7 @@ function spiderPlusRender(panel, latest, list) {
   toggle.setAttribute('aria-expanded', String(!spCollapsed));
 
   const dirEl = panel.querySelector('.sp-dir');
-  dirEl.textContent = side === 'BUY' ? '▲' : side === 'SELL' ? '▼' : '';
+  dirEl.textContent = side === 'BUY' ? '▲ BUY' : side === 'SELL' ? '▼ SELL' : '';
   dirEl.hidden = !side;
   dirEl.classList.toggle('sell', side === 'SELL');
   const currentSymbol = String($('symbol').value || '').toUpperCase();
@@ -1372,7 +1372,7 @@ function spiderPlusRender(panel, latest, list) {
   const hasOpenProfit = openForSymbol.length > 0;
   const profitSuffix = hasOpenProfit ? ' ' + (totalSymbolProfit > 0 ? '+' : '') + totalSymbolProfit.toFixed(2) + ' USD' : '';
   const symEl = panel.querySelector('.sp-sym');
-  symEl.textContent = displaySymbol + profitSuffix;
+  symEl.textContent = displaySymbol + (displayTf ? ' · ' + displayTf : '') + profitSuffix;
   symEl.classList.toggle('profit', hasOpenProfit && totalSymbolProfit >= 0);
   symEl.classList.toggle('loss', hasOpenProfit && totalSymbolProfit < 0);
   const typeEl = panel.querySelector('.sp-type');
