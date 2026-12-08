@@ -2687,7 +2687,14 @@ function spBindPanelDrag(panel) {
     event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
   }, true);
   window.addEventListener('resize', () => setTimeout(positionSpiderScanner, 120));
-  if (window.ResizeObserver) new ResizeObserver(() => positionSpiderScanner()).observe(panel);
+  // Theo dõi khung chart, không theo dõi chính panel: nội dung gõ/xóa hoặc tab đổi
+  // kích thước không được phép kích hoạt việc tính lại top/left của panel.
+  const stage = panel.closest('.chart-stage') || document.querySelector('.chart-stage');
+  if (window.ResizeObserver && stage) {
+    const stageObserver = new ResizeObserver(() => positionSpiderScanner());
+    stageObserver.observe(stage);
+    panel._spiderStageObserver = stageObserver;
+  }
 }
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
