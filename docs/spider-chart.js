@@ -395,7 +395,9 @@ function spSpiderChat(panel, mood) {
     ...(news ? [{ state:news.state === 'bad' ? 'CẢNH BÁO TIN ĐỎ' : news.state === 'warn' ? 'NHẮC LỊCH TIN' : 'LỊCH TIN HÔM NAY', text:news.text, kind:'news' }] : [])
   ].filter(x => typeof x.state === 'string' && x.state.trim() && typeof x.text === 'string' && x.text.trim());
 
-  const signature = messages.map(x => x.state + '|' + x.text).join('||');
+  // Signature chỉ theo cấu trúc (loại + trạng thái), không theo số liệu sống (P/L, đếm ngược tin)
+  // để chữ không bị xóa và gõ lại từ đầu mỗi lần số đổi.
+  const signature = messages.map(x => x.kind + '|' + x.state).join('||');
   let chat = moodEl._spiderChat;
   if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, char:0, phase:'typing', timer:0 };
   if (chat.signature !== signature) {
@@ -403,6 +405,7 @@ function spSpiderChat(panel, mood) {
     if (chat.timer) clearTimeout(chat.timer);
     chat.timer = 0; moodEl.textContent = '';
   }
+  chat.messages = messages;   // cập nhật nội dung mới tại chỗ, không reset hiệu ứng gõ
   moodEl.classList.remove('sp-act','sp-link'); delete moodEl.dataset.k; moodEl.removeAttribute('role');
   if (!chat.messages.length) {
     if (chat.timer) clearTimeout(chat.timer);
@@ -1962,6 +1965,7 @@ function spDrawTradeSilk() {
     html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-drag-orb" pointer-events="none"><circle class="st-drag-orb-core" r="4.2"/><circle class="st-drag-orb-ring" r="9"/><path class="st-drag-orb-tail" d="M-13 0 Q0 -5 13 0"/></g>' + profitTag + lotTag + '</g>';
   });
   svg.innerHTML = html;
+  if (spChartDragPointerId != null) svg.querySelectorAll('.st-spider').forEach(n => n.classList.add('st-drag-animation'));   // node mới không mất class khi đang kéo
   spGeo = geo;
   // Neo đầu tơ ngay tại vị trí nhện đang đứng, không vẽ lại từ điểm vào lệnh ban đầu
   // (nếu không, mỗi lần vẽ lại tơ sẽ loé ở điểm cũ rồi mới nhảy về nhện).
@@ -2171,7 +2175,21 @@ function spCrawlTick(now) {
     // Khi người dùng kéo chart/thang giá, đổi nhện thành lõi năng lượng chuyển động;
     // khi thả tay, bỏ class để hiện lại đúng hình nhện và animation chân.
     node.classList.toggle('st-drag-animation', spChartDragPointerId != null);
-    const ex = parseFloat(node.dataset.ex), ey = parseFloat(node.dataset.ey);
+    let ex = parseFloat(node.dataset.ex), ey = parseFloat(node.dataset.ey);
+    // Tính lại tọa độ Entry theo chart mỗi frame để nhện không đứng yên rồi nhảy (trước đây chỉ cập nhật mỗi 500ms).
+    try {
+      const pp = (Array.isArray(chartOpenPositions) ? chartOpenPositions : []).find(i => String(i.ticket ?? i.id ?? '') === ticket);
+      if (pp) {
+        const hr = $('priceChart').getBoundingClientRect(), sr = stage.getBoundingClientRect();
+        const yl = candleSeries.priceToCoordinate(Number(pp.entry));
+        let xl = priceChart.timeScale().timeToCoordinate(Number(pp.opened_at));
+        const psw2 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
+        const ox2 = hr.left - sr.left, oy2 = hr.top - sr.top;
+        if (Number.isFinite(yl)) { ey = oy2 + yl; node.dataset.ey = ey.toFixed(1); }
+        xl = Number.isFinite(xl) ? ox2 + Math.min(Math.max(xl, 112), hr.width - psw2 - 60) : ox2 + 112;
+        ex = xl; node.dataset.ex = ex.toFixed(1);
+      }
+    } catch (_) {}
     const g0 = byTicket.get(ticket)[0];
     const nowT = performance.now();
     let spd = 0;
@@ -2232,7 +2250,7 @@ function spCrawlTick(now) {
     const breathe = 1 + 0.04 * Math.sin(nowT / 450 + es.seed);
     const rest = !moving && es.act === 'wave' ? Math.sin(nowT / 140) * 0.35 : 0;
     const bob = !moving ? Math.sin(nowT / 700 + es.seed) * 0.5 : Math.abs(Math.sin(es.phase)) * -0.8;
-    node.setAttribute('transform', 'translate(' + (ex + es.dx).toFixed(1) + ' ' + (ey + bob).toFixed(1) + ')');
+    node.setAttribute('transform', 'translate(' + (ex + es.dx).toFixed(1) + ' ' + ey.toFixed(1) + ')');
     const edgePulse = node.querySelector('.st-edge-alert');
     if (edgePulse) {
       const remain = Math.max(0, (es.edgeAlertUntil || 0) - nowT);
