@@ -127,10 +127,12 @@ function spNewsCountdown(ms, now = Date.now()) {
 function spRelevantNewsEvents() {
   const sym = String($('symbol')?.value || '').toUpperCase().replace(/[^A-Z]/g, '');
   const currencies = sym.length >= 6 ? [sym.slice(0,3), sym.slice(3,6)] : null;
-  const now = Date.now(), horizon = now + 7 * 24 * 60 * 60 * 1000;
+  const now = Date.now(), today = spNewsDayKey(now);
+  const horizon = now + 7 * 24 * 60 * 60 * 1000;
   return spSettingsNewsEvents().filter(e => {
     const cur = String(e.currency || '').toUpperCase();
-    return e.timeMs >= now - 24 * 60 * 60 * 1000 && e.timeMs <= horizon &&
+    // Giữ tin đã qua trong suốt ngày GMT+7; chỉ ẩn khi đã sang ngày kế tiếp.
+    return spNewsDayKey(e.timeMs) >= today && e.timeMs <= horizon &&
       (!currencies || cur === 'ALL' || currencies.includes(cur));
   }).sort((a,b) => a.timeMs - b.timeMs);
 }
