@@ -60,6 +60,8 @@ ulong g_lastPoll = 0;
 ulong g_lastAccountPost = 0;
 string g_lastLegacySignature = "";
 string g_lastTodayStaticSig = "";
+// Ket qua lan goi PublishCandleBatch gan nhat: 0 = KHONG gui request (bo qua / chua du dieu kien), 1 = da gui OK, 2 = da goi request nhung that bai
+int    g_candleReqState = 0;
 ulong g_lastScanPost = 0;
 ulong g_lastScanSent = 0;
 ulong g_lastTodaySent = 0;
@@ -1062,6 +1064,7 @@ int FindCandleCacheIndex(string key)
 
 bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bool forceFull, bool initialFull)
 {
+   g_candleReqState = 0;
    if(g_netBusy || symbol=="" || period==PERIOD_CURRENT) return false;
    if(!IsSymbolVisibleInMarketWatch(symbol)) return false;
 
@@ -1214,11 +1217,17 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
 
    string response; int status;
    bool posted=HttpRequest("POST","/api/mt5/candles",body,response,status,2200);
+   g_candleReqState = posted ? 1 : 2;
    if(!posted)
    {
       Print("[CHART FEED] Upload failed for ",symbol," ",tfText,". HTTP=",status," response=",response);
-      g_candleFullMs[cacheIdx] = 0;   // loi mang/server: gui lai full snapshot o lan thanh cong ke tiep
-      g_candleFullDigests[cacheIdx] = "";
+      // Chi lan gui FULL that bai moi phai gui full lai. Lan gui nhanh (1 nen) that bai thi KHONG gui lai 500 nen:
+      // server tra previous_latest_time o lan thanh cong ke tiep, EA tu dong sua hong nen (gapRepair) chi voi cac nen thieu.
+      if(forceFull)
+      {
+         g_candleFullMs[cacheIdx] = 0;
+         g_candleFullDigests[cacheIdx] = "";
+      }
       return false;
    }
 
@@ -1302,9 +1311,9 @@ void PublishChartCandles()
       if(forceFull && !Due(g_candleRetryMs[cacheIdx], 15))
          forceFull = false;
 
-      ulong sentBefore = g_candleBatchCount;
       bool published = PublishCandleBatch(symbols[i], timeframes[i], ChartTimeframeFromText(timeframes[i]), forceFull, initialFull);
-      bool didRequest = (!published || g_candleBatchCount != sentBefore);
+      // Chi tinh luot khi THAT SU goi request (thanh cong hoac that bai). Bo qua / chua dong bo / khong du du lieu -> khong tinh.
+      bool didRequest = (g_candleReqState != 0);
       if(didRequest) sentCount++;
       if(forceFull)
       {
@@ -1382,7 +1391,7 @@ int OnInit()
    ResetDailyCountersIfNeeded();
    EventSetTimer(1);
    RenderConnectionComment();
-   Print("ServerConnector v1.63 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
+   Print("ServerConnector v1.65 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
    return INIT_SUCCEEDED;
 }
 
