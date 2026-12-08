@@ -14,6 +14,7 @@ input string ConsumerId = "mt5-demo-vps";
 input int PollSeconds = 3;
 input int HeartbeatSeconds = 15;
 input bool ShowConnectionComment = true;
+input int TodaySignalsLiveSeconds = 15;  // Khi CHI current_rsi doi (tin hieu khong doi): gui lai toi da 1 lan / N giay. Tin hieu moi/mat/doi van gui ngay. 0 = nhu cu
 input int UnchangedResendSeconds = 0;    // 0 = chi gui khi du lieu THAY DOI; >0 = gui lai du lieu khong doi moi N giay (keepalive)
 
 // Fast tick buffer & flush controls (de trong = tu lay tu Market Watch)
@@ -34,7 +35,8 @@ input int MaxLegacySignalAgeSeconds = 300;
 input bool EnableChartCandleFeed = true;
 input int ChartItemsPerSecond = 2;      // Candle uploads per second (rotating)
 input int FullCandleSyncSeconds = 0;     // 0 = tat full sync dinh ky; chi full luc dau va khi phat hien mat du lieu
-input int D1FastSeconds = 0;             // 0 = khong gioi han; >0 = toi da 1 lan / N giay moi cap
+input int D1FastSeconds = 60;            // 0 = khong gioi han; >0 = toi da 1 lan / N giay moi cap (D1 doi cham, khong can gui lien tuc)
+input int M15FastSeconds = 15;           // M15: nen dang chay chi gui toi da 1 lan / N giay moi cap (nen moi + nen vua dong van gui ngay); 0 = tat
 input int H1FastSeconds = 60;            // H1 chi cap nhat toi da 1 lan / 60 giay, khong chay lien tuc nhu M15
 input int FastCandleBars = 1;           // M15 fast updates: one changed candle per request
 input int ChartBarsToSend = 500;
@@ -57,6 +59,7 @@ ulong g_lastHeartbeat = 0;
 ulong g_lastPoll = 0;
 ulong g_lastAccountPost = 0;
 string g_lastLegacySignature = "";
+string g_lastTodayStaticSig = "";
 ulong g_lastScanPost = 0;
 ulong g_lastScanSent = 0;
 ulong g_lastTodaySent = 0;
@@ -847,6 +850,7 @@ void PublishTodaySignals()
 {
    if(g_netBusy) return;
    string items="";
+   string staticSig="";   // chu ky cac tin hieu KHONG gom current_rsi (truong doi lien tuc)
    int itemCount=0;
    int file=FileOpen("DIVTODAY_SIGNALS.txt",FILE_READ|FILE_TXT|FILE_COMMON|FILE_SHARE_READ|FILE_SHARE_WRITE);
    if(file==INVALID_HANDLE) return;
@@ -884,6 +888,8 @@ void PublishTodaySignals()
          if(symbol=="" || (direction!="BUY" && direction!="SELL") || signalTime<=0) continue;
          if(sigType!="RT" && sigType!="HIST") sigType="RT";
          itemCount++;
+         for(int k=0; k<MathMin(20,ArraySize(p)); k++) staticSig+=p[k]+"|";
+         staticSig+=";";
          if(items!="") items+=",";
          items+=StringFormat("{\"symbol\":\"%s\",\"timeframe\":\"%s\",\"direction\":\"%s\",\"divergence\":\"%s\",\"signal_type\":\"%s\",\"signal_time\":%d,\"price1\":%.8f,\"price2\":%.8f,\"rsi1\":%.2f,\"rsi2\":%.2f,\"time1\":%d,\"time2\":%d,\"score\":%.2f,\"strength\":\"%s\",\"strong_threshold\":%.2f,\"rsi_diff\":%.3f,\"volume_ratio\":%.3f,\"rejection_score\":%.3f,\"trend_bonus\":%d,\"distance_bars\":%d,\"current_rsi\":%.2f}",
             JsonEscape(symbol),JsonEscape(tf),direction,JsonEscape(divType),sigType,(int)signalTime,
@@ -895,11 +901,14 @@ void PublishTodaySignals()
    int brokerOffset=(int)MathRound((double)(TimeTradeServer()-TimeGMT())/900.0)*900;
    string body="{\"broker_offset_sec\":"+IntegerToString(brokerOffset)+",\"signals\":["+items+"]}";
    if(body == g_lastTodaySignalsPayload && !ResendDue(g_lastTodaySent)) return;
+   // Tin hieu khong doi, chi current_rsi nhich theo gia: gui lai thua (toi da 200 tin hieu / lan) -> gioi han tan suat.
+   if(staticSig == g_lastTodayStaticSig && TodaySignalsLiveSeconds > 0 && !Due(g_lastTodaySent, TodaySignalsLiveSeconds)) return;
 
    string response; int status;
    if(HttpRequest("POST","/api/today-signals",body,response,status))
    {
       g_lastTodaySignalsPayload = body;
+      g_lastTodayStaticSig = staticSig;
       g_lastTodaySent = GetTickCount64();
    }
    else
@@ -1073,6 +1082,15 @@ bool PublishCandleBatch(string symbol, string tfText, ENUM_TIMEFRAMES period, bo
       return true;
    if(!forceFull && period == PERIOD_H1 && H1FastSeconds > 0 && !Due(g_candleFastMs[cacheIdx], H1FastSeconds))
       return true;
+   // M15: nen dang chay doi gia/volume lien tuc nen digest luon khac -> truoc day request nao cung gui.
+   // Gio gioi han tan suat; co nen moi (hoac dang sua hong nen) thi bo qua gioi han de khong tre nen dong.
+   if(!forceFull && period == PERIOD_M15 && M15FastSeconds > 0 && g_candleGapFrom[cacheIdx] == 0)
+   {
+      datetime liveBar = iTime(symbol, period, 0);
+      bool newBar = (g_candleLastCurrentTime[cacheIdx] > 0 && liveBar != g_candleLastCurrentTime[cacheIdx]);
+      if(!newBar && !Due(g_candleFastMs[cacheIdx], M15FastSeconds))
+         return true;
+   }
 
    int want;
    bool gapRepair = (g_candleGapFrom[cacheIdx] > 0 && !initialFull);
@@ -1270,8 +1288,11 @@ void PublishChartCandles()
    int total = BuildChartTargets(symbols, timeframes);
    if(total<=0) return;
 
-   int batch = MathMin(total, MathMax(1, ChartItemsPerSecond));
-   for(int n=0;n<batch;n++)
+   // Chi tinh vao han muc ChartItemsPerSecond nhung cap THUC SU gui request.
+   // Cap khong doi du lieu / dang bi gioi han tan suat duoc bo qua mien phi, khong chiem luot.
+   int batch = MathMax(1, ChartItemsPerSecond);
+   int sentCount = 0;
+   for(int n=0; n<total && sentCount<batch; n++)
    {
       int i = g_chartCursor % total;
       g_chartCursor = (i + 1) % total;
@@ -1281,7 +1302,10 @@ void PublishChartCandles()
       if(forceFull && !Due(g_candleRetryMs[cacheIdx], 15))
          forceFull = false;
 
+      ulong sentBefore = g_candleBatchCount;
       bool published = PublishCandleBatch(symbols[i], timeframes[i], ChartTimeframeFromText(timeframes[i]), forceFull, initialFull);
+      bool didRequest = (!published || g_candleBatchCount != sentBefore);
+      if(didRequest) sentCount++;
       if(forceFull)
       {
          if(published)
@@ -1291,7 +1315,7 @@ void PublishChartCandles()
       }
 
       // Cap nhat buffer tick giua cac request nen (tick duoc gui kem o request ke tiep)
-      BufferAllTicks();
+      if(didRequest) BufferAllTicks();
    }
 }
 
@@ -1358,7 +1382,7 @@ int OnInit()
    ResetDailyCountersIfNeeded();
    EventSetTimer(1);
    RenderConnectionComment();
-   Print("ServerConnector v1.61 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
+   Print("ServerConnector v1.63 initialized. Market Watch auto-sync enabled without re-selecting hidden symbols.");
    return INIT_SUCCEEDED;
 }
 
