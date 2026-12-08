@@ -418,6 +418,13 @@ function spSpiderChat(panel, mood) {
     if (!moodEl.isConnected) { chat.timer = 0; return; }
     const item = chat.messages[chat.index % chat.messages.length];
     if (!item) { chat.timer = 0; return; }
+
+    // Không ghi lại text/class vào DOM nếu câu đang hiển thị không đổi.
+    // spSpiderChat được gọi lặp theo chu kỳ cập nhật dữ liệu; gán textContent
+    // liên tục gây repaint/flicker dù nội dung thực tế không thay đổi.
+    const renderKey = [item.kind, item.state, item.text, item.link ? signalKey(item.link) : ''].join('|');
+    if (moodEl._spiderRenderedKey === renderKey) return;
+
     stateEl.textContent = item.state;
     moodEl.textContent = item.text;
     moodEl.classList.remove('sp-act','sp-link');
@@ -428,6 +435,7 @@ function spSpiderChat(panel, mood) {
       moodEl.dataset.k = signalKey(item.link);
       moodEl.setAttribute('role','button');
     }
+    moodEl._spiderRenderedKey = renderKey;
   };
 
   if (!chat.timer) {
