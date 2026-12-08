@@ -2611,6 +2611,7 @@ function spPlacePanel(panel, x, y) {
   const pos = { x: Math.min(maxX, Math.max(0, x)), y: Math.min(maxY, Math.max(0, y)) };
   panel.style.left = pos.x + 'px'; panel.style.top = pos.y + 'px';
   panel.style.right = 'auto'; panel.style.bottom = 'auto';
+  spSnapPanelPixels(panel);
   return pos;
 }
 function positionSpiderScanner() {
@@ -2625,21 +2626,20 @@ function spResetPanelPosition() {
   try { localStorage.removeItem(SP_POS_KEY); } catch (_) {}
   positionSpiderScanner();
 }
-// Căn các dòng chữ vào lưới pixel vật lý để tránh raster hóa ở nửa pixel trên màn hình DPR cao.
-const spTextPixelOffsets = new WeakMap();
-function spSnapTextPixels(panel) {
+// Căn toàn bộ panel theo lưới pixel vật lý. Căn ở panel thay vì từng dòng chữ
+// để mọi nội dung giữ nguyên vị trí tương đối khi người dùng kéo panel.
+const spPanelPixelOffsets = new WeakMap();
+function spSnapPanelPixels(panel) {
   if (!panel || !window.devicePixelRatio) return;
   const dpr = window.devicePixelRatio;
-  panel.querySelectorAll('.sp-title, .sp-state, .sp-mood').forEach(el => {
-    const rect = el.getBoundingClientRect();
-    const previous = spTextPixelOffsets.get(el) || { x: 0, y: 0 };
-    const baseLeft = rect.left - previous.x;
-    const baseTop = rect.top - previous.y;
-    const x = Math.round(baseLeft * dpr) / dpr - baseLeft;
-    const y = Math.round(baseTop * dpr) / dpr - baseTop;
-    el.style.translate = x || y ? x + 'px ' + y + 'px' : 'none';
-    spTextPixelOffsets.set(el, { x, y });
-  });
+  const rect = panel.getBoundingClientRect();
+  const previous = spPanelPixelOffsets.get(panel) || { x: 0, y: 0 };
+  const baseLeft = rect.left - previous.x;
+  const baseTop = rect.top - previous.y;
+  const x = Math.round(baseLeft * dpr) / dpr - baseLeft;
+  const y = Math.round(baseTop * dpr) / dpr - baseTop;
+  panel.style.translate = x || y ? x + 'px ' + y + 'px' : 'none';
+  spPanelPixelOffsets.set(panel, { x, y });
 }
 function spBindPanelDrag(panel) {
   const style = document.createElement('style');
@@ -2684,20 +2684,9 @@ function spBindPanelDrag(panel) {
     if (performance.now() >= swallowClickUntil) return;
     event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
   }, true);
-  // Chỉnh riêng vị trí raster của chữ; không thay đổi layout, nội dung hay vị trí panel.
-  const snapText = () => spSnapTextPixels(panel);
-  if (window.MutationObserver) {
-    new MutationObserver(snapText).observe(panel, { subtree: true, childList: true, characterData: true });
-  }
-  snapText();
-  window.addEventListener('resize', () => setTimeout(() => {
-    positionSpiderScanner();
-    snapText();
-  }, 120));
-  if (window.ResizeObserver) new ResizeObserver(() => {
-    positionSpiderScanner();
-    snapText();
-  }).observe(panel);
+  // Căn lại panel sau khi viewport/kích thước thay đổi; spPlacePanel tự snap theo DPR.
+  window.addEventListener('resize', () => setTimeout(positionSpiderScanner, 120));
+  if (window.ResizeObserver) new ResizeObserver(positionSpiderScanner).observe(panel);
 }
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
