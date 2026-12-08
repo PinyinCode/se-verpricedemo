@@ -2600,10 +2600,8 @@ function ensureSpiderScanner() {
 // ===== Vị trí panel: kéo thả bằng thanh tiêu đề (khi thu gọn: kéo cả panel), nhớ vị trí =====
 const SP_POS_KEY = 'spiderPanelPos';
 let spPanelDrag = null;
-function spReadPanelPos() {
-  try { const p = JSON.parse(localStorage.getItem(SP_POS_KEY)); return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null; } catch (_) { return null; }
-}
-let spPanelPos = spReadPanelPos();
+// Mỗi lần tải trang, đặt panel về góc mặc định đã căn pixel; vị trí kéo chỉ áp dụng trong phiên hiện tại.
+let spPanelPos = null;
 function spPlacePanel(panel, x, y) {
   const stage = document.querySelector('.chart-stage');
   const maxX = Math.max(0, stage.clientWidth - panel.offsetWidth);
@@ -2667,7 +2665,6 @@ function spBindPanelDrag(panel) {
     if (!d.moved) return;
     swallowClickUntil = performance.now() + 350;
     spPanelPos = d.pos;
-    try { localStorage.setItem(SP_POS_KEY, JSON.stringify(d.pos)); } catch (_) {}
   };
   panel.addEventListener('pointerdown', event => {
     if (spPanelDrag || event.button > 0) return;
