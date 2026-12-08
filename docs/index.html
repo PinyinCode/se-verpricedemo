@@ -1239,15 +1239,15 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 /* Thu nhỏ = bản tin: không vẽ radar, chỉ chạy chữ (tin, lệnh, phiên...) + điểm khi có tín hiệu RT */
 #spiderScanner.sp-collapsed{position:absolute;width:min(214px,calc(100% - var(--ps-w,60px) - 20px));max-width:calc(100% - 16px);max-height:none;overflow:hidden;padding:6px 8px 7px;border-radius:10px}
 #spiderScanner.sp-collapsed .sp-head{position:static;display:flex;align-items:center;gap:6px;margin:0 0 4px;pointer-events:auto}
-#spiderScanner.sp-collapsed .spider,#spiderScanner.sp-collapsed .sp-scan,#spiderScanner.sp-collapsed .sp-title,#spiderScanner.sp-collapsed .sp-view-toggle{display:none}
+#spiderScanner.sp-collapsed .sp-title,#spiderScanner.sp-collapsed .sp-view-toggle{display:none}
 #spiderScanner.sp-collapsed .sp-state{display:block!important;order:0;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;font-weight:850;letter-spacing:.1em;color:#8ee9d1}
 #spiderScanner.sp-collapsed .sp-badge{order:1;display:none}
 #spiderScanner.sp-collapsed.sp-rt-live .sp-badge{display:inline-block;max-width:none;flex:none;padding:1px 6px;border-radius:5px;background:rgba(74,222,190,.12)}
 #spiderScanner.sp-collapsed .sp-min-toggle{order:2;pointer-events:auto;flex:0 0 18px;width:18px;min-width:18px;height:18px;padding:0;border-radius:5px;background:rgba(5,16,29,.78);font-size:10px}
 #spiderScanner.sp-collapsed .sp-body{display:block;margin:0;padding:0}
 #spiderScanner.sp-collapsed .sp-mood{display:block;min-height:52px;margin:0}
-#spiderScanner.sp-collapsed .sp-main{display:none}
-#spiderScanner.sp-collapsed.sp-rt-live .sp-main{display:flex;margin:6px 0 0;padding-top:5px;border-top:1px solid rgba(74,222,190,.18)}
+#spiderScanner.sp-collapsed .sp-main{display:flex;align-items:center;gap:6px;margin:4px 0 0;padding-top:4px;border-top:1px solid rgba(74,222,190,.18);min-width:0}
+
 #spiderScanner.sp-collapsed .sp-tabs,#spiderScanner.sp-collapsed .sp-gauge,#spiderScanner.sp-collapsed .sp-pane,#spiderScanner.sp-collapsed .sp-pane.on{display:none!important}
 #spiderScanner.sp-collapsed.sp-rt-pulse{animation:spCollapsedRtPulse 1.15s ease-out}
 @keyframes spCollapsedRtPulse{0%{box-shadow:0 0 0 rgba(74,222,190,0)}28%{box-shadow:0 0 14px rgba(74,222,190,.65)}100%{box-shadow:0 0 0 rgba(74,222,190,0)}}
