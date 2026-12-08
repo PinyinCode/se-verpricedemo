@@ -1404,7 +1404,8 @@ function spiderPlusRender(panel, latest, list) {
   const hasOpenProfit = openForSymbol.length > 0;
   const profitSuffix = hasOpenProfit ? ' ' + (totalSymbolProfit > 0 ? '+' : '') + totalSymbolProfit.toFixed(2) + ' USD' : '';
   const symEl = panel.querySelector('.sp-sym');
-  symEl.textContent = displaySymbol + (displayTf ? ' · ' + displayTf : '') + profitSuffix;
+  // Có lệnh đang chạy (hiện profit) thì bỏ khung thời gian cho ngắn gọn.
+  symEl.textContent = displaySymbol + (displayTf && !hasOpenProfit ? ' · ' + displayTf : '') + profitSuffix;
   symEl.classList.toggle('profit', hasOpenProfit && totalSymbolProfit >= 0);
   symEl.classList.toggle('loss', hasOpenProfit && totalSymbolProfit < 0);
   const typeEl = panel.querySelector('.sp-type');
