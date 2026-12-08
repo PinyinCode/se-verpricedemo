@@ -313,11 +313,29 @@ function spQuietMarketChatLines() {
   if (weekday === 'Friday' && hour >= 20) lines.push('Thứ Sáu về cuối ngày · ' + W + ' kiểm tra lịch cuối tuần trước khi thị trường đóng cửa.');
   return lines;
 }
+// Khóa chiều cao khung chat theo câu dài nhất để hiệu ứng gõ/xóa không làm panel co giãn
+// (panel đổi chiều cao -> ResizeObserver -> spPlacePanel kẹp lại vị trí -> panel nhích).
+function spReserveChatHeight(moodEl, messages) {
+  const w = moodEl.clientWidth;
+  if (!w || !messages.length) return;
+  const key = w + '|' + messages.map(m => m.text).join('\u0001');
+  if (moodEl._spReserveKey === key) return;
+  moodEl._spReserveKey = key;
+  const ghost = moodEl.cloneNode(false);
+  ghost.removeAttribute('id');
+  ghost.className = moodEl.className;
+  ghost.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;left:-9999px;top:0;height:auto;min-height:0;width:' + w + 'px';
+  (moodEl.parentNode || document.body).appendChild(ghost);
+  let max = 0;
+  for (const m of messages) { ghost.textContent = m.text; max = Math.max(max, ghost.getBoundingClientRect().height); }
+  ghost.remove();
+  if (max > 0) moodEl.style.minHeight = Math.ceil(max) + 'px';
+}
 function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
 
-  // Thu thập dữ liệu độc lập; nguồn lỗi/thiếu dữ liệu không làm hỏng các mục còn lại.
+  // Đọc từng nguồn độc lập trước khi tạo hàng đợi; nguồn lỗi/thiếu dữ liệu bị bỏ qua.
   const readSection = (name, reader, validate) => {
     try {
       const value = reader();
@@ -342,13 +360,15 @@ function spSpiderChat(panel, mood) {
   const hasQuietSnapshot = typeof d1PanelCandles !== 'undefined' && Array.isArray(d1PanelCandles) &&
     d1PanelCandles.length >= 2 && typeof spPool !== 'undefined' && spPool instanceof Map;
   if (!tradeLines.length && hasQuietSnapshot) {
-    quietLines = validLines(readSection('market observation', spQuietMarketChatLines, Array.isArray))
-      .filter(x => !/chờ thêm dữ liệu D1|chưa có dữ liệu/i.test(x));
+    quietLines = validLines(readSection('market observation', spQuietMarketChatLines, Array.isArray));
+    // Không phát câu thay thế nói rằng dữ liệu D1 còn thiếu.
+    quietLines = quietLines.filter(x => !/chờ thêm dữ liệu D1|chưa có dữ liệu/i.test(x));
   }
 
   let session = null;
-  if (typeof SP_SESSION_CONFIG !== 'undefined' && Array.isArray(SP_SESSION_CONFIG) && SP_SESSION_CONFIG.length)
+  if (typeof SP_SESSION_CONFIG !== 'undefined' && Array.isArray(SP_SESSION_CONFIG) && SP_SESSION_CONFIG.length) {
     session = readSection('session', spMarketSessionLine, x => x && typeof x.text === 'string' && x.text.trim());
+  }
 
   let news = null;
   if (settingsReady) {
@@ -361,9 +381,10 @@ function spSpiderChat(panel, mood) {
   let divergence = [];
   const hasSignalSnapshot = typeof spPool !== 'undefined' && spPool instanceof Map &&
     typeof spList !== 'undefined' && Array.isArray(spList) && typeof rtSignals !== 'undefined' && Array.isArray(rtSignals);
-  if (hasSignalSnapshot)
+  if (hasSignalSnapshot) {
     divergence = validLines(readSection('divergence', spDivergenceChatLines, Array.isArray))
       .filter(x => !/đang chờ đủ dữ liệu nến/i.test(x));
+  }
 
   let activeRt = null;
   try {
@@ -388,70 +409,53 @@ function spSpiderChat(panel, mood) {
     ...quietLines.map(text => ({ state:spWhoState(), text, kind:'quiet' })),
     ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
     ...(spVolRsiAssessment ? [{ state:'VOLUME · RSI', text:spVolRsiAssessment, kind:'volume-rsi' }] : []),
-    ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\\s*/, ''), kind:'session' }] : []),
+    ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' }] : []),
     ...(news ? [{ state:news.state === 'bad' ? 'CẢNH BÁO TIN ĐỎ' : news.state === 'warn' ? 'NHẮC LỊCH TIN' : 'LỊCH TIN HÔM NAY', text:news.text, kind:'news' }] : [])
   ].filter(x => typeof x.state === 'string' && x.state.trim() && typeof x.text === 'string' && x.text.trim());
 
-  // Hiển thị nguyên câu một lần; không gõ/xóa từng ký tự vì reflow liên tục làm chữ rung.
+  // Signature chỉ theo cấu trúc (loại + trạng thái), không theo số liệu sống (P/L, đếm ngược tin)
+  // để chữ không bị xóa và gõ lại từ đầu mỗi lần số đổi.
   const signature = messages.map(x => x.kind + '|' + x.state).join('||');
   let chat = moodEl._spiderChat;
-  if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, timer:0 };
+  if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, char:0, phase:'typing', timer:0 };
   if (chat.signature !== signature) {
-    chat.signature = signature;
-    chat.index = 0;
+    chat.signature = signature; chat.messages = messages; chat.index = 0; chat.char = 0; chat.phase = 'typing';
     if (chat.timer) clearTimeout(chat.timer);
-    chat.timer = 0;
+    chat.timer = 0; moodEl.textContent = '';
   }
-  chat.messages = messages;
-  if (!messages.length) {
+  chat.messages = messages;   // cập nhật nội dung mới tại chỗ, không reset hiệu ứng gõ
+  moodEl.classList.remove('sp-act','sp-link'); delete moodEl.dataset.k; moodEl.removeAttribute('role');
+  if (!chat.messages.length) {
     if (chat.timer) clearTimeout(chat.timer);
-    chat.timer = 0;
-    stateEl.textContent = '';
-    moodEl.textContent = '';
-    moodEl.classList.remove('sp-act','sp-link');
-    delete moodEl.dataset.k;
-    moodEl.removeAttribute('role');
+    chat.timer = 0; stateEl.textContent = ''; moodEl.textContent = '';
     return;
   }
-
-  const showCurrent = () => {
+  spReserveChatHeight(moodEl, chat.messages);
+  const step = () => {
     if (!moodEl.isConnected) { chat.timer = 0; return; }
     const item = chat.messages[chat.index % chat.messages.length];
     if (!item) { chat.timer = 0; return; }
-
-    // Không ghi lại text/class vào DOM nếu câu đang hiển thị không đổi.
-    // spSpiderChat được gọi lặp theo chu kỳ cập nhật dữ liệu; gán textContent
-    // liên tục gây repaint/flicker dù nội dung thực tế không thay đổi.
-    const renderKey = [item.kind, item.state, item.text, item.link ? signalKey(item.link) : ''].join('|');
-    if (moodEl._spiderRenderedKey === renderKey) return;
-
     stateEl.textContent = item.state;
-    moodEl.textContent = item.text;
-    moodEl.classList.remove('sp-act','sp-link');
-    delete moodEl.dataset.k;
-    moodEl.removeAttribute('role');
-    if (item.kind === 'mood' && item.link) {
-      moodEl.classList.add('sp-act','sp-link');
-      moodEl.dataset.k = signalKey(item.link);
-      moodEl.setAttribute('role','button');
+    if (chat.phase === 'typing') {
+      chat.char = Math.min(item.text.length, chat.char + 1);
+      moodEl.textContent = item.text.slice(0, chat.char);
+      if (chat.char >= item.text.length) {
+        if (item.kind === 'mood' && item.link) {
+          moodEl.classList.add('sp-act','sp-link'); moodEl.dataset.k = signalKey(item.link); moodEl.setAttribute('role','button');
+        }
+        chat.phase = 'hold'; chat.timer = setTimeout(step, 1900);
+      } else chat.timer = setTimeout(step, 34);
+    } else if (chat.phase === 'hold') {
+      chat.phase = 'deleting'; chat.timer = setTimeout(step, 500);
+    } else {
+      chat.char = Math.max(0, chat.char - 1); moodEl.textContent = item.text.slice(0, chat.char);
+      if (chat.char > 0) chat.timer = setTimeout(step, 13);
+      else { chat.index = (chat.index + 1) % chat.messages.length; chat.phase = 'typing'; chat.timer = setTimeout(step, 260); }
     }
-    moodEl._spiderRenderedKey = renderKey;
   };
-
-  if (!chat.timer) {
-    showCurrent();
-    const advance = () => {
-      if (!moodEl.isConnected) { chat.timer = 0; return; }
-      chat.index = (chat.index + 1) % chat.messages.length;
-      showCurrent();
-      chat.timer = setTimeout(advance, 4200);
-    };
-    chat.timer = setTimeout(advance, 4200);
-  } else {
-    // Cập nhật số liệu mới vào câu đang hiển thị mà không khởi động lại vòng chuyển câu.
-    showCurrent();
-  }
+  if (!chat.timer) step();
 }
+
 function spSideOf(sig) {
   const d = String(sig && sig.direction || '').toUpperCase();
   return d === 'BUY' || d === 'SELL' ? d : null;
@@ -799,9 +803,23 @@ function spStopRadarAnimation() {
   if (spRadarRaf) cancelAnimationFrame(spRadarRaf);
   spRadarRaf = 0;
 }
+// Canh canvas radar về đúng pixel thiết bị (chống rung 1px do toạ độ lẻ khi dpr > 1).
+// Đo vị trí gốc (đã trừ phần bù cũ) rồi bù lại phần lẻ bằng translate; chỉ ghi style khi giá trị đổi.
+function spSnapCanvas(c) {
+  if (!c || !c.isConnected) return;
+  const k = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+  const ox = c._spSnapX || 0, oy = c._spSnapY || 0;
+  const bx = r.left - ox, by = r.top - oy;
+  const dx = Math.round(bx * k) / k - bx, dy = Math.round(by * k) / k - by;
+  if (Math.abs(dx - ox) < 0.005 && Math.abs(dy - oy) < 0.005) return;
+  c._spSnapX = dx; c._spSnapY = dy;
+  c.style.transform = (Math.abs(dx) < 0.005 && Math.abs(dy) < 0.005) ? '' : 'translate(' + dx.toFixed(3) + 'px,' + dy.toFixed(3) + 'px)';
+}
+let spSnapAt = 0;
 function spStartRadarAnimation(canvas, nodes, side) {
   spRadarCanvas = canvas; spRadarNodes = nodes; spRadarSide = side;
   if (!canvas || !canvas.clientWidth) return;
+  spSnapCanvas(canvas);
   spDrawRadar(canvas, nodes, side, performance.now());
   if (spRadarRaf || document.hidden || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
   const tick = now => {
@@ -810,6 +828,7 @@ function spStartRadarAnimation(canvas, nodes, side) {
     if (!panel || panel.hidden || spTab !== 'radar' || document.hidden ||
         !canvas.isConnected || !panel.querySelector('.sp-pane.on .sp-radar') ||
         (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    if (now - spSnapAt > 400) { spSnapAt = now; spSnapCanvas(canvas); }   // layout đổi (mood xuống dòng, kéo panel...) thì canh lại
     if (now - spRadarLast >= (spLiteFx() ? 66 : (spIsStandalone() ? 45 : 30))) { spRadarLast = now; spDrawRadar(canvas, spRadarNodes, spRadarSide, now); }
     spRadarRaf = requestAnimationFrame(tick);
   };
@@ -1122,7 +1141,7 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   }
   const changeAge = now - (canvas._spChangedAt || now);
   const w = canvas.clientWidth, h = canvas.clientHeight || 150;
-  const dpr = Math.min(2, Math.max(1, Number(window.devicePixelRatio) || 1));   // giới hạn 2x: iPhone 3x vẽ nhiều gấp ~2,25 lần điểm ảnh, dễ giật
+  const dpr = Math.min(spLiteFx() ? 2 : 3, Math.max(1, Number(window.devicePixelRatio) || 1));   // 3x để khớp 1:1 với iPhone; chế độ nhẹ giữ 2x cho đỡ giật
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1368,15 +1387,8 @@ function spiderPlusRender(panel, latest, list) {
     .filter(p => String(p.symbol || '').toUpperCase() === curSym);
   const mood = spMood(latest, checks, results, other, openForMood);
 
-  // Chỉ đổi class tâm trạng khi trạng thái thực sự thay đổi.
-  // Xóa/thêm class ở mọi lần render sẽ khởi động lại animation aura liên tục,
-  // gây repaint nhấp nháy toàn panel dù nội dung không đổi.
-  const nextMoodClass = mood.k ? 'sp-m-' + mood.k : '';
-  if (panel._spMoodClass !== nextMoodClass) {
-    if (panel._spMoodClass) panel.classList.remove(panel._spMoodClass);
-    if (nextMoodClass) panel.classList.add(nextMoodClass);
-    panel._spMoodClass = nextMoodClass;
-  }
+  panel.className = panel.className.replace(/\bsp-m-\S+/g, '').trim();
+  if (mood.k) panel.classList.add('sp-m-' + mood.k);
   panel.classList.toggle('sp-collapsed', spCollapsed);
   if (spTab !== 'radar' || panel.hidden) spStopRadarAnimation();
   spSpiderChat(panel, mood);
@@ -2709,14 +2721,7 @@ function spBindPanelDrag(panel) {
     event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
   }, true);
   window.addEventListener('resize', () => setTimeout(positionSpiderScanner, 120));
-  // Theo dõi khung chart, không theo dõi chính panel: nội dung gõ/xóa hoặc tab đổi
-  // kích thước không được phép kích hoạt việc tính lại top/left của panel.
-  const stage = panel.closest('.chart-stage') || document.querySelector('.chart-stage');
-  if (window.ResizeObserver && stage) {
-    const stageObserver = new ResizeObserver(() => positionSpiderScanner());
-    stageObserver.observe(stage);
-    panel._spiderStageObserver = stageObserver;
-  }
+  if (window.ResizeObserver) new ResizeObserver(() => positionSpiderScanner()).observe(panel);
 }
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
@@ -4607,3 +4612,6 @@ function spLiveTick(now) {
 }
 
 if (SP_LIVE_ON) { spLiveStyle(); setInterval(spLiveScan, 300); }
+
+// Canh lại canvas radar khi đổi cỡ / xoay máy.
+window.addEventListener('resize', () => spSnapCanvas(document.querySelector('#spiderScanner .sp-radar')));
