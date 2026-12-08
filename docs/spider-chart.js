@@ -1430,11 +1430,12 @@ function spiderPlusRender(panel, latest, list) {
     const dots = [...spPool.values()].filter(s => String(s.symbol || '').toUpperCase() === sym)
       .sort((a, b) => Number(a.signal_time || a.time2) - Number(b.signal_time || b.time2)).slice(-14);
     const line = panel.querySelector('.sp-line');
-    line.innerHTML = dots.length ? dots.map((s, i) => {
+    line.innerHTML = dots.length ? dots.map(s => {
       const sell = spSideOf(s) === 'SELL', rt = String(s.signal_type || '').toUpperCase() === 'RT';
+      const side = sell ? 'SELL' : 'BUY', type = rt ? 'RT' : 'HIST';
       const t = new Date((Number(s.signal_time || s.time2) - brokerOffsetSec) * 1000).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
-      if (rt) return '<span class="sp-dot sell-' + (sell ? '1' : '0') + ' ' + (sell ? 'sell ' : '') + 'rt" aria-label="' + esc((sell ? 'SELL ' : 'BUY ') + s.symbol + ' ' + t) + '"><em></em><small>' + t + '</small></span>';
-      return '<span class="sp-dot ' + (sell ? 'sell ' : '') + 'hist" aria-label="' + esc((sell ? 'SELL ' : 'BUY ') + s.symbol + ' ' + t) + '"><em></em><small>' + t + '</small></span>';
+      return '<span class="sp-dot ' + (sell ? 'sell ' : 'buy ') + (rt ? 'rt' : 'hist') + '" aria-label="' + esc(side + ' ' + type + ' ' + s.symbol + ' ' + t) + '">'
+        + '<b>' + side + '</b><i>' + type + '</i><small>' + t + '</small></span>';
     }).join('') : '<span class="sp-sum">Chưa có tín hiệu hôm nay cho mã này</span>';
     panel.querySelector('.sp-sum-sig').textContent = dots.length ? dots.length + ' tín hiệu hôm nay' : '';
     const wins = results.filter(r => r.profit > 0).length, losses = results.filter(r => r.profit < 0).length;
