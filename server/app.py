@@ -683,6 +683,7 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
                 "INSERT INTO events(event_type,message,created_at) VALUES(?,?,?)",
                 ("news_synced", f"Finance Calendar: {len(events)} tin High (đỏ)", utc_now()),
             )
+        _fs_persist_async("news")
         return {
             "ok": True, "count": len(events), "from": from_date, "to": to_date,
             "mode": mode, "attempts_today": attempts, "max_attempts_per_day": NEWS_MAX_ATTEMPTS_PER_DAY,
@@ -743,7 +744,7 @@ def _news_sync_loop() -> None:
 def _ensure_settings_news_columns(conn: sqlite3.Connection) -> None:
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(settings)").fetchall()}
     if "news_auto_sync_enabled" not in cols:
-        conn.execute("ALTER TABLE settings ADD COLUMN news_auto_sync_enabled INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE settings ADD COLUMN news_auto_sync_enabled INTEGER NOT NULL DEFAULT 1")
     if "news_impact_filter" not in cols:
         conn.execute("ALTER TABLE settings ADD COLUMN news_impact_filter TEXT NOT NULL DEFAULT 'High'")
     conn.execute("CREATE TABLE IF NOT EXISTS news_feed (id INTEGER PRIMARY KEY CHECK (id = 1), events_json TEXT NOT NULL, synced_at REAL NOT NULL)")
@@ -776,6 +777,200 @@ def _ensure_settings_news_columns(conn: sqlite3.Connection) -> None:
             (cached_day,),
         )
     
+# ===== Lưu bền vững vào Firestore (đĩa Render bị xoá khi restart) =====
+# Cần: gói firebase-admin trong requirements.txt + biến môi trường Render
+# FIREBASE_SERVICE_ACCOUNT_JSON (nội dung file service account JSON) hoặc GOOGLE_APPLICATION_CREDENTIALS.
+# Admin SDK bỏ qua Firestore rules nên không cần sửa rules; client web không đọc được 2 doc này.
+# - system_data/server_settings : toàn bộ cấu hình trong bảng settings
+# - system_data/server_news     : cache lịch tin Finance Calendar + ngày đồng bộ
+# Khởi động: khôi phục từ Firestore. Vận hành: chỉ ghi khi cấu hình đổi hoặc có tin mới.
+FS_COLLECTION = "system_data"
+FS_SETTINGS_DOC = "server_settings"
+FS_NEWS_DOC = "server_news"
+FS_READ_TIMEOUT = 15
+_fs_lock = threading.Lock()
+_fs_write_lock = threading.Lock()
+_fs_client = None
+_fs_unavailable = False
+_fs_saved_hash: dict[str, str] = {}
+_SETTINGS_HASH_IGNORE = {"updated_at", "updated_by"}
+
+
+def _get_firestore():
+    global _fs_client, _fs_unavailable
+    if _fs_client is not None:
+        return _fs_client
+    if _fs_unavailable:
+        return None
+    with _fs_lock:
+        if _fs_client is not None:
+            return _fs_client
+        if _fs_unavailable:
+            return None
+        raw = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        if not raw and not os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip():
+            _fs_unavailable = True
+            print("[FIRESTORE] Chưa có FIREBASE_SERVICE_ACCOUNT_JSON: cấu hình/tin sẽ mất khi server restart")
+            return None
+        try:
+            import firebase_admin
+            from firebase_admin import credentials, firestore
+            if not firebase_admin._apps:
+                cred = credentials.Certificate(json.loads(raw)) if raw else credentials.ApplicationDefault()
+                firebase_admin.initialize_app(cred)
+            _fs_client = firestore.client()
+        except Exception as exc:
+            _fs_unavailable = True
+            print(f"[FIRESTORE] Không khởi tạo được: {type(exc).__name__}: {str(exc)[:160]}")
+            return None
+    return _fs_client
+
+
+def _fs_hash(obj: object) -> str:
+    raw = json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _settings_snapshot(conn: sqlite3.Connection) -> dict:
+    row = conn.execute("SELECT * FROM settings WHERE id=1").fetchone()
+    return {k: row[k] for k in row.keys() if k != "id"} if row else {}
+
+
+def _settings_digest(snap: dict) -> str:
+    return _fs_hash({k: v for k, v in snap.items() if k not in _SETTINGS_HASH_IGNORE})
+
+
+def _news_digest(events: list, synced_at: float) -> str:
+    # Ghi lại khi tin đổi, hoặc khi sang một ngày đồng bộ mới (để lần restart sau không gọi API lại).
+    day = datetime.fromtimestamp(float(synced_at), _GMT7).date().isoformat()
+    return _fs_hash({"events": events, "day": day})
+
+
+def _fs_persist_settings() -> None:
+    client = _get_firestore()
+    if client is None:
+        return
+    with _fs_write_lock:
+        with db() as conn:
+            snap = _settings_snapshot(conn)
+        if not snap:
+            return
+        digest = _settings_digest(snap)
+        if _fs_saved_hash.get("settings") == digest:
+            return
+        try:
+            client.collection(FS_COLLECTION).document(FS_SETTINGS_DOC).set({**snap, "saved_at": utc_now()})
+            _fs_saved_hash["settings"] = digest
+        except Exception as exc:
+            print(f"[FIRESTORE] Lưu cấu hình lỗi: {type(exc).__name__}: {str(exc)[:160]}")
+
+
+def _fs_persist_news() -> None:
+    client = _get_firestore()
+    if client is None:
+        return
+    with _fs_write_lock:
+        with _news_feed_lock:
+            feed = dict(_news_feed)
+        synced_at = float(feed.get("synced_at") or 0)
+        if synced_at <= 0:
+            return
+        events = list(feed.get("events") or [])
+        digest = _news_digest(events, synced_at)
+        if _fs_saved_hash.get("news") == digest:
+            return
+        doc = {
+            "events_json": json.dumps(events, ensure_ascii=False),
+            "synced_at": synced_at,
+            "window_from": feed.get("window_from"),
+            "window_to": feed.get("window_to"),
+            "truncated": bool(feed.get("truncated")),
+            "more_on_paid_plans": int(feed.get("more_on_paid_plans") or 0),
+            "status": str(feed.get("status") or ""),
+            "saved_at": utc_now(),
+        }
+        try:
+            client.collection(FS_COLLECTION).document(FS_NEWS_DOC).set(doc)
+            _fs_saved_hash["news"] = digest
+        except Exception as exc:
+            print(f"[FIRESTORE] Lưu lịch tin lỗi: {type(exc).__name__}: {str(exc)[:160]}")
+
+
+def _fs_persist_async(kind: str) -> None:
+    """Ghi nền để request API không phải chờ Firestore."""
+    if _fs_unavailable:
+        return
+    target = _fs_persist_settings if kind == "settings" else _fs_persist_news
+    threading.Thread(target=target, name=f"fs-{kind}", daemon=True).start()
+
+
+def _fs_restore_settings(client) -> None:
+    snap = client.collection(FS_COLLECTION).document(FS_SETTINGS_DOC).get(timeout=FS_READ_TIMEOUT)
+    if not snap.exists:
+        # Lần đầu: mặc định bật đồng bộ tin tức rồi lưu cấu hình hiện tại lên Firestore.
+        with db() as conn:
+            conn.execute("UPDATE settings SET news_auto_sync_enabled=1 WHERE id=1")
+        _fs_persist_settings()
+        print("[FIRESTORE] Chưa có cấu hình trên Firestore: đã tạo từ cấu hình hiện tại")
+        return
+    data = snap.to_dict() or {}
+    with db() as conn:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(settings)").fetchall()}
+        updates = {k: v for k, v in data.items() if k in cols and k != "id" and v is not None}
+        if updates:
+            clause = ", ".join(f"{k}=?" for k in updates)
+            conn.execute(f"UPDATE settings SET {clause} WHERE id=1", list(updates.values()))
+        restored = _settings_snapshot(conn)
+    _fs_saved_hash["settings"] = _settings_digest(restored)
+    print(f"[FIRESTORE] Đã khôi phục {len(updates)} mục cấu hình")
+
+
+def _fs_restore_news(client) -> None:
+    snap = client.collection(FS_COLLECTION).document(FS_NEWS_DOC).get(timeout=FS_READ_TIMEOUT)
+    if not snap.exists:
+        return
+    data = snap.to_dict() or {}
+    synced_at = float(data.get("synced_at") or 0)
+    events = json.loads(data.get("events_json") or "[]")
+    if synced_at <= 0 or not isinstance(events, list):
+        return
+    with db() as conn:
+        row = conn.execute("SELECT synced_at FROM news_feed WHERE id=1").fetchone()
+        if row is None or float(row["synced_at"]) < synced_at:
+            conn.execute(
+                "INSERT OR REPLACE INTO news_feed(id, events_json, synced_at) VALUES(1, ?, ?)",
+                (json.dumps(events, ensure_ascii=False), synced_at),
+            )
+            # Có tin của ngày đó rồi thì lịch 00:05 hôm sau mới gọi API, restart không tốn thêm lượt.
+            day = datetime.fromtimestamp(synced_at, _GMT7).date().isoformat()
+            conn.execute(
+                "INSERT INTO news_sync_state(id,last_attempt_date,attempt_count,last_attempt_ts,last_success_date) "
+                "VALUES(1,?,0,0,?) ON CONFLICT(id) DO UPDATE SET last_success_date=excluded.last_success_date "
+                "WHERE news_sync_state.last_success_date < excluded.last_success_date",
+                (day, day),
+            )
+            with _news_feed_lock:
+                _news_feed.update(
+                    window_from=data.get("window_from"),
+                    window_to=data.get("window_to"),
+                    truncated=bool(data.get("truncated")),
+                    more_on_paid_plans=int(data.get("more_on_paid_plans") or 0),
+                )
+            _fs_saved_hash["news"] = _news_digest(events, synced_at)
+            print(f"[FIRESTORE] Đã khôi phục {len(events)} tin")
+
+
+def _fs_restore_state() -> None:
+    client = _get_firestore()
+    if client is None:
+        return
+    for name, fn in (("cấu hình", _fs_restore_settings), ("lịch tin", _fs_restore_news)):
+        try:
+            fn(client)
+        except Exception as exc:
+            print(f"[FIRESTORE] Khôi phục {name} lỗi: {type(exc).__name__}: {str(exc)[:160]}")
+
+
 # Digits của từng mã (MT5 gửi kèm nến)
 _symbol_digits: dict[str, int] = {}
 
@@ -875,7 +1070,9 @@ async def lifespan(_app: FastAPI):
         for r in conn.execute("SELECT symbol, MAX(digits) AS digits FROM candles GROUP BY symbol"):
             if r["digits"] is not None:
                 _symbol_digits[r["symbol"]] = int(r["digits"])
+    _fs_restore_state()          # khôi phục cấu hình + lịch tin từ Firestore trước khi phục vụ
     _load_news_feed_from_db()
+    _fs_persist_async("news")     # nếu cache cục bộ mới hơn Firestore thì cập nhật (trùng thì bỏ qua)
     _news_stop.clear()
     threading.Thread(target=_news_sync_loop, name="news-sync", daemon=True).start()
     try:
@@ -1600,6 +1797,7 @@ def update_settings(payload: SettingsIn):
         )
         row = conn.execute("SELECT * FROM settings WHERE id=1").fetchone()
 
+    _fs_persist_async("settings")
     return {"ok": True, "settings": _settings_row_to_dict(row), "updated_at": now}
 
 
