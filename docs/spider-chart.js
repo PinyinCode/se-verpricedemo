@@ -2641,11 +2641,11 @@ function spPanelPixelScore(panel, dpr) {
 }
 function spCalibratePanelPosition(panel, x, y) {
   if (!panel || panel.hidden || !panel.isConnected) return;
-  const token = (spPanelCalibration.get(panel) || 0) + 1;
-  spPanelCalibration.set(panel, token);
+  if (spPanelCalibration.has(panel)) return;
+  spPanelCalibration.set(panel, true);
   // Đợi chart hoàn tất layout sau khi mở/đổi kích thước rồi mới đo.
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (spPanelCalibration.get(panel) !== token || panel.hidden || !panel.isConnected) return;
+    if (panel.hidden || !panel.isConnected) { spPanelCalibration.delete(panel); return; }
     const stage = document.querySelector('.chart-stage');
     if (!stage) return;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -2721,8 +2721,14 @@ function spBindPanelDrag(panel) {
     event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
   }, true);
   // Căn lại panel sau khi viewport/kích thước thay đổi; spPlacePanel tự snap theo DPR.
-  window.addEventListener('resize', () => setTimeout(positionSpiderScanner, 120));
-  if (window.ResizeObserver) new ResizeObserver(positionSpiderScanner).observe(panel);
+  window.addEventListener('resize', () => setTimeout(() => {
+    spPanelCalibration.delete(panel);
+    positionSpiderScanner();
+  }, 120));
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    spPanelCalibration.delete(panel);
+    positionSpiderScanner();
+  }).observe(panel);
 }
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
