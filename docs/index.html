@@ -5828,32 +5828,39 @@ function syncSymbolOptionsFromScanStatus(scanStatus, latestTicks) {
   const scan = (Array.isArray(scanStatus) ? scanStatus : []).find(
     item => String(item.component || '').toUpperCase() === 'AI-OOP-V8'
   );
-  // Ưu tiên danh sách từ scan của indicator khi còn tươi.
+  // Nguồn chính (đồng bộ 2 chiều): danh sách Market Watch thật do ServerConnector gửi lên
+  // (component MARKET-WATCH). Thêm/bớt cặp trên MT5 -> danh sách ở đây thêm/bớt theo.
+  // Không kiểm tuổi: EA chỉ gửi lại khi danh sách đổi; EA tắt thì giữ danh sách gần nhất.
   let symbols = [];
-  if (scan && Number(scan.age_seconds) <= 30) {
-    symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
+  const mw = (Array.isArray(scanStatus) ? scanStatus : []).find(
+    item => String(item.component || '').toUpperCase() === 'MARKET-WATCH'
+  );
+  if (mw && Array.isArray(mw.symbols)) {
+    symbols = [...new Set(mw.symbols
       .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
-      .filter(Boolean))];
+      .filter(s => /^[A-Z0-9._#@-]{1,24}$/.test(s)))].sort();
   }
-  // Scan rỗng/cũ (STANDBY, NEWS BLOCKED...) và dropdown chưa có danh sách (chưa có cache):
-  // lấy symbol từ tick ServerConnector gửi lên = các cặp đang hiển thị trong Market Watch.
-  if (!symbols.length && latestTicks && typeof latestTicks === 'object') {
-    const now = Date.now();
-    const tickSymbols = [...new Set(Object.keys(latestTicks).filter(sym => {
-      const t = latestTicks[sym];
-      if (!t || !(Number(t.bid) > 0 || Number(t.ask) > 0)) return false;
-      const at = Date.parse(t.updated_at || '');
-      return Number.isFinite(at) && now - at <= 120000;
-    }).map(sym => String(sym).trim().toUpperCase()).filter(Boolean))].sort();
-    if (!select.dataset.scanSymbols) {
-      symbols = tickSymbols;
-    } else {
-      // Có sẵn danh sách (từ cache/lần scan trước) nhưng scan đang cũ: vẫn BỔ SUNG cặp mới thêm vào
-      // Market Watch (có tick tươi) để không bị kẹt ở danh sách cũ trong cache (vd. Safari thiếu AUDUSD).
-      const known = select.dataset.scanSymbols.split('|').filter(Boolean);
-      const knownSet = new Set(known);
-      const extra = tickSymbols.filter(sym => !knownSet.has(sym));
-      if (extra.length) symbols = [...known, ...extra].sort();
+  // Dự phòng khi EA chưa gửi MARKET-WATCH (EA bản cũ):
+  //  - scan của indicator còn tươi (dưới 30 giây): danh sách = scan + cặp có tick tươi (2 phút);
+  //  - scan cũ/rỗng: chỉ THÊM cặp có tick tươi vào danh sách đang có (không bớt, vì thị trường đóng cũng không có tick).
+  if (!symbols.length) {
+    if (scan && Number(scan.age_seconds) <= 30) {
+      symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
+        .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
+        .filter(Boolean))];
+    }
+    if (latestTicks && typeof latestTicks === 'object') {
+      const now = Date.now();
+      const tickSymbols = Object.keys(latestTicks).filter(sym => {
+        const t = latestTicks[sym];
+        if (!t || !(Number(t.bid) > 0 || Number(t.ask) > 0)) return false;
+        const at = Date.parse(t.updated_at || '');
+        return Number.isFinite(at) && now - at <= 120000;
+      }).map(sym => String(sym).trim().toUpperCase()).filter(s => /^[A-Z0-9._#@-]{1,24}$/.test(s));
+      const scanFresh = symbols.length > 0;
+      const base = scanFresh ? symbols : String(select.dataset.scanSymbols || '').split('|').filter(Boolean);
+      const merged = [...new Set([...base, ...tickSymbols])].sort();
+      if (merged.length) symbols = merged;
     }
   }
   // Scan rỗng/cũ là trạng thái tạm thời -> giữ danh sách hiện có (cache hoặc lần nhận gần nhất).
