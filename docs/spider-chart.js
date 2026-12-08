@@ -317,7 +317,7 @@ function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
 
-  // Đọc từng nguồn độc lập trước khi tạo hàng đợi; nguồn lỗi/thiếu dữ liệu bị bỏ qua.
+  // Thu thập dữ liệu độc lập; nguồn lỗi/thiếu dữ liệu không làm hỏng các mục còn lại.
   const readSection = (name, reader, validate) => {
     try {
       const value = reader();
@@ -342,15 +342,13 @@ function spSpiderChat(panel, mood) {
   const hasQuietSnapshot = typeof d1PanelCandles !== 'undefined' && Array.isArray(d1PanelCandles) &&
     d1PanelCandles.length >= 2 && typeof spPool !== 'undefined' && spPool instanceof Map;
   if (!tradeLines.length && hasQuietSnapshot) {
-    quietLines = validLines(readSection('market observation', spQuietMarketChatLines, Array.isArray));
-    // Không phát câu thay thế nói rằng dữ liệu D1 còn thiếu.
-    quietLines = quietLines.filter(x => !/chờ thêm dữ liệu D1|chưa có dữ liệu/i.test(x));
+    quietLines = validLines(readSection('market observation', spQuietMarketChatLines, Array.isArray))
+      .filter(x => !/chờ thêm dữ liệu D1|chưa có dữ liệu/i.test(x));
   }
 
   let session = null;
-  if (typeof SP_SESSION_CONFIG !== 'undefined' && Array.isArray(SP_SESSION_CONFIG) && SP_SESSION_CONFIG.length) {
+  if (typeof SP_SESSION_CONFIG !== 'undefined' && Array.isArray(SP_SESSION_CONFIG) && SP_SESSION_CONFIG.length)
     session = readSection('session', spMarketSessionLine, x => x && typeof x.text === 'string' && x.text.trim());
-  }
 
   let news = null;
   if (settingsReady) {
@@ -363,10 +361,9 @@ function spSpiderChat(panel, mood) {
   let divergence = [];
   const hasSignalSnapshot = typeof spPool !== 'undefined' && spPool instanceof Map &&
     typeof spList !== 'undefined' && Array.isArray(spList) && typeof rtSignals !== 'undefined' && Array.isArray(rtSignals);
-  if (hasSignalSnapshot) {
+  if (hasSignalSnapshot)
     divergence = validLines(readSection('divergence', spDivergenceChatLines, Array.isArray))
       .filter(x => !/đang chờ đủ dữ liệu nến/i.test(x));
-  }
 
   let activeRt = null;
   try {
@@ -391,52 +388,62 @@ function spSpiderChat(panel, mood) {
     ...quietLines.map(text => ({ state:spWhoState(), text, kind:'quiet' })),
     ...divergence.map(text => ({ state:'THỊ TRƯỜNG', text, kind:'divergence' })),
     ...(spVolRsiAssessment ? [{ state:'VOLUME · RSI', text:spVolRsiAssessment, kind:'volume-rsi' }] : []),
-    ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\s*/, ''), kind:'session' }] : []),
+    ...(session ? [{ state:'PHIÊN', text:session.text.replace(/^Phiên:\\s*/, ''), kind:'session' }] : []),
     ...(news ? [{ state:news.state === 'bad' ? 'CẢNH BÁO TIN ĐỎ' : news.state === 'warn' ? 'NHẮC LỊCH TIN' : 'LỊCH TIN HÔM NAY', text:news.text, kind:'news' }] : [])
   ].filter(x => typeof x.state === 'string' && x.state.trim() && typeof x.text === 'string' && x.text.trim());
 
-  // Signature chỉ theo cấu trúc (loại + trạng thái), không theo số liệu sống (P/L, đếm ngược tin)
-  // để chữ không bị xóa và gõ lại từ đầu mỗi lần số đổi.
+  // Hiển thị nguyên câu một lần; không gõ/xóa từng ký tự vì reflow liên tục làm chữ rung.
   const signature = messages.map(x => x.kind + '|' + x.state).join('||');
   let chat = moodEl._spiderChat;
-  if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, char:0, phase:'typing', timer:0 };
+  if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, timer:0 };
   if (chat.signature !== signature) {
-    chat.signature = signature; chat.messages = messages; chat.index = 0; chat.char = 0; chat.phase = 'typing';
+    chat.signature = signature;
+    chat.index = 0;
     if (chat.timer) clearTimeout(chat.timer);
-    chat.timer = 0; moodEl.textContent = '';
+    chat.timer = 0;
   }
-  chat.messages = messages;   // cập nhật nội dung mới tại chỗ, không reset hiệu ứng gõ
-  moodEl.classList.remove('sp-act','sp-link'); delete moodEl.dataset.k; moodEl.removeAttribute('role');
-  if (!chat.messages.length) {
+  chat.messages = messages;
+  if (!messages.length) {
     if (chat.timer) clearTimeout(chat.timer);
-    chat.timer = 0; stateEl.textContent = ''; moodEl.textContent = '';
+    chat.timer = 0;
+    stateEl.textContent = '';
+    moodEl.textContent = '';
+    moodEl.classList.remove('sp-act','sp-link');
+    delete moodEl.dataset.k;
+    moodEl.removeAttribute('role');
     return;
   }
-  const step = () => {
+
+  const showCurrent = () => {
     if (!moodEl.isConnected) { chat.timer = 0; return; }
     const item = chat.messages[chat.index % chat.messages.length];
     if (!item) { chat.timer = 0; return; }
     stateEl.textContent = item.state;
-    if (chat.phase === 'typing') {
-      chat.char = Math.min(item.text.length, chat.char + 1);
-      moodEl.textContent = item.text.slice(0, chat.char);
-      if (chat.char >= item.text.length) {
-        if (item.kind === 'mood' && item.link) {
-          moodEl.classList.add('sp-act','sp-link'); moodEl.dataset.k = signalKey(item.link); moodEl.setAttribute('role','button');
-        }
-        chat.phase = 'hold'; chat.timer = setTimeout(step, 1900);
-      } else chat.timer = setTimeout(step, 34);
-    } else if (chat.phase === 'hold') {
-      chat.phase = 'deleting'; chat.timer = setTimeout(step, 500);
-    } else {
-      chat.char = Math.max(0, chat.char - 1); moodEl.textContent = item.text.slice(0, chat.char);
-      if (chat.char > 0) chat.timer = setTimeout(step, 13);
-      else { chat.index = (chat.index + 1) % chat.messages.length; chat.phase = 'typing'; chat.timer = setTimeout(step, 260); }
+    moodEl.textContent = item.text;
+    moodEl.classList.remove('sp-act','sp-link');
+    delete moodEl.dataset.k;
+    moodEl.removeAttribute('role');
+    if (item.kind === 'mood' && item.link) {
+      moodEl.classList.add('sp-act','sp-link');
+      moodEl.dataset.k = signalKey(item.link);
+      moodEl.setAttribute('role','button');
     }
   };
-  if (!chat.timer) step();
-}
 
+  if (!chat.timer) {
+    showCurrent();
+    const advance = () => {
+      if (!moodEl.isConnected) { chat.timer = 0; return; }
+      chat.index = (chat.index + 1) % chat.messages.length;
+      showCurrent();
+      chat.timer = setTimeout(advance, 4200);
+    };
+    chat.timer = setTimeout(advance, 4200);
+  } else {
+    // Cập nhật số liệu mới vào câu đang hiển thị mà không khởi động lại vòng chuyển câu.
+    showCurrent();
+  }
+}
 function spSideOf(sig) {
   const d = String(sig && sig.direction || '').toUpperCase();
   return d === 'BUY' || d === 'SELL' ? d : null;
