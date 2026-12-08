@@ -2633,7 +2633,10 @@ function spBindPanelDrag(panel) {
     + '#spiderScanner .sp-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0;max-width:100%;white-space:normal;overflow:visible;text-overflow:clip}'
     + '#spiderScanner .sp-main .sp-dir,#spiderScanner .sp-main .sp-sym,#spiderScanner .sp-main .sp-type{white-space:normal;overflow:visible;text-overflow:clip;max-width:100%;min-width:0;overflow-wrap:anywhere}'
     + '#spiderScanner .sp-main .sp-sym{flex:1 1 auto}'
-    + '#spiderScanner .sp-mood{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}';
+    // Giữ chiều cao cố định (mood chạy hiệu ứng gõ chữ) để canvas radar không bị đẩy lên xuống
+    + '#spiderScanner .sp-main{line-height:1.3;min-height:2.6em;align-content:flex-start}'
+    + '#spiderScanner .sp-mood{white-space:normal;overflow:hidden;text-overflow:clip;overflow-wrap:anywhere;line-height:1.35;height:4.05em;min-height:4.05em}'
+    + '#spiderScanner .sp-pane{overflow-anchor:none}#spiderScanner .sp-radar{display:block;flex:none}';
   document.head.appendChild(style);
   let swallowClickUntil = 0;
   const move = event => {
