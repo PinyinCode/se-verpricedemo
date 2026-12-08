@@ -1368,8 +1368,15 @@ function spiderPlusRender(panel, latest, list) {
     .filter(p => String(p.symbol || '').toUpperCase() === curSym);
   const mood = spMood(latest, checks, results, other, openForMood);
 
-  panel.className = panel.className.replace(/\bsp-m-\S+/g, '').trim();
-  if (mood.k) panel.classList.add('sp-m-' + mood.k);
+  // Chỉ đổi class tâm trạng khi trạng thái thực sự thay đổi.
+  // Xóa/thêm class ở mọi lần render sẽ khởi động lại animation aura liên tục,
+  // gây repaint nhấp nháy toàn panel dù nội dung không đổi.
+  const nextMoodClass = mood.k ? 'sp-m-' + mood.k : '';
+  if (panel._spMoodClass !== nextMoodClass) {
+    if (panel._spMoodClass) panel.classList.remove(panel._spMoodClass);
+    if (nextMoodClass) panel.classList.add(nextMoodClass);
+    panel._spMoodClass = nextMoodClass;
+  }
   panel.classList.toggle('sp-collapsed', spCollapsed);
   if (spTab !== 'radar' || panel.hidden) spStopRadarAnimation();
   spSpiderChat(panel, mood);
