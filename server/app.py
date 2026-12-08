@@ -487,8 +487,9 @@ FC_ATTRIBUTION = {
 NEWS_SYNC_HOUR = 0
 NEWS_SYNC_MINUTE = 5
 NEWS_STALE_SEC = 36 * 3600
-NEWS_MAX_ATTEMPTS_PER_DAY = 4
+NEWS_MAX_ATTEMPTS_PER_DAY = 3      # dùng chung: lịch 00:05 + gọi bù + bấm tay
 NEWS_RETRY_INTERVAL_SEC = 15 * 60
+NEWS_MANUAL_COOLDOWN_SEC = 30      # chống bấm đúp nút "Đồng bộ ngay"
 _news_feed_lock = threading.Lock()
 _news_feed: dict = {
     "events": [], "synced_at": 0.0, "status": "Chưa đồng bộ",
@@ -612,9 +613,9 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
     # Tối đa 3 request/ngày GMT+7, tính chung cả gọi bù và lịch 00:05.
     now_local = datetime.now(_GMT7)
     local_day = now_local.date().isoformat()
-    if now_local.weekday() >= 5:
+    if now_local.weekday() >= 5 and mode != "manual":
         return {"ok": False, "skipped": True, "reason": "weekend"}
-    if mode not in ("scheduled", "backfill"):
+    if mode not in ("scheduled", "backfill", "manual"):
         return {"ok": False, "skipped": True, "reason": "invalid_mode"}
     if mode == "scheduled" and (now_local.hour, now_local.minute) < (NEWS_SYNC_HOUR, NEWS_SYNC_MINUTE):
         return {"ok": False, "skipped": True, "reason": "before_schedule"}
@@ -634,14 +635,16 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
         last_success_date = str(row["last_success_date"] or "") if row else ""
 
         if attempts >= NEWS_MAX_ATTEMPTS_PER_DAY:
-            return {"ok": False, "skipped": True, "reason": "daily_limit_reached", "attempts_today": attempts}
+            return {"ok": False, "skipped": True, "reason": "daily_limit_reached",
+                    "attempts_today": attempts, "max_attempts_per_day": NEWS_MAX_ATTEMPTS_PER_DAY}
         if mode == "scheduled" and last_success_date == local_day:
             return {"ok": True, "skipped": True, "reason": "already_synced_today", "attempts_today": attempts}
-        if last_attempt_ts and now_ts - last_attempt_ts < NEWS_RETRY_INTERVAL_SEC:
+        cooldown = NEWS_MANUAL_COOLDOWN_SEC if mode == "manual" else NEWS_RETRY_INTERVAL_SEC
+        if last_attempt_ts and now_ts - last_attempt_ts < cooldown:
             return {
                 "ok": False, "skipped": True, "reason": "retry_cooldown",
-                "attempts_today": attempts,
-                "retry_in_seconds": int(NEWS_RETRY_INTERVAL_SEC - (now_ts - last_attempt_ts)),
+                "attempts_today": attempts, "max_attempts_per_day": NEWS_MAX_ATTEMPTS_PER_DAY,
+                "retry_in_seconds": int(cooldown - (now_ts - last_attempt_ts)),
             }
 
         attempts += 1
@@ -1910,6 +1913,12 @@ def get_news_key_status():
         "calendar_check": calendar_check,
         "checked_at": utc_now(),
     }
+
+
+@app.post("/api/news/sync", dependencies=[Depends(require_key)])
+def post_news_sync():
+    """Nút 'Đồng bộ ngay': gọi Finance Calendar thật, chung hạn mức NEWS_MAX_ATTEMPTS_PER_DAY/ngày (GMT+7)."""
+    return sync_news_feed(mode="manual")
 
 
 @app.get("/api/news/cache", dependencies=[Depends(require_key)])
