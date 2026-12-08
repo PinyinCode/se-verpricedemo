@@ -655,6 +655,7 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
             "last_attempt_ts=excluded.last_attempt_ts",
             (local_day, attempts, now_ts, last_success_date),
         )
+    _fs_persist_async("news_quota")   # lưu lượt gọi ngay trước khi gọi API, restart cũng không mất
 
     local_today = datetime.now(_GMT7).date()
     from_date = local_today.isoformat()
@@ -687,6 +688,7 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
                 ("news_synced", f"Finance Calendar: {len(events)} tin High (đỏ)", utc_now()),
             )
         _fs_persist_async("news")
+        _fs_persist_async("news_quota")   # cập nhật last_success_date
         return {
             "ok": True, "count": len(events), "from": from_date, "to": to_date,
             "mode": mode, "attempts_today": attempts, "max_attempts_per_day": NEWS_MAX_ATTEMPTS_PER_DAY,
@@ -786,10 +788,12 @@ def _ensure_settings_news_columns(conn: sqlite3.Connection) -> None:
 # Admin SDK bỏ qua Firestore rules nên không cần sửa rules; client web không đọc được 2 doc này.
 # - system_data/server_settings : toàn bộ cấu hình trong bảng settings
 # - system_data/server_news     : cache lịch tin Finance Calendar + ngày đồng bộ
+# - system_data/server_news_quota: bộ đếm số lần gọi API tin hôm nay (không mất khi restart)
 # Khởi động: khôi phục từ Firestore. Vận hành: chỉ ghi khi cấu hình đổi hoặc có tin mới.
 FS_COLLECTION = "system_data"
 FS_SETTINGS_DOC = "server_settings"
 FS_NEWS_DOC = "server_news"
+FS_NEWS_QUOTA_DOC = "server_news_quota"   # bộ đếm lượt gọi API tin trong ngày (GMT+7)
 FS_READ_TIMEOUT = 15
 _fs_lock = threading.Lock()
 _fs_write_lock = threading.Lock()
@@ -899,11 +903,40 @@ def _fs_persist_news() -> None:
             print(f"[FIRESTORE] Lưu lịch tin lỗi: {type(exc).__name__}: {str(exc)[:160]}")
 
 
+def _fs_persist_news_quota() -> None:
+    """Lưu bộ đếm lượt gọi API tin lên Firestore (ghi mỗi lần có lượt gọi, vài lần/ngày)."""
+    client = _get_firestore()
+    if client is None:
+        return
+    with _fs_write_lock:
+        try:
+            with db() as conn:
+                row = conn.execute(
+                    "SELECT last_attempt_date, attempt_count, last_attempt_ts, last_success_date "
+                    "FROM news_sync_state WHERE id=1"
+                ).fetchone()
+            if not row:
+                return
+            client.collection(FS_COLLECTION).document(FS_NEWS_QUOTA_DOC).set({
+                "last_attempt_date": str(row["last_attempt_date"] or ""),
+                "attempt_count": int(row["attempt_count"] or 0),
+                "last_attempt_ts": float(row["last_attempt_ts"] or 0),
+                "last_success_date": str(row["last_success_date"] or ""),
+                "saved_at": utc_now(),
+            })
+        except Exception as exc:
+            print(f"[FIRESTORE] Lưu bộ đếm tin lỗi: {type(exc).__name__}: {str(exc)[:160]}")
+
+
 def _fs_persist_async(kind: str) -> None:
     """Ghi nền để request API không phải chờ Firestore."""
     if _fs_unavailable:
         return
-    target = _fs_persist_settings if kind == "settings" else _fs_persist_news
+    target = {
+        "settings": _fs_persist_settings,
+        "news": _fs_persist_news,
+        "news_quota": _fs_persist_news_quota,
+    }.get(kind, _fs_persist_news)
     threading.Thread(target=target, name=f"fs-{kind}", daemon=True).start()
 
 
@@ -963,11 +996,47 @@ def _fs_restore_news(client) -> None:
             print(f"[FIRESTORE] Đã khôi phục {len(events)} tin")
 
 
+def _fs_restore_news_quota(client) -> None:
+    snap = client.collection(FS_COLLECTION).document(FS_NEWS_QUOTA_DOC).get(timeout=FS_READ_TIMEOUT)
+    if not snap.exists:
+        return
+    data = snap.to_dict() or {}
+    day = str(data.get("last_attempt_date") or "")
+    if not day:
+        return
+    count = int(data.get("attempt_count") or 0)
+    ts = float(data.get("last_attempt_ts") or 0)
+    success = str(data.get("last_success_date") or "")
+    with db() as conn:
+        row = conn.execute(
+            "SELECT last_attempt_date, attempt_count FROM news_sync_state WHERE id=1"
+        ).fetchone()
+        local_day = str(row["last_attempt_date"] or "") if row else ""
+        local_count = int(row["attempt_count"] or 0) if row else 0
+        # Lấy bản mới hơn: ngày muộn hơn, hoặc cùng ngày nhưng đã đếm nhiều lượt hơn.
+        if row is None or day > local_day or (day == local_day and count > local_count):
+            conn.execute(
+                "INSERT INTO news_sync_state(id,last_attempt_date,attempt_count,last_attempt_ts,last_success_date) "
+                "VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                "last_attempt_date=excluded.last_attempt_date, attempt_count=excluded.attempt_count, "
+                "last_attempt_ts=excluded.last_attempt_ts, "
+                "last_success_date=CASE WHEN excluded.last_success_date > news_sync_state.last_success_date "
+                "THEN excluded.last_success_date ELSE news_sync_state.last_success_date END",
+                (day, count, ts, success),
+            )
+            print(f"[FIRESTORE] Đã khôi phục bộ đếm tin: {count} lượt ngày {day}")
+        elif success:
+            conn.execute(
+                "UPDATE news_sync_state SET last_success_date=? WHERE id=1 AND last_success_date<?",
+                (success, success),
+            )
+
+
 def _fs_restore_state() -> None:
     client = _get_firestore()
     if client is None:
         return
-    for name, fn in (("cấu hình", _fs_restore_settings), ("lịch tin", _fs_restore_news)):
+    for name, fn in (("cấu hình", _fs_restore_settings), ("lịch tin", _fs_restore_news), ("bộ đếm tin", _fs_restore_news_quota)):
         try:
             fn(client)
         except Exception as exc:
