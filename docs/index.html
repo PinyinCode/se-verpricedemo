@@ -1389,18 +1389,6 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
   z-index:2147483002;
 }
 
-
-/* ===== Chống rung panel nhện: tiêu đề luôn 1 dòng + chiều cao các hàng phía trên radar cố định ===== */
-#spiderScanner{line-height:14px;overflow-anchor:none}
-#spiderScanner:not(.sp-collapsed) .sp-head{height:24px;flex-wrap:nowrap;min-width:0}
-#spiderScanner .sp-head .sp-title{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:14px}
-#spiderScanner .sp-head .sp-state{flex:0 100 auto;min-width:0;max-width:64px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:14px}
-#spiderScanner .sp-head .sp-badge{flex:none}
-#spiderScanner .sp-main{min-height:16px;line-height:16px}
-#spiderScanner .sp-gauge-txt{height:12px;line-height:12px}
-#spiderScanner .sp-mood{min-height:26px}
-#spiderScanner .spider{will-change:transform}
-
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -1857,7 +1845,7 @@ dialog[open]{animation:uiPop .18s ease-out}
 </dialog>
 
 <script src="./spider-skins.js?v=20261208"></script>
-<script src="./spider-chart.js?v=20261208b"></script>
+<script src="./spider-chart.js?v=20261208c"></script>
 <script src="./spider-sync.js"></script>
 <script>
 let API_BASE = String(window.FOREX_API_BASE || '');
