@@ -1844,8 +1844,8 @@ dialog[open]{animation:uiPop .18s ease-out}
   </div>
 </dialog>
 
-<script src="./spider-skins.js?v=20261208"></script>
-<script src="./spider-chart.js?v=20261208d"></script>
+<script src="./spider-skins.js"></script>
+<script src="./spider-chart.js"></script>
 <script src="./spider-sync.js"></script>
 <script>
 let API_BASE = String(window.FOREX_API_BASE || '');
@@ -5823,63 +5823,34 @@ function renderChartPositions(positions, pendingOrders = []) {
   renderRealLines();
 }
 
-let symbolMwSeen = false;      // đã từng nhận danh sách MARKET-WATCH từ EA -> không quay lại nguồn phụ nữa
-let symbolPending = { sig: '', n: 0 };   // chống nhảy: danh sách mới phải giống nhau 2 lần liên tiếp mới áp dụng
 function syncSymbolOptionsFromScanStatus(scanStatus, latestTicks) {
   const select = $('symbol');
   const scan = (Array.isArray(scanStatus) ? scanStatus : []).find(
     item => String(item.component || '').toUpperCase() === 'AI-OOP-V8'
   );
-  // Nguồn chính (đồng bộ 2 chiều): danh sách Market Watch thật do ServerConnector gửi lên
-  // (component MARKET-WATCH). Thêm/bớt cặp trên MT5 -> danh sách ở đây thêm/bớt theo.
-  // Không kiểm tuổi: EA chỉ gửi lại khi danh sách đổi; EA tắt thì giữ danh sách gần nhất.
+  // Ưu tiên danh sách từ scan của indicator khi còn tươi.
   let symbols = [];
-  const mw = (Array.isArray(scanStatus) ? scanStatus : []).find(
-    item => String(item.component || '').toUpperCase() === 'MARKET-WATCH'
-  );
-  if (mw && Array.isArray(mw.symbols)) {
-    symbolMwSeen = true;
-    symbols = [...new Set(mw.symbols
+  if (scan && Number(scan.age_seconds) <= 30) {
+    symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
       .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
-      .filter(s => /^[A-Z0-9._#@-]{1,24}$/.test(s)))].sort();
+      .filter(Boolean))];
   }
-  // Dự phòng khi EA chưa gửi MARKET-WATCH (EA bản cũ):
-  //  - scan của indicator còn tươi (dưới 30 giây): danh sách = scan + cặp có tick tươi (2 phút);
-  //  - scan cũ/rỗng: chỉ THÊM cặp có tick tươi vào danh sách đang có (không bớt, vì thị trường đóng cũng không có tick).
-  // Đã từng có MARKET-WATCH mà lần này thiếu/rỗng (máy chủ trả tạm thời): giữ nguyên, không đổi nguồn.
-  if (!symbols.length && symbolMwSeen) return;
-  if (!symbols.length) {
-    if (scan && Number(scan.age_seconds) <= 30) {
-      symbols = [...new Set((Array.isArray(scan.symbols) ? scan.symbols : [])
-        .map(item => String(item || '').trim().split(/\s+/)[0].toUpperCase())
-        .filter(Boolean))];
-    }
-    if (latestTicks && typeof latestTicks === 'object') {
-      const now = Date.now();
-      const tickSymbols = Object.keys(latestTicks).filter(sym => {
-        const t = latestTicks[sym];
-        if (!t || !(Number(t.bid) > 0 || Number(t.ask) > 0)) return false;
-        const at = Date.parse(t.updated_at || '');
-        return Number.isFinite(at) && now - at <= 120000;
-      }).map(sym => String(sym).trim().toUpperCase()).filter(s => /^[A-Z0-9._#@-]{1,24}$/.test(s));
-      const scanFresh = symbols.length > 0;
-      const base = scanFresh ? symbols : String(select.dataset.scanSymbols || '').split('|').filter(Boolean);
-      const merged = [...new Set([...base, ...tickSymbols])].sort();
-      if (merged.length) symbols = merged;
-    }
+  // Scan rỗng/cũ (STANDBY, NEWS BLOCKED...) và dropdown chưa có danh sách (chưa có cache):
+  // lấy symbol từ tick ServerConnector gửi lên = các cặp đang hiển thị trong Market Watch.
+  if (!symbols.length && !select.dataset.scanSymbols && latestTicks && typeof latestTicks === 'object') {
+    const now = Date.now();
+    symbols = [...new Set(Object.keys(latestTicks).filter(sym => {
+      const t = latestTicks[sym];
+      if (!t || !(Number(t.bid) > 0 || Number(t.ask) > 0)) return false;
+      const at = Date.parse(t.updated_at || '');
+      return Number.isFinite(at) && now - at <= 120000;
+    }).map(sym => String(sym).trim().toUpperCase()).filter(Boolean))].sort();
   }
   // Scan rỗng/cũ là trạng thái tạm thời -> giữ danh sách hiện có (cache hoặc lần nhận gần nhất).
   if (!symbols.length) return;
   const current = String(select.value || '').toUpperCase();
   const signature = symbols.join('|');
-  if (select.dataset.scanSymbols === signature) { symbolPending = { sig: '', n: 0 }; saveSymbolListCache(symbols); return; }
-  // Đã có danh sách rồi mà danh sách mới khác: chờ xác nhận 2 lần liên tiếp để không nhảy qua lại theo từng nhịp tải.
-  if (select.dataset.scanSymbols) {
-    symbolPending = symbolPending.sig === signature ? { sig: signature, n: symbolPending.n + 1 } : { sig: signature, n: 1 };
-    if (symbolPending.n < 2) return;
-    symbolPending = { sig: '', n: 0 };
-    try { console.info('[symbols] danh sách đổi:', select.dataset.scanSymbols, '->', signature, symbolMwSeen ? '(MARKET-WATCH)' : '(dự phòng)'); } catch (_) {}
-  }
+  if (select.dataset.scanSymbols === signature) { saveSymbolListCache(symbols); return; }
 
   saveSymbolListCache(symbols);
   applySymbolOptions(symbols);
