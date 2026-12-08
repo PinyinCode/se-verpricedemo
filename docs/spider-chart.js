@@ -4629,3 +4629,31 @@ function spRelayoutPass() {
 [600, 2500].forEach(ms => setTimeout(spRelayoutPass, ms));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(spRelayoutPass, 150));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', () => spSnapCanvas(document.querySelector('#spiderScanner .sp-radar')));
+
+// ===== Ghi log layout để chẩn đoán rung 1px (đặt SP_DEBUG_LAYOUT = false để tắt) =====
+// Chỉ ghi khi có giá trị đổi, trong 2 phút đầu sau khi tải; đọc bằng: _spLog.join('\n')
+const SP_DEBUG_LAYOUT = true;
+if (SP_DEBUG_LAYOUT) {
+  window._spLog = [];
+  const t0 = performance.now(), vv = window.visualViewport, last = {};
+  const r2 = v => Math.round(v * 100) / 100;
+  const note = s => { if (window._spLog.length < 400) window._spLog.push(((performance.now() - t0) / 1000).toFixed(2) + 's ' + s); };
+  ['resize', 'orientationchange'].forEach(e => window.addEventListener(e, () => note('EVENT ' + e + ' ' + innerWidth + 'x' + innerHeight)));
+  if (vv) vv.addEventListener('resize', () => note('EVENT vv.resize ' + r2(vv.width) + 'x' + r2(vv.height)));
+  const frame = () => {
+    const p = document.getElementById('spiderScanner'), st = document.querySelector('.chart-stage');
+    if (p && st) {
+      const q = sel => { const e = p.querySelector(sel); return e ? e.getBoundingClientRect() : null; };
+      const sr = st.getBoundingClientRect(), pr = p.getBoundingClientRect(), h = q('.sp-head'), m = q('.sp-mood'), c = q('.sp-radar');
+      const cur = { stageTop: sr.top, stageH: sr.height, panelTop: pr.top, panelH: pr.height, headH: h && h.height, moodH: m && m.height, radarTop: c && c.top, innerH: innerHeight, vvH: vv && vv.height, vvTop: vv && vv.offsetTop, scrollY: scrollY, dpr: devicePixelRatio };
+      const first = !last._init; last._init = 1;
+      const diff = [];
+      for (const k in cur) { const v = cur[k] == null ? null : r2(cur[k]); if (!first && last[k] !== v) diff.push(k + ' ' + last[k] + '→' + v); last[k] = v; }
+      if (first) note('INIT ' + JSON.stringify(cur));
+      else if (diff.length) note(diff.join(' · '));
+    }
+    if (performance.now() - t0 < 120000) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
