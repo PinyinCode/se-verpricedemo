@@ -872,9 +872,42 @@ function statusElSafe(message) {
 
 document.getElementById("newsSyncBtn")?.addEventListener("click", async (ev) => {
   const btn = ev.currentTarget;
+  const key = (localStorage.getItem(API_KEY_STORAGE) || "").trim();
+  if (!key) { showToast("Cần API Key", true); return; }
   btn.disabled = true;
-  await loadNewsFeed(); // Nút thủ công chỉ đọc Firestore, không gọi Render/API nguồn.
-  btn.disabled = false;
+  const prevStatus = document.getElementById("newsFeedStatus")?.textContent || "";
+  statusElSafe("Đang đồng bộ từ Finance Calendar…");
+  try {
+    const r = await fetch(`${API_BASE}/api/news/sync`, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "X-API-Key": key }
+    });
+    if (r.status === 401) throw new Error("API key sai, nhập lại");
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const res = await r.json();
+    const max = res.max_attempts_per_day || 3;
+    const used = res.attempts_today ?? 0;
+    if (res.ok && !res.skipped) {
+      await refreshNewsCacheToFirestore();
+      await loadNewsFeed();
+      showToast(`Đã đồng bộ ${res.count} tin · hôm nay ${used}/${max} lần`);
+    } else {
+      statusElSafe(prevStatus);
+      if (res.reason === "daily_limit_reached") {
+        showToast(`Đã dùng hết ${max}/${max} lần đồng bộ hôm nay, thử lại vào ngày mai`, true);
+      } else if (res.reason === "retry_cooldown") {
+        showToast(`Vừa đồng bộ xong, đợi ${res.retry_in_seconds || 0}s rồi bấm lại`, true);
+      } else {
+        showToast(res.error ? `Đồng bộ lỗi: ${res.error} (${used}/${max} lần hôm nay)` : `Không đồng bộ được (${res.reason || "lỗi"})`, true);
+      }
+    }
+  } catch (e) {
+    statusElSafe(prevStatus);
+    showToast("Đồng bộ thất bại: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 window.addEventListener("forex-auth-ready", async () => {
