@@ -2661,8 +2661,11 @@ function spPlacePanel(panel, x, y) {
   const maxX = Math.max(0, stage.clientWidth - panel.offsetWidth);
   const maxY = Math.max(0, stage.clientHeight - panel.offsetHeight);
   const pos = { x: Math.min(maxX, Math.max(0, x)), y: Math.min(maxY, Math.max(0, y)) };
-  panel.style.left = pos.x + 'px'; panel.style.top = pos.y + 'px';
-  panel.style.right = 'auto'; panel.style.bottom = 'auto';
+  const L = pos.x + 'px', T = pos.y + 'px';
+  if (panel.style.left !== L) panel.style.left = L;
+  if (panel.style.top !== T) panel.style.top = T;
+  if (panel.style.right !== 'auto') panel.style.right = 'auto';
+  if (panel.style.bottom !== 'auto') panel.style.bottom = 'auto';
   return pos;
 }
 function positionSpiderScanner() {
@@ -4615,3 +4618,14 @@ if (SP_LIVE_ON) { spLiveStyle(); setInterval(spLiveScan, 300); }
 
 // Canh lại canvas radar khi đổi cỡ / xoay máy.
 window.addEventListener('resize', () => spSnapCanvas(document.querySelector('#spiderScanner .sp-radar')));
+
+// Sau khi tải xong: chạy lại đúng các bước layout mà "đổi kích thước cửa sổ" kích hoạt (mở console trên iPhone làm hết rung).
+// Lần tính đầu tiên có thể xảy ra khi font / thanh địa chỉ / khung chart chưa ổn định nên panel lệch 1px.
+function spRelayoutPass() {
+  try { if (typeof applyChartDimensions === 'function') applyChartDimensions(); } catch (_) {}
+  try { window.dispatchEvent(new Event('resize')); } catch (_) {}
+  try { spSnapCanvas(document.querySelector('#spiderScanner .sp-radar')); } catch (_) {}
+}
+[600, 2500].forEach(ms => setTimeout(spRelayoutPass, ms));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(spRelayoutPass, 150));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => spSnapCanvas(document.querySelector('#spiderScanner .sp-radar')));
