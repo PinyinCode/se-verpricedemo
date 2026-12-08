@@ -1293,16 +1293,15 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-verdict.ok{background:rgba(39,201,149,.16);color:#4adeb5}
 #spiderScanner .sp-verdict.warn{background:rgba(224,163,58,.16);color:#f0b95a}
 #spiderScanner .sp-verdict.bad{background:rgba(240,107,126,.16);color:#fb7185}
-#spiderScanner .sp-line{display:flex;align-items:center;gap:0;margin:4px 0 8px;padding:6px 2px;overflow-x:auto;scrollbar-width:none;min-height:30px}
-#spiderScanner .sp-line::-webkit-scrollbar{display:none}
-#spiderScanner .sp-dot{position:relative;flex:none;width:26px;height:22px;border:0;background:none;padding:0;cursor:pointer}
-#spiderScanner .sp-dot:before{content:"";position:absolute;left:-13px;right:50%;top:50%;height:1px;background:rgba(125,160,190,.35)}
-#spiderScanner .sp-dot:first-child:before{display:none}
-#spiderScanner .sp-dot em{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#27c995;border:2px solid rgba(5,16,29,.9)}
-#spiderScanner .sp-dot.sell em{background:#f06b7e}
-#spiderScanner .sp-dot.rt em{width:14px;height:14px;margin:-7px 0 0 -7px;box-shadow:0 0 0 2px rgba(247,229,138,.8)}
-#spiderScanner .sp-dot.hist em{opacity:.55}
-#spiderScanner .sp-dot small{position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);font-size:8px;color:#7f94a8;white-space:nowrap}
+#spiderScanner .sp-line{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:4px 0 8px;padding:5px 2px;min-height:30px}
+#spiderScanner .sp-dot{display:inline-flex;align-items:center;gap:4px;flex:none;padding:4px 6px;border:1px solid rgba(39,201,149,.35);border-radius:5px;background:rgba(39,201,149,.09);white-space:nowrap;font-size:8px;line-height:1.2}
+#spiderScanner .sp-dot.sell{border-color:rgba(240,107,126,.4);background:rgba(240,107,126,.09)}
+#spiderScanner .sp-dot b{font-size:9px;font-weight:950;color:#4adeb5}
+#spiderScanner .sp-dot.sell b{color:#fb8292}
+#spiderScanner .sp-dot i{font-style:normal;font-weight:850;color:#f5c56b}
+#spiderScanner .sp-dot small{font-size:8px;color:#a9bfd3;font-variant-numeric:tabular-nums}
+#spiderScanner .sp-dot.hist{opacity:.78}
+#spiderScanner .sp-dot.rt{box-shadow:0 0 0 1px rgba(247,229,138,.2)}
 #spiderScanner .sp-res{display:flex;gap:3px;flex-wrap:wrap;margin:4px 0}
 #spiderScanner .sp-res i{width:9px;height:9px;border-radius:2px;background:#27c995}
 #spiderScanner .sp-res i.l{background:#f06b7e}
