@@ -2613,40 +2613,69 @@ let spPanelDrag = null;
 let spPanelPos = null;
 function spPlacePanel(panel, x, y) {
   const stage = document.querySelector('.chart-stage');
+  if (!stage) return { x, y };
   const maxX = Math.max(0, stage.clientWidth - panel.offsetWidth);
   const maxY = Math.max(0, stage.clientHeight - panel.offsetHeight);
   const pos = { x: Math.min(maxX, Math.max(0, x)), y: Math.min(maxY, Math.max(0, y)) };
   panel.style.left = pos.x + 'px'; panel.style.top = pos.y + 'px';
   panel.style.right = 'auto'; panel.style.bottom = 'auto';
-  spSnapPanelPixels(panel);
+  panel.style.translate = 'none';
   return pos;
+}
+// Tự dò vị trí có sai số raster nhỏ nhất trên lưới pixel vật lý.
+// Đo cả panel và các dòng chữ chính vì vị trí ổn định của khung chưa chắc
+// đã là vị trí ổn định của chữ khi chart-stage có tọa độ lẻ.
+const spPanelCalibration = new WeakMap();
+function spPanelPixelScore(panel, dpr) {
+  const nodes = [panel, ...panel.querySelectorAll('.sp-title, .sp-state, .sp-mood')];
+  let score = 0;
+  for (const node of nodes) {
+    const r = node.getBoundingClientRect();
+    for (const v of [r.left, r.top, r.right, r.bottom]) {
+      const px = v * dpr;
+      const error = Math.abs(px - Math.round(px));
+      score += error * error;
+    }
+  }
+  return score;
+}
+function spCalibratePanelPosition(panel, x, y) {
+  if (!panel || panel.hidden || !panel.isConnected) return;
+  const token = (spPanelCalibration.get(panel) || 0) + 1;
+  spPanelCalibration.set(panel, token);
+  // Đợi chart hoàn tất layout sau khi mở/đổi kích thước rồi mới đo.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (spPanelCalibration.get(panel) !== token || panel.hidden || !panel.isConnected) return;
+    const stage = document.querySelector('.chart-stage');
+    if (!stage) return;
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const step = 1 / dpr;
+    const baseX = x, baseY = y;
+    let best = null, bestScore = Infinity;
+    // Dò vùng 5x5 quanh vị trí dự kiến, mỗi bước đúng một pixel vật lý.
+    for (let iy = -2; iy <= 2; iy++) {
+      for (let ix = -2; ix <= 2; ix++) {
+        const pos = spPlacePanel(panel, baseX + ix * step, baseY + iy * step);
+        const score = spPanelPixelScore(panel, dpr);
+        if (score < bestScore) { bestScore = score; best = pos; }
+      }
+    }
+    if (best) spPlacePanel(panel, best.x, best.y);
+    spPanelPos = best || { x: baseX, y: baseY };
+  }));
 }
 function positionSpiderScanner() {
   const panel = $('spiderScanner');
   const stage = document.querySelector('.chart-stage');
   if (!panel || !stage || panel.hidden || spPanelDrag) return;
-  // Chỉ kẹp trong khung khi hiển thị, không ghi đè vị trí đã lưu (xoay máy rồi xoay lại vẫn đúng chỗ)
-  spPlacePanel(panel, spPanelPos ? spPanelPos.x : 8, spPanelPos ? spPanelPos.y : 8);
+  const x = spPanelPos ? spPanelPos.x : 8;
+  const y = spPanelPos ? spPanelPos.y : 8;
+  spCalibratePanelPosition(panel, x, y);
 }
 function spResetPanelPosition() {
   spPanelPos = null;
   try { localStorage.removeItem(SP_POS_KEY); } catch (_) {}
   positionSpiderScanner();
-}
-// Căn toàn bộ panel theo lưới pixel vật lý. Căn ở panel thay vì từng dòng chữ
-// để mọi nội dung giữ nguyên vị trí tương đối khi người dùng kéo panel.
-const spPanelPixelOffsets = new WeakMap();
-function spSnapPanelPixels(panel) {
-  if (!panel || !window.devicePixelRatio) return;
-  const dpr = window.devicePixelRatio;
-  const rect = panel.getBoundingClientRect();
-  const previous = spPanelPixelOffsets.get(panel) || { x: 0, y: 0 };
-  const baseLeft = rect.left - previous.x;
-  const baseTop = rect.top - previous.y;
-  const x = Math.round(baseLeft * dpr) / dpr - baseLeft;
-  const y = Math.round(baseTop * dpr) / dpr - baseTop;
-  panel.style.translate = x || y ? x + 'px ' + y + 'px' : 'none';
-  spPanelPixelOffsets.set(panel, { x, y });
 }
 function spBindPanelDrag(panel) {
   const style = document.createElement('style');
@@ -2674,6 +2703,7 @@ function spBindPanelDrag(panel) {
     if (!d.moved) return;
     swallowClickUntil = performance.now() + 350;
     spPanelPos = d.pos;
+    spCalibratePanelPosition(panel, d.pos.x, d.pos.y);
   };
   panel.addEventListener('pointerdown', event => {
     if (spPanelDrag || event.button > 0) return;
