@@ -2625,6 +2625,22 @@ function spResetPanelPosition() {
   try { localStorage.removeItem(SP_POS_KEY); } catch (_) {}
   positionSpiderScanner();
 }
+// Căn các dòng chữ vào lưới pixel vật lý để tránh raster hóa ở nửa pixel trên màn hình DPR cao.
+const spTextPixelOffsets = new WeakMap();
+function spSnapTextPixels(panel) {
+  if (!panel || !window.devicePixelRatio) return;
+  const dpr = window.devicePixelRatio;
+  panel.querySelectorAll('.sp-title, .sp-state, .sp-mood').forEach(el => {
+    const rect = el.getBoundingClientRect();
+    const previous = spTextPixelOffsets.get(el) || { x: 0, y: 0 };
+    const baseLeft = rect.left - previous.x;
+    const baseTop = rect.top - previous.y;
+    const x = Math.round(baseLeft * dpr) / dpr - baseLeft;
+    const y = Math.round(baseTop * dpr) / dpr - baseTop;
+    el.style.translate = x || y ? x + 'px ' + y + 'px' : 'none';
+    spTextPixelOffsets.set(el, { x, y });
+  });
+}
 function spBindPanelDrag(panel) {
   const style = document.createElement('style');
   style.textContent = '#spiderScanner .sp-head{cursor:grab;touch-action:none}#spiderScanner.sp-collapsed{touch-action:none;cursor:grab}';
@@ -2668,8 +2684,20 @@ function spBindPanelDrag(panel) {
     if (performance.now() >= swallowClickUntil) return;
     event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
   }, true);
-  window.addEventListener('resize', () => setTimeout(positionSpiderScanner, 120));
-  if (window.ResizeObserver) new ResizeObserver(() => positionSpiderScanner()).observe(panel);
+  // Chỉnh riêng vị trí raster của chữ; không thay đổi layout, nội dung hay vị trí panel.
+  const snapText = () => spSnapTextPixels(panel);
+  if (window.MutationObserver) {
+    new MutationObserver(snapText).observe(panel, { subtree: true, childList: true, characterData: true });
+  }
+  snapText();
+  window.addEventListener('resize', () => setTimeout(() => {
+    positionSpiderScanner();
+    snapText();
+  }, 120));
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    positionSpiderScanner();
+    snapText();
+  }).observe(panel);
 }
 function updateSpiderScanner(signals) {
   const panel = ensureSpiderScanner();
