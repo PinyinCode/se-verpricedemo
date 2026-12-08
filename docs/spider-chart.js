@@ -1498,19 +1498,25 @@ function spRenderNews(panel) {
   const events = [...unique.values()].sort((a,b) => a.timeMs - b.timeMs).slice(0, 30);
   const list = panel.querySelector('.sp-news-list');
   if (!list) return;
-  list.innerHTML = events.length ? events.map(e => {
+  // Tin trong 15 phút tới được đưa lên đầu danh sách và làm nổi bật.
+  const imminent = events.filter(e => e.timeMs - now <= 15 * 60000);
+  const ordered = [...imminent, ...events.filter(e => !imminent.includes(e))];
+  list.innerHTML = ordered.length ? ordered.map(e => {
     const date = new Date(e.timeMs).toLocaleDateString('vi-VN', {
       timeZone:'Asia/Ho_Chi_Minh', day:'2-digit', month:'2-digit', year:'numeric'
     });
     const time = spNewsTime(e.timeMs);
     const impact = String(e.impact || 'Tin kinh tế');
-    return '<article class="sp-news-item">'
+    const isImminent = e.timeMs - now <= 15 * 60000;
+    return '<article class="sp-news-item' + (isImminent ? ' sp-news-imminent' : '') + '">'
+      + (isImminent ? '<div class="sp-news-alert">SẮP RA TIN</div>' : '')
       + '<div class="sp-news-datetime"><time>' + date + ' · ' + time + ' GMT+7</time>'
       + '<span class="sp-news-currency">' + esc(e.currency) + '</span></div>'
       + '<div class="sp-news-title">' + esc(e.title) + '</div>'
       + '<div class="sp-news-foot"><span>' + esc(impact) + '</span><span>' + esc(spNewsCountdown(e.timeMs, now)) + '</span></div>'
       + '</article>';
   }).join('') : '<div class="sp-news-empty">Chưa có tin sắp công bố trong 7 ngày tới.</div>';
+  if (imminent.length && list.parentElement) list.parentElement.scrollTop = 0;
   const meta = panel.querySelector('.sp-news-meta');
   if (meta) meta.textContent = 'LỊCH KINH TẾ · ' + events.length + ' SỰ KIỆN · GMT+7';
 }
