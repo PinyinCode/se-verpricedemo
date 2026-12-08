@@ -218,6 +218,15 @@
 #accountUserEmail{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #accountAuthDock button{flex:none;border:1px solid #64748b;border-radius:7px;padding:8px 12px;background:#263b56;color:#fff;cursor:pointer;font-weight:700}
 #accountAuthDock button:hover{background:#345477}
+
+/* Khối trạng thái đồng bộ tin */
+.news-sync-box{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;margin-bottom:10px;border:1px solid #27405e;border-radius:10px;background:rgba(13,26,43,.6)}
+.news-sync-info{min-width:0;flex:1}
+.news-sync-info label{display:block;margin-bottom:3px;font-size:12px;color:#8ea0b8}
+#newsFeedStatus{font-size:13px;line-height:1.45;opacity:.9;overflow-wrap:anywhere}
+.news-sync-box .btn.news-sync-btn:not(.primary):not(.danger){flex:none;min-height:36px;padding:0 14px;border-radius:8px;border-color:transparent;background:linear-gradient(135deg,#0f9f8f,#2563eb);color:#fff;white-space:nowrap}
+.news-sync-box .btn.news-sync-btn:not(.primary):not(.danger):hover{border-color:#2dd4bf}
+@media(max-width:480px){.news-sync-box{flex-direction:column;align-items:stretch}.news-sync-btn{width:100%}}
 </style>
 <link rel="stylesheet" href="./auth.css">
 <style id="ui-theme">
@@ -248,6 +257,24 @@ h1,.card h2,.confirm-dialog h3{color:#7ee8d6}
 #accountAuthOverlay #accountLoginBtn{background:linear-gradient(135deg,#0f9f8f,#2563eb)}
 #accountAuthOverlay #accountLoginBtn:hover{background:linear-gradient(135deg,#12b3a1,#2f6ff0)}
 #accountAuthDock{border-color:rgba(122,162,204,.18);background:#0f1c2e}
+
+/* ===== Rà soát UI ===== */
+/* Chấm trạng thái có màu ngay từ đầu, không để lại khoảng trống lệch trái */
+.status-dot{background:#64748b}
+.status-dot.online{background:#22c55e}
+.status-dot.offline{background:#ef4444}
+/* Select mức độ tin không bị cắt chữ */
+.input-row select[data-key="news_impact_filter"]{width:190px;max-width:62%}
+/* Nút Lưu: chỉ hiện khi có thay đổi (hoặc đang lưu) để không che nội dung; tránh thanh home iPhone */
+.save-btn{bottom:max(24px,calc(env(safe-area-inset-bottom) + 12px));right:max(24px,env(safe-area-inset-right));transition:opacity .2s,transform .2s,background .2s}
+.save-btn:disabled:not(.saving){opacity:0;transform:translateY(16px);pointer-events:none}
+.save-btn.saving:disabled{opacity:.85;cursor:progress}
+.toast{bottom:max(90px,calc(env(safe-area-inset-bottom) + 78px))}
+@media(max-width:680px){
+  .save-btn{left:14px;right:14px;width:auto;padding:14px 16px}
+  .toast{left:14px;right:14px;text-align:center}
+}
+@media(max-width:780px){.field-time{grid-column:1/-1}}
 </style>
 
 <!-- Đăng nhập dùng chung với trang biểu đồ -->
@@ -415,19 +442,19 @@ h1,.card h2,.confirm-dialog h3{color:#7ee8d6}
         <div class="toggle-label">Tự động đồng bộ tin (Finance Calendar)<small>Server lấy lịch lúc 00:05 GMT+7 từ thứ Hai đến thứ Sáu. Gói Free giới hạn tối đa 20 sự kiện/lần.</small></div>
         <div class="switch" data-key="news_auto_sync_enabled"></div>
       </div>
-      <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 10px;">
-        <div class="input-row">
-          <label>Mức độ tin tự động</label>
-          <select data-key="news_impact_filter">
-            <option value="High">Chỉ tin High (đỏ)</option>
-            <option value="High+Medium">High + Medium (đỏ + cam)</option>
-          </select>
-        </div>
-        <div class="input-row">
+      <div class="input-row" style="margin-bottom:10px;">
+        <label>Mức độ tin tự động</label>
+        <select data-key="news_impact_filter">
+          <option value="High">Chỉ tin High (đỏ)</option>
+          <option value="High+Medium">High + Medium (đỏ + cam)</option>
+        </select>
+      </div>
+      <div class="news-sync-box">
+        <div class="news-sync-info">
           <label>Trạng thái đồng bộ</label>
-          <div id="newsFeedStatus" style="font-size:13px;opacity:.85;padding:8px 0;">—</div>
-          <button type="button" id="newsSyncBtn" style="margin-top:4px;">Đồng bộ ngay</button>
+          <div id="newsFeedStatus">—</div>
         </div>
+        <button type="button" id="newsSyncBtn" class="btn news-sync-btn">⟳ Đồng bộ ngay</button>
       </div>
       <div id="newsFeedList" style="font-size:12px;opacity:.8;margin-bottom:14px;"></div>
       <div style="font-size:11px;color:#94a3b8;margin:-6px 0 14px;">Nguồn dữ liệu: <a href="https://www.financecalendar.com" target="_blank" rel="noopener noreferrer" style="color:#7ee8d6;">Finance Calendar</a></div>
@@ -448,7 +475,7 @@ h1,.card h2,.confirm-dialog h3{color:#7ee8d6}
             <option value="ALL">ALL</option>
           </select>
         </div>
-        <div class="field-box">
+        <div class="field-box field-time">
           <label for="newsTimeInput">Giờ ra tin (GMT+7)</label>
           <input type="datetime-local" id="newsTimeInput">
         </div>
@@ -602,6 +629,7 @@ function updateSaveButton() {
   const btn = document.getElementById("saveBtn");
   const count = Object.keys(pendingChanges).length;
   btn.disabled = count === 0 || isSaving;
+  btn.classList.toggle("saving", !!isSaving);
   btn.textContent = isSaving
     ? "Đang lưu..."
     : (count > 0 ? `Lưu ${count} thay đổi` : "Lưu thay đổi");
