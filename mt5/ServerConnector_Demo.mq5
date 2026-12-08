@@ -73,6 +73,9 @@ ulong g_candleFastMs[];
 long  g_candleGapFrom[];
 string g_candleFullDigests[];
 string g_lastScanPayload = "";
+ulong  g_lastMwPost = 0;
+ulong  g_lastMwSent = 0;
+string g_lastMwPayload = "";
 string g_lastTodaySignalsPayload = "";
 ulong g_lastHistoryPost = 0;
 ulong g_lastCommissionPost = 0;
@@ -848,6 +851,32 @@ void PublishScanStatus()
       Print("[SERVER] Scan status upload failed. HTTP=",status," response=",response);
 }
 
+// Gui DANH SACH MARKET WATCH that (them/bot cap tien tren MT5 la web tu them/bot theo)
+void PublishMarketWatchList()
+{
+   if(g_netBusy || !Due(g_lastMwPost,5)) return;
+   g_lastMwPost=GetTickCount64();
+   string syms[];
+   int n=CollectSymbolsFromCsvOrMarketWatch("",syms,false);
+   string items="";
+   for(int i=0;i<n;i++)
+   {
+      if(items!="") items+=",";
+      items+="\""+JsonEscape(syms[i])+"\"";
+   }
+   string body="{\"component\":\"MARKET-WATCH\",\"symbols\":["+items+"]}";
+   if(body==g_lastMwPayload && !ResendDue(g_lastMwSent)) return;
+
+   string response; int status;
+   if(HttpRequest("POST","/api/scans",body,response,status))
+   {
+      g_lastMwPayload=body;
+      g_lastMwSent=GetTickCount64();
+   }
+   else
+      Print("[SERVER] Market Watch list upload failed. HTTP=",status," response=",response);
+}
+
 void PublishTodaySignals()
 {
    if(g_netBusy) return;
@@ -1439,6 +1468,7 @@ void OnTimer()
    {
       g_lastPoll=GetTickCount64();
       PublishScanStatus();
+      PublishMarketWatchList();
       PublishTodaySignals();
       ImportDivergenceQueue();
       ImportLegacyDivergenceSignal();
