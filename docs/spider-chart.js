@@ -1,9 +1,3 @@
-// Cờ thử nghiệm qua URL (không cần mở console): thêm ?t=anim,radar,snap sau địa chỉ trang.
-//   anim  = tắt mọi animation/transition CSS trong panel
-//   radar = radar chỉ vẽ 1 lần, không chạy vòng lặp
-//   snap  = tắt canh pixel canvas
-const SP_TEST = new Set(String(new URLSearchParams(location.search).get('t') || '').split(',').filter(Boolean));
-if (SP_TEST.has('anim')) document.head.insertAdjacentHTML('beforeend', '<style>#spiderScanner,#spiderScanner *,#spiderScanner *:before,#spiderScanner *:after{animation:none!important;transition:none!important}</style>');
 /* Spider Chart module
  * Phụ trách panel/radar, chat, spider trên chart, tơ SL/TP và animation.
  * Hình dáng nhện nằm ở spider-skins.js (nạp trước file này).
@@ -319,24 +313,6 @@ function spQuietMarketChatLines() {
   if (weekday === 'Friday' && hour >= 20) lines.push('Thứ Sáu về cuối ngày · ' + W + ' kiểm tra lịch cuối tuần trước khi thị trường đóng cửa.');
   return lines;
 }
-// Khóa chiều cao khung chat theo câu dài nhất để hiệu ứng gõ/xóa không làm panel co giãn
-// (panel đổi chiều cao -> ResizeObserver -> spPlacePanel kẹp lại vị trí -> panel nhích).
-function spReserveChatHeight(moodEl, messages) {
-  const w = moodEl.clientWidth;
-  if (!w || !messages.length) return;
-  const key = w + '|' + messages.map(m => m.text).join('\u0001');
-  if (moodEl._spReserveKey === key) return;
-  moodEl._spReserveKey = key;
-  const ghost = moodEl.cloneNode(false);
-  ghost.removeAttribute('id');
-  ghost.className = moodEl.className;
-  ghost.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;left:-9999px;top:0;height:auto;min-height:0;width:' + w + 'px';
-  (moodEl.parentNode || document.body).appendChild(ghost);
-  let max = 0;
-  for (const m of messages) { ghost.textContent = m.text; max = Math.max(max, ghost.getBoundingClientRect().height); }
-  ghost.remove();
-  if (max > 0) moodEl.style.minHeight = Math.ceil(max) + 'px';
-}
 function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
@@ -419,9 +395,7 @@ function spSpiderChat(panel, mood) {
     ...(news ? [{ state:news.state === 'bad' ? 'CẢNH BÁO TIN ĐỎ' : news.state === 'warn' ? 'NHẮC LỊCH TIN' : 'LỊCH TIN HÔM NAY', text:news.text, kind:'news' }] : [])
   ].filter(x => typeof x.state === 'string' && x.state.trim() && typeof x.text === 'string' && x.text.trim());
 
-  // Signature chỉ theo cấu trúc (loại + trạng thái), không theo số liệu sống (P/L, đếm ngược tin)
-  // để chữ không bị xóa và gõ lại từ đầu mỗi lần số đổi.
-  const signature = messages.map(x => x.kind + '|' + x.state).join('||');
+  const signature = messages.map(x => x.state + '|' + x.text).join('||');
   let chat = moodEl._spiderChat;
   if (!chat) chat = moodEl._spiderChat = { signature:'', messages:[], index:0, char:0, phase:'typing', timer:0 };
   if (chat.signature !== signature) {
@@ -429,14 +403,12 @@ function spSpiderChat(panel, mood) {
     if (chat.timer) clearTimeout(chat.timer);
     chat.timer = 0; moodEl.textContent = '';
   }
-  chat.messages = messages;   // cập nhật nội dung mới tại chỗ, không reset hiệu ứng gõ
   moodEl.classList.remove('sp-act','sp-link'); delete moodEl.dataset.k; moodEl.removeAttribute('role');
   if (!chat.messages.length) {
     if (chat.timer) clearTimeout(chat.timer);
     chat.timer = 0; stateEl.textContent = ''; moodEl.textContent = '';
     return;
   }
-  spReserveChatHeight(moodEl, chat.messages);
   const step = () => {
     if (!moodEl.isConnected) { chat.timer = 0; return; }
     const item = chat.messages[chat.index % chat.messages.length];
@@ -809,25 +781,10 @@ function spStopRadarAnimation() {
   if (spRadarRaf) cancelAnimationFrame(spRadarRaf);
   spRadarRaf = 0;
 }
-// Canh canvas radar về đúng pixel thiết bị (chống rung 1px do toạ độ lẻ khi dpr > 1).
-// Đo vị trí gốc (đã trừ phần bù cũ) rồi bù lại phần lẻ bằng translate; chỉ ghi style khi giá trị đổi.
-function spSnapCanvas(c) {
-  if (SP_TEST.has('snap') || !c || !c.isConnected) return;
-  const k = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
-  const ox = c._spSnapX || 0, oy = c._spSnapY || 0;
-  const bx = r.left - ox, by = r.top - oy;
-  const dx = Math.round(bx * k) / k - bx, dy = Math.round(by * k) / k - by;
-  if (Math.abs(dx - ox) < 0.005 && Math.abs(dy - oy) < 0.005) return;
-  c._spSnapX = dx; c._spSnapY = dy;
-  c.style.transform = (Math.abs(dx) < 0.005 && Math.abs(dy) < 0.005) ? '' : 'translate(' + dx.toFixed(3) + 'px,' + dy.toFixed(3) + 'px)';
-}
-let spSnapAt = 0;
 function spStartRadarAnimation(canvas, nodes, side) {
   spRadarCanvas = canvas; spRadarNodes = nodes; spRadarSide = side;
   if (!canvas || !canvas.clientWidth) return;
-  spSnapCanvas(canvas);
   spDrawRadar(canvas, nodes, side, performance.now());
-  if (SP_TEST.has('radar')) return;
   if (spRadarRaf || document.hidden || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
   const tick = now => {
     spRadarRaf = 0;
@@ -835,7 +792,6 @@ function spStartRadarAnimation(canvas, nodes, side) {
     if (!panel || panel.hidden || spTab !== 'radar' || document.hidden ||
         !canvas.isConnected || !panel.querySelector('.sp-pane.on .sp-radar') ||
         (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
-    if (now - spSnapAt > 400) { spSnapAt = now; spSnapCanvas(canvas); }   // layout đổi (mood xuống dòng, kéo panel...) thì canh lại
     if (now - spRadarLast >= (spLiteFx() ? 66 : (spIsStandalone() ? 45 : 30))) { spRadarLast = now; spDrawRadar(canvas, spRadarNodes, spRadarSide, now); }
     spRadarRaf = requestAnimationFrame(tick);
   };
@@ -1148,7 +1104,7 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
   }
   const changeAge = now - (canvas._spChangedAt || now);
   const w = canvas.clientWidth, h = canvas.clientHeight || 150;
-  const dpr = Math.min(spLiteFx() ? 2 : 3, Math.max(1, Number(window.devicePixelRatio) || 1));   // 3x để khớp 1:1 với iPhone; chế độ nhẹ giữ 2x cho đỡ giật
+  const dpr = Math.min(2, Math.max(1, Number(window.devicePixelRatio) || 1));   // giới hạn 2x: iPhone 3x vẽ nhiều gấp ~2,25 lần điểm ảnh, dễ giật
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2006,7 +1962,6 @@ function spDrawTradeSilk() {
     html += '<g class="st-spider" data-ticket="' + ticket + '" data-ex="' + xE.toFixed(1) + '" data-ey="' + y0.toFixed(1) + '" transform="translate(' + (xE + es.dx).toFixed(1) + ' ' + y0.toFixed(1) + ')"><circle class="st-grab" r="22"/><circle class="st-halo" r="11"/><circle class="st-edge-alert" r="18" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0" pointer-events="none"/><g class="st-drag-orb" pointer-events="none"><circle class="st-drag-orb-core" r="4.2"/><circle class="st-drag-orb-ring" r="9"/><path class="st-drag-orb-tail" d="M-13 0 Q0 -5 13 0"/></g>' + profitTag + lotTag + '</g>';
   });
   svg.innerHTML = html;
-  if (spChartDragPointerId != null) svg.querySelectorAll('.st-spider').forEach(n => n.classList.add('st-drag-animation'));   // node mới không mất class khi đang kéo
   spGeo = geo;
   // Neo đầu tơ ngay tại vị trí nhện đang đứng, không vẽ lại từ điểm vào lệnh ban đầu
   // (nếu không, mỗi lần vẽ lại tơ sẽ loé ở điểm cũ rồi mới nhảy về nhện).
@@ -2216,21 +2171,7 @@ function spCrawlTick(now) {
     // Khi người dùng kéo chart/thang giá, đổi nhện thành lõi năng lượng chuyển động;
     // khi thả tay, bỏ class để hiện lại đúng hình nhện và animation chân.
     node.classList.toggle('st-drag-animation', spChartDragPointerId != null);
-    let ex = parseFloat(node.dataset.ex), ey = parseFloat(node.dataset.ey);
-    // Tính lại tọa độ Entry theo chart mỗi frame để nhện không đứng yên rồi nhảy (trước đây chỉ cập nhật mỗi 500ms).
-    try {
-      const pp = (Array.isArray(chartOpenPositions) ? chartOpenPositions : []).find(i => String(i.ticket ?? i.id ?? '') === ticket);
-      if (pp) {
-        const hr = $('priceChart').getBoundingClientRect(), sr = stage.getBoundingClientRect();
-        const yl = candleSeries.priceToCoordinate(Number(pp.entry));
-        let xl = priceChart.timeScale().timeToCoordinate(Number(pp.opened_at));
-        const psw2 = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ps-w')) || 60;
-        const ox2 = hr.left - sr.left, oy2 = hr.top - sr.top;
-        if (Number.isFinite(yl)) { ey = oy2 + yl; node.dataset.ey = ey.toFixed(1); }
-        xl = Number.isFinite(xl) ? ox2 + Math.min(Math.max(xl, 112), hr.width - psw2 - 60) : ox2 + 112;
-        ex = xl; node.dataset.ex = ex.toFixed(1);
-      }
-    } catch (_) {}
+    const ex = parseFloat(node.dataset.ex), ey = parseFloat(node.dataset.ey);
     const g0 = byTicket.get(ticket)[0];
     const nowT = performance.now();
     let spd = 0;
@@ -2291,7 +2232,7 @@ function spCrawlTick(now) {
     const breathe = 1 + 0.04 * Math.sin(nowT / 450 + es.seed);
     const rest = !moving && es.act === 'wave' ? Math.sin(nowT / 140) * 0.35 : 0;
     const bob = !moving ? Math.sin(nowT / 700 + es.seed) * 0.5 : Math.abs(Math.sin(es.phase)) * -0.8;
-    node.setAttribute('transform', 'translate(' + (ex + es.dx).toFixed(1) + ' ' + ey.toFixed(1) + ')');
+    node.setAttribute('transform', 'translate(' + (ex + es.dx).toFixed(1) + ' ' + (ey + bob).toFixed(1) + ')');
     const edgePulse = node.querySelector('.st-edge-alert');
     if (edgePulse) {
       const remain = Math.max(0, (es.edgeAlertUntil || 0) - nowT);
@@ -2668,11 +2609,8 @@ function spPlacePanel(panel, x, y) {
   const maxX = Math.max(0, stage.clientWidth - panel.offsetWidth);
   const maxY = Math.max(0, stage.clientHeight - panel.offsetHeight);
   const pos = { x: Math.min(maxX, Math.max(0, x)), y: Math.min(maxY, Math.max(0, y)) };
-  const L = pos.x + 'px', T = pos.y + 'px';
-  if (panel.style.left !== L) panel.style.left = L;
-  if (panel.style.top !== T) panel.style.top = T;
-  if (panel.style.right !== 'auto') panel.style.right = 'auto';
-  if (panel.style.bottom !== 'auto') panel.style.bottom = 'auto';
+  panel.style.left = pos.x + 'px'; panel.style.top = pos.y + 'px';
+  panel.style.right = 'auto'; panel.style.bottom = 'auto';
   return pos;
 }
 function positionSpiderScanner() {
@@ -4622,45 +4560,3 @@ function spLiveTick(now) {
 }
 
 if (SP_LIVE_ON) { spLiveStyle(); setInterval(spLiveScan, 300); }
-
-// Canh lại canvas radar khi đổi cỡ / xoay máy.
-window.addEventListener('resize', () => spSnapCanvas(document.querySelector('#spiderScanner .sp-radar')));
-
-// Sau khi tải xong: chạy lại đúng các bước layout mà "đổi kích thước cửa sổ" kích hoạt (mở console trên iPhone làm hết rung).
-// Lần tính đầu tiên có thể xảy ra khi font / thanh địa chỉ / khung chart chưa ổn định nên panel lệch 1px.
-function spRelayoutPass() {
-  try { if (typeof applyChartDimensions === 'function') applyChartDimensions(); } catch (_) {}
-  try { window.dispatchEvent(new Event('resize')); } catch (_) {}
-  try { spSnapCanvas(document.querySelector('#spiderScanner .sp-radar')); } catch (_) {}
-}
-[600, 2500].forEach(ms => setTimeout(spRelayoutPass, ms));
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(spRelayoutPass, 150));
-if (window.visualViewport) window.visualViewport.addEventListener('resize', () => spSnapCanvas(document.querySelector('#spiderScanner .sp-radar')));
-
-// ===== Ghi log layout để chẩn đoán rung 1px (đặt SP_DEBUG_LAYOUT = false để tắt) =====
-// Chỉ ghi khi có giá trị đổi, trong 2 phút đầu sau khi tải; đọc bằng: _spLog.join('\n')
-const SP_DEBUG_LAYOUT = true;
-if (SP_DEBUG_LAYOUT) {
-  window._spLog = [];
-  const t0 = performance.now(), vv = window.visualViewport, last = {};
-  const r2 = v => Math.round(v * 100) / 100;
-  const note = s => { if (window._spLog.length < 400) window._spLog.push(((performance.now() - t0) / 1000).toFixed(2) + 's ' + s); };
-  ['resize', 'orientationchange'].forEach(e => window.addEventListener(e, () => note('EVENT ' + e + ' ' + innerWidth + 'x' + innerHeight)));
-  if (vv) vv.addEventListener('resize', () => note('EVENT vv.resize ' + r2(vv.width) + 'x' + r2(vv.height)));
-  const frame = () => {
-    const p = document.getElementById('spiderScanner'), st = document.querySelector('.chart-stage');
-    if (p && st) {
-      const q = sel => { const e = p.querySelector(sel); return e ? e.getBoundingClientRect() : null; };
-      const sr = st.getBoundingClientRect(), pr = p.getBoundingClientRect(), h = q('.sp-head'), m = q('.sp-mood'), c = q('.sp-radar');
-      const cur = { stageTop: sr.top, stageH: sr.height, panelTop: pr.top, panelH: pr.height, headH: h && h.height, moodH: m && m.height, radarTop: c && c.top, innerH: innerHeight, vvH: vv && vv.height, vvTop: vv && vv.offsetTop, scrollY: scrollY, dpr: devicePixelRatio };
-      const first = !last._init; last._init = 1;
-      const diff = [];
-      for (const k in cur) { const v = cur[k] == null ? null : r2(cur[k]); if (!first && last[k] !== v) diff.push(k + ' ' + last[k] + '→' + v); last[k] = v; }
-      if (first) note('INIT ' + JSON.stringify(cur));
-      else if (diff.length) note(diff.join(' · '));
-    }
-    if (performance.now() - t0 < 120000) requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-}
-
