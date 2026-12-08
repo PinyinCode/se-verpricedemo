@@ -1844,8 +1844,8 @@ dialog[open]{animation:uiPop .18s ease-out}
   </div>
 </dialog>
 
-<script src="./spider-skins.js"></script>
-<script src="./spider-chart.js"></script>
+<script src="./spider-skins.js?v=20261208"></script>
+<script src="./spider-chart.js?v=20261208"></script>
 <script src="./spider-sync.js"></script>
 <script>
 let API_BASE = String(window.FOREX_API_BASE || '');
@@ -5837,14 +5837,24 @@ function syncSymbolOptionsFromScanStatus(scanStatus, latestTicks) {
   }
   // Scan rỗng/cũ (STANDBY, NEWS BLOCKED...) và dropdown chưa có danh sách (chưa có cache):
   // lấy symbol từ tick ServerConnector gửi lên = các cặp đang hiển thị trong Market Watch.
-  if (!symbols.length && !select.dataset.scanSymbols && latestTicks && typeof latestTicks === 'object') {
+  if (!symbols.length && latestTicks && typeof latestTicks === 'object') {
     const now = Date.now();
-    symbols = [...new Set(Object.keys(latestTicks).filter(sym => {
+    const tickSymbols = [...new Set(Object.keys(latestTicks).filter(sym => {
       const t = latestTicks[sym];
       if (!t || !(Number(t.bid) > 0 || Number(t.ask) > 0)) return false;
       const at = Date.parse(t.updated_at || '');
       return Number.isFinite(at) && now - at <= 120000;
     }).map(sym => String(sym).trim().toUpperCase()).filter(Boolean))].sort();
+    if (!select.dataset.scanSymbols) {
+      symbols = tickSymbols;
+    } else {
+      // Có sẵn danh sách (từ cache/lần scan trước) nhưng scan đang cũ: vẫn BỔ SUNG cặp mới thêm vào
+      // Market Watch (có tick tươi) để không bị kẹt ở danh sách cũ trong cache (vd. Safari thiếu AUDUSD).
+      const known = select.dataset.scanSymbols.split('|').filter(Boolean);
+      const knownSet = new Set(known);
+      const extra = tickSymbols.filter(sym => !knownSet.has(sym));
+      if (extra.length) symbols = [...known, ...extra].sort();
+    }
   }
   // Scan rỗng/cũ là trạng thái tạm thời -> giữ danh sách hiện có (cache hoặc lần nhận gần nhất).
   if (!symbols.length) return;
