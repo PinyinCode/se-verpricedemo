@@ -672,7 +672,7 @@ function spVolRsiBindDrag(stage) {
 function spVolumeRsiPatrolTick(now) {
   spVolRsiPatrol.raf=0;
   const stage=document.querySelector('.chart-stage'), panel=$('spiderScanner');
-  if(!stage||!panel||panel.hidden||spCollapsed||document.hidden){
+  if(!stage||!panel||panel.hidden||document.hidden){
     if(spVolRsiPatrol.canvas){spVolRsiPatrol.canvas.remove();spVolRsiPatrol.canvas=null;}
     // Ẩn do thu nhỏ/ẩn panel (không phải do tab nền): ghi mốc để mở lại thì chạy tiếp, không nhảy cóc.
     if(!document.hidden&&!spVolRsiPatrol.fxHiddenAt)spVolRsiPatrol.fxHiddenAt=now;
@@ -1384,7 +1384,8 @@ function spiderPlusRender(panel, latest, list) {
   panel.className = panel.className.replace(/\bsp-m-\S+/g, '').trim();
   if (mood.k) panel.classList.add('sp-m-' + mood.k);
   panel.classList.toggle('sp-collapsed', spCollapsed);
-  if (spTab !== 'radar' || spCollapsed || panel.hidden) spStopRadarAnimation();
+  if (spCollapsed && spTab !== 'radar') { spTab = 'radar'; spStore.set(SP_LS.tab, spTab); }
+  if (spTab !== 'radar' || panel.hidden) spStopRadarAnimation();
   spSpiderChat(panel, mood);
   const toggle = panel.querySelector('.sp-min-toggle');
   toggle.textContent = spCollapsed ? '+' : '−';
@@ -1446,7 +1447,7 @@ function spiderPlusRender(panel, latest, list) {
   panel.querySelector('.sp-g-left').textContent = score == null ? '0/100' : score.toFixed(0) + '/100 · ' + String(latest.strength || '').toUpperCase();
   panel.querySelector('.sp-g-right').textContent = thr > 0 ? 'Ngưỡng STRONG ' + thr.toFixed(0) : '';
 
-  if (spTab === 'radar' && !spCollapsed) {
+  if (spTab === 'radar') {
     spStartRadarAnimation(panel.querySelector('.sp-radar'), spNodes(latest, side), side);
   } else {
     spStopRadarAnimation();
@@ -2836,9 +2837,9 @@ let spiderFxLastRsi = null;
 let spiderFxMemories = [];
 // Nhện Pivot (tuần tra zigzag + nhện bắn tơ theo phân kỳ) chỉ hoạt động trên M15; H1/D1... không vẽ.
 function spiderPivotAllowed() {
-  // Panel thu nhỏ hoặc đang ẩn (chuyển sang D1) thì nhện do thám pivot cũng ẩn theo.
+  // Chỉ ẩn khi panel bị ẩn (chuyển sang D1); thu nhỏ vẫn chạy đủ animation.
   const panel = $('spiderScanner');
-  if (spCollapsed || (panel && panel.hidden)) return false;
+  if (panel && panel.hidden) return false;
   return String(($('tf') && $('tf').value) || '').toUpperCase() === 'M15';
 }
 // Lưu lại để mở rộng panel là nhện chạy tiếp ngay, không đợi nhịp nạp dữ liệu kế tiếp.
