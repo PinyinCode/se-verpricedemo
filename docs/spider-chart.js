@@ -313,6 +313,24 @@ function spQuietMarketChatLines() {
   if (weekday === 'Friday' && hour >= 20) lines.push('Thứ Sáu về cuối ngày · ' + W + ' kiểm tra lịch cuối tuần trước khi thị trường đóng cửa.');
   return lines;
 }
+// Khóa chiều cao khung chat theo câu dài nhất để hiệu ứng gõ/xóa không làm panel co giãn
+// (panel đổi chiều cao -> ResizeObserver -> spPlacePanel kẹp lại vị trí -> panel nhích).
+function spReserveChatHeight(moodEl, messages) {
+  const w = moodEl.clientWidth;
+  if (!w || !messages.length) return;
+  const key = w + '|' + messages.map(m => m.text).join('\u0001');
+  if (moodEl._spReserveKey === key) return;
+  moodEl._spReserveKey = key;
+  const ghost = moodEl.cloneNode(false);
+  ghost.removeAttribute('id');
+  ghost.className = moodEl.className;
+  ghost.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;left:-9999px;top:0;height:auto;min-height:0;width:' + w + 'px';
+  (moodEl.parentNode || document.body).appendChild(ghost);
+  let max = 0;
+  for (const m of messages) { ghost.textContent = m.text; max = Math.max(max, ghost.getBoundingClientRect().height); }
+  ghost.remove();
+  if (max > 0) moodEl.style.minHeight = Math.ceil(max) + 'px';
+}
 function spSpiderChat(panel, mood) {
   const stateEl = panel.querySelector('.sp-state'), moodEl = panel.querySelector('.sp-mood');
   if (!stateEl || !moodEl) return;
@@ -412,6 +430,7 @@ function spSpiderChat(panel, mood) {
     chat.timer = 0; stateEl.textContent = ''; moodEl.textContent = '';
     return;
   }
+  spReserveChatHeight(moodEl, chat.messages);
   const step = () => {
     if (!moodEl.isConnected) { chat.timer = 0; return; }
     const item = chat.messages[chat.index % chat.messages.length];
