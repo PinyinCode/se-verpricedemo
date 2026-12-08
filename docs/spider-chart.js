@@ -672,9 +672,15 @@ function spVolRsiBindDrag(stage) {
 function spVolumeRsiPatrolTick(now) {
   spVolRsiPatrol.raf=0;
   const stage=document.querySelector('.chart-stage'), panel=$('spiderScanner');
-  if(!stage||!panel||panel.hidden||document.hidden){
+  if(!stage||!panel||panel.hidden||spCollapsed||document.hidden){
     if(spVolRsiPatrol.canvas){spVolRsiPatrol.canvas.remove();spVolRsiPatrol.canvas=null;}
+    // Ẩn do thu nhỏ/ẩn panel (không phải do tab nền): ghi mốc để mở lại thì chạy tiếp, không nhảy cóc.
+    if(!document.hidden&&!spVolRsiPatrol.fxHiddenAt)spVolRsiPatrol.fxHiddenAt=now;
     spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);return;
+  }
+  if(spVolRsiPatrol.fxHiddenAt){
+    spVolRsiPatrol.start+=now-spVolRsiPatrol.fxHiddenAt;
+    spVolRsiPatrol.fxHiddenAt=0;spVolRsiPatrol.lastBuild=0;
   }
   spVolRsiBindDrag(stage);
   spVolRsiPatrol.raf=requestAnimationFrame(spVolumeRsiPatrolTick);
@@ -1378,7 +1384,7 @@ function spiderPlusRender(panel, latest, list) {
   panel.className = panel.className.replace(/\bsp-m-\S+/g, '').trim();
   if (mood.k) panel.classList.add('sp-m-' + mood.k);
   panel.classList.toggle('sp-collapsed', spCollapsed);
-  if (spTab !== 'radar' || panel.hidden) spStopRadarAnimation();
+  if (spTab !== 'radar' || spCollapsed || panel.hidden) spStopRadarAnimation();
   spSpiderChat(panel, mood);
   const toggle = panel.querySelector('.sp-min-toggle');
   toggle.textContent = spCollapsed ? '+' : '−';
@@ -1416,6 +1422,13 @@ function spiderPlusRender(panel, latest, list) {
       ? '' : (side ? (side === 'BUY' ? '▲ ' : '▼ ') + (score == null ? '' : score.toFixed(0)) : '');
     delete badge.dataset.k;
   }
+  const spRtFresh = x => {
+    if (!x || String(x.signal_type || '').toUpperCase() !== 'RT') return false;
+    const age = nowSec - (Number(x.signal_time || x.time2) - brokerOffsetSec);
+    return age >= -60 && age < 300;
+  };
+  // Thu nhỏ: điểm/hướng chỉ hiện khi có tín hiệu realtime (dưới 5 phút); còn lại chỉ là bản tin chạy chữ.
+  panel.classList.toggle('sp-rt-live', !!((side && spRtFresh(latest)) || showOtherBadge));
   badge.classList.toggle('other', showOtherBadge);
   badge.classList.toggle('sp-act', showOtherBadge);
   badge.classList.toggle('sell', !showOtherBadge && side === 'SELL');
@@ -1433,7 +1446,7 @@ function spiderPlusRender(panel, latest, list) {
   panel.querySelector('.sp-g-left').textContent = score == null ? '0/100' : score.toFixed(0) + '/100 · ' + String(latest.strength || '').toUpperCase();
   panel.querySelector('.sp-g-right').textContent = thr > 0 ? 'Ngưỡng STRONG ' + thr.toFixed(0) : '';
 
-  if (spTab === 'radar') {
+  if (spTab === 'radar' && !spCollapsed) {
     spStartRadarAnimation(panel.querySelector('.sp-radar'), spNodes(latest, side), side);
   } else {
     spStopRadarAnimation();
@@ -2527,6 +2540,7 @@ function spiderPlusClick(event, panel) {
     spCollapsed = !spCollapsed;
     if (spCollapsed) { spTab = 'radar'; spStore.set(SP_LS.tab, spTab); }
     spStore.set(SP_LS.collapsed, spCollapsed ? '1' : '0');
+    spSyncPivotFx();
   } else if (btn.classList.contains('sp-tab')) {
     spTab = btn.dataset.tab; spStore.set(SP_LS.tab, spTab);
   } else if (btn.classList.contains('sp-row') || btn.classList.contains('sp-link') || btn.classList.contains('sp-badge')) {
@@ -2822,8 +2836,37 @@ let spiderFxLastRsi = null;
 let spiderFxMemories = [];
 // Nhện Pivot (tuần tra zigzag + nhện bắn tơ theo phân kỳ) chỉ hoạt động trên M15; H1/D1... không vẽ.
 function spiderPivotAllowed() {
+  // Panel thu nhỏ hoặc đang ẩn (chuyển sang D1) thì nhện do thám pivot cũng ẩn theo.
+  const panel = $('spiderScanner');
+  if (spCollapsed || (panel && panel.hidden)) return false;
   return String(($('tf') && $('tf').value) || '').toUpperCase() === 'M15';
 }
+// Lưu lại để mở rộng panel là nhện chạy tiếp ngay, không đợi nhịp nạp dữ liệu kế tiếp.
+let spiderPatrolBarsCache = null;   // { key, bars }
+let spiderFxResume = null;          // { key, signal, bars, rsi }
+const spiderFxKey = () => String(($('symbol') && $('symbol').value) || '').toUpperCase() + '|' + String(($('tf') && $('tf').value) || '').toUpperCase();
+function spSyncPivotFx() {
+  if (!spiderPivotAllowed()) {
+    if (spiderFxLastSignal && spiderFxLastBars) spiderFxResume = { key: spiderFxKey(), signal: spiderFxLastSignal, bars: spiderFxLastBars, rsi: spiderFxLastRsi || [] };
+    stopSpiderSignalAnimation();
+    return;
+  }
+  if (spiderFxFrame) return;
+  const key = spiderFxKey();
+  if (spiderFxResume && spiderFxResume.key === key) {
+    const r = spiderFxResume; spiderFxResume = null;
+    spiderFxMode = 'signal';
+    animateSpiderSignalCarry(r.signal, r.bars, r.rsi);
+  }
+  if (spiderPatrolBarsCache && spiderPatrolBarsCache.key === key) startSpiderZigZagPatrol(spiderPatrolBarsCache.bars);
+}
+let spLastFxGate = null;
+setInterval(() => {   // bắt mọi đường ẩn/hiện panel (thu nhỏ, nút D1/SP, đổi khung giờ...)
+  const g = spiderPivotAllowed();
+  if (g === spLastFxGate) return;
+  spLastFxGate = g;
+  spSyncPivotFx();
+}, 300);
 function stopSpiderSignalAnimation() {
   // Dừng animation cũ ngay khi RSI không còn cặp phân kỳ được renderer xác nhận.
   if (spiderFxFrame) cancelAnimationFrame(spiderFxFrame);
@@ -2874,6 +2917,7 @@ let spiderPatrolSymbol = '';
 // Mỗi lần gọi lại là dựng lại nhện từ đầu, nên lưu tuyến + tiến độ để dựng xong thì đi tiếp đúng chỗ cũ, không về điểm xuất phát.
 let spiderPatrolMemo = null;
 function startSpiderZigZagPatrol(bars) {
+  if (Array.isArray(bars) && bars.length >= 12) spiderPatrolBarsCache = { key: spiderFxKey(), bars };
   if (!spiderPivotAllowed() || !Array.isArray(bars) || bars.length < 12) {
     stopSpiderSignalAnimation();
     return;
