@@ -1372,8 +1372,7 @@ function spiderPlusRender(panel, latest, list) {
   const hasOpenProfit = openForSymbol.length > 0;
   const profitSuffix = hasOpenProfit ? ' ' + (totalSymbolProfit > 0 ? '+' : '') + totalSymbolProfit.toFixed(2) + ' USD' : '';
   const symEl = panel.querySelector('.sp-sym');
-  symEl.textContent = displaySymbol + profitSuffix;   // bỏ khung thời gian (M15...), chỉ mã + lời/lỗ
-  symEl.title = symEl.textContent;
+  symEl.textContent = displaySymbol + profitSuffix;
   symEl.classList.toggle('profit', hasOpenProfit && totalSymbolProfit >= 0);
   symEl.classList.toggle('loss', hasOpenProfit && totalSymbolProfit < 0);
   const typeEl = panel.querySelector('.sp-type');
@@ -2536,20 +2535,6 @@ function ensureSpiderScanner() {
   panel.setAttribute('aria-label', 'Spider scanner - dữ liệu phân kỳ');
   panel.innerHTML = spiderSkeleton();
   host.appendChild(panel);
-  // Chống rung: tiêu đề (dòng trạng thái đổi theo từng câu) và dòng lệnh chỉ được cao thêm, không co lại,
-  // nên bố cục bên dưới (radar) đứng yên khi chữ xuống dòng / gộp dòng.
-  if (window.ResizeObserver) {
-    ['.sp-head'].forEach(sel => {
-      const el = panel.querySelector(sel);
-      if (!el) return;
-      let maxH = 0;
-      new ResizeObserver(() => {
-        if (panel.hidden || panel.classList.contains('sp-collapsed')) return;
-        const h = Math.ceil(el.getBoundingClientRect().height);
-        if (h > maxH) { maxH = h; el.style.minHeight = h + 'px'; }
-      }).observe(el);
-    });
-  }
   spBindPanelDrag(panel);   // đăng ký trước các trình xử lý click khác
   spPanelOptionsInit(panel);
   const chartSymbolSelect = $('symbol');
@@ -2567,14 +2552,6 @@ function ensureSpiderScanner() {
   if (chartSymbolSelect) {
     chartSymbolSelect.addEventListener('change', syncSpiderSymbolOptions);
     chartSymbolSelect.addEventListener('symbols-updated', syncSpiderSymbolOptions);
-    // Tự cập nhật khi ô chọn mã của biểu đồ được thêm/xóa/đổi tên cặp tiền (không cần ai phát sự kiện)
-    if (window.MutationObserver) {
-      let symSyncTimer = 0;
-      new MutationObserver(() => {
-        clearTimeout(symSyncTimer);
-        symSyncTimer = setTimeout(syncSpiderSymbolOptions, 50);
-      }).observe(chartSymbolSelect, { childList: true, subtree: true, characterData: true });
-    }
     spiderSymbolSelect.addEventListener('change', () => {
       if (chartSymbolSelect.value === spiderSymbolSelect.value) return;
       chartSymbolSelect.value = spiderSymbolSelect.value;
@@ -2650,15 +2627,7 @@ function spResetPanelPosition() {
 }
 function spBindPanelDrag(panel) {
   const style = document.createElement('style');
-  style.textContent = '#spiderScanner .sp-head{cursor:grab;touch-action:none}#spiderScanner.sp-collapsed{touch-action:none;cursor:grab}'
-    // Dòng lệnh gọn trên 1 hàng: chỉ mũi tên ▲/▼ + mã · khung · lời/lỗ (+ loại tín hiệu), chữ nhỏ, không xuống dòng
-    + '#spiderScanner .sp-main{display:flex!important;flex-wrap:nowrap!important;align-items:baseline;gap:6px;min-width:0;max-width:100%;white-space:nowrap!important;overflow:hidden;line-height:1.3;height:auto;min-height:0!important}'
-    + '#spiderScanner .sp-main .sp-dir{flex:none;font-size:14px!important;letter-spacing:0!important;white-space:nowrap}'
-    + '#spiderScanner .sp-main .sp-sym{flex:0 1 auto;min-width:0;font-size:11.5px!important;letter-spacing:0!important;white-space:nowrap!important;overflow:visible;text-overflow:clip}'
-    + '#spiderScanner .sp-main .sp-type{flex:none;font-size:9.5px!important;letter-spacing:0!important;white-space:nowrap;margin-left:auto}'
-    // Giữ chiều cao cố định (mood chạy hiệu ứng gõ chữ) để canvas radar không bị đẩy lên xuống
-    + '#spiderScanner .sp-mood{white-space:normal;overflow:hidden;text-overflow:clip;overflow-wrap:anywhere;line-height:1.35;height:4.05em;min-height:4.05em}'
-    + '#spiderScanner .sp-pane{overflow-anchor:none}#spiderScanner .sp-radar{display:block;flex:none}';
+  style.textContent = '#spiderScanner .sp-head{cursor:grab;touch-action:none}#spiderScanner.sp-collapsed{touch-action:none;cursor:grab}';
   document.head.appendChild(style);
   let swallowClickUntil = 0;
   const move = event => {
