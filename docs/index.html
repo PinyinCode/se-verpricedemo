@@ -1236,7 +1236,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-min-toggle{flex:0 0 24px;width:24px;min-width:24px;height:22px;padding:0;border:1px solid rgba(74,222,190,.35);border-radius:6px;background:rgba(39,201,149,.1);color:#8ee9d1;font:800 11px/1 system-ui;cursor:pointer}
 #spiderScanner .sp-badge{display:none;flex:0 1 auto;min-width:0;max-width:22%;overflow:hidden;text-overflow:ellipsis;font:900 11px system-ui;color:#4adeb5;margin-left:0;white-space:nowrap}
 #spiderScanner .sp-badge.sell{color:#fb7185}
-/* Thu nhỏ = giao diện gọn (radar mini + bản tin); animation pivot/volume/entry vẫn chạy đủ như panel lớn */
+/* Thu nhỏ = giao diện gọn (không radar, chỉ bản tin); animation pivot/volume/entry vẫn chạy đủ như panel lớn */
 #spiderScanner.sp-collapsed{position:absolute;width:min(214px,calc(100% - var(--ps-w,60px) - 20px));max-width:calc(100% - 16px);max-height:none;overflow:hidden;padding:6px 8px 7px;border-radius:10px}
 #spiderScanner.sp-collapsed .sp-head{position:static;display:flex;align-items:center;gap:6px;margin:0 0 4px;pointer-events:auto}
 #spiderScanner.sp-collapsed .sp-title,#spiderScanner.sp-collapsed .sp-view-toggle{display:none}
@@ -1248,9 +1248,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner.sp-collapsed .sp-mood{display:block;min-height:52px;margin:0}
 #spiderScanner.sp-collapsed .sp-main{display:flex;align-items:center;gap:6px;margin:4px 0 0;padding-top:4px;border-top:1px solid rgba(74,222,190,.18);min-width:0}
 
-#spiderScanner.sp-collapsed .sp-tabs,#spiderScanner.sp-collapsed .sp-gauge,#spiderScanner.sp-collapsed .sp-pane:not([data-pane="radar"]){display:none!important}
-#spiderScanner.sp-collapsed .sp-pane[data-pane="radar"]{display:flex!important;flex-direction:column;min-height:0}
-#spiderScanner.sp-collapsed .sp-radar{height:96px!important;min-height:96px!important;max-height:96px!important}
+#spiderScanner.sp-collapsed .sp-tabs,#spiderScanner.sp-collapsed .sp-gauge,#spiderScanner.sp-collapsed .sp-pane,#spiderScanner.sp-collapsed .sp-pane.on,#spiderScanner.sp-collapsed .sp-pane[data-pane="radar"],#spiderScanner.sp-collapsed .sp-pane[data-pane="radar"].on,#spiderScanner.sp-collapsed .sp-radar{display:none!important}
 #spiderScanner.sp-collapsed.sp-rt-pulse{animation:spCollapsedRtPulse 1.15s ease-out}
 @keyframes spCollapsedRtPulse{0%{box-shadow:0 0 0 rgba(74,222,190,0)}28%{box-shadow:0 0 14px rgba(74,222,190,.65)}100%{box-shadow:0 0 0 rgba(74,222,190,0)}}
 #spiderScanner.sp-rt-pulse .sp-radar{animation:spRadarRtPulse 1.15s ease-out}

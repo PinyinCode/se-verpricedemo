@@ -1384,8 +1384,8 @@ function spiderPlusRender(panel, latest, list) {
   panel.className = panel.className.replace(/\bsp-m-\S+/g, '').trim();
   if (mood.k) panel.classList.add('sp-m-' + mood.k);
   panel.classList.toggle('sp-collapsed', spCollapsed);
-  if (spCollapsed && spTab !== 'radar') { spTab = 'radar'; spStore.set(SP_LS.tab, spTab); }
-  if (spTab !== 'radar' || panel.hidden) spStopRadarAnimation();
+  // Thu nhỏ: không có radar để vẽ nên dừng vòng lặp radar (các animation pivot/volume/entry trên chart vẫn chạy).
+  if (spTab !== 'radar' || spCollapsed || panel.hidden) spStopRadarAnimation();
   spSpiderChat(panel, mood);
   const toggle = panel.querySelector('.sp-min-toggle');
   toggle.textContent = spCollapsed ? '+' : '−';
@@ -1447,7 +1447,7 @@ function spiderPlusRender(panel, latest, list) {
   panel.querySelector('.sp-g-left').textContent = score == null ? '0/100' : score.toFixed(0) + '/100 · ' + String(latest.strength || '').toUpperCase();
   panel.querySelector('.sp-g-right').textContent = thr > 0 ? 'Ngưỡng STRONG ' + thr.toFixed(0) : '';
 
-  if (spTab === 'radar') {
+  if (spTab === 'radar' && !spCollapsed) {
     spStartRadarAnimation(panel.querySelector('.sp-radar'), spNodes(latest, side), side);
   } else {
     spStopRadarAnimation();
