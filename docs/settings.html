@@ -834,8 +834,17 @@ async function refreshNewsCacheToFirestore() {
     const savedTime = String(currentData.synced_at || "");
     if (!incomingTime || incomingTime <= savedTime) {
       renderNewsFeedData(currentData);
+      // Server chưa có tin mới: hiện lý do (lỗi/đang chờ) thay vì im lặng giữ dữ liệu cũ.
+      const statusEl = document.getElementById("newsFeedStatus");
+      if (statusEl && !payload.feed.today_synced) {
+        statusEl.textContent += payload.feed.ok === false && payload.feed.last_error
+          ? " · ⚠ " + payload.feed.status
+          : " · ⏳ Đang chờ server cập nhật tin hôm nay…";
+      }
+      scheduleNewsCatchup(payload.feed);
       return;
     }
+    window._newsCatchupTries = 0;
     const events = (payload.events || []).slice(0, 20).map(e => ({
       date: e.date || null,
       time: e.time || null,
@@ -865,6 +874,19 @@ async function refreshNewsCacheToFirestore() {
   }
 }
 
+// Server Render vừa ngủ dậy cần vài chục giây để tự đồng bộ: tự hỏi lại mỗi 15s (tối đa 12 lần).
+function scheduleNewsCatchup(feed) {
+  if (feed && feed.today_synced) { window._newsCatchupTries = 0; return; }
+  const day = new Date(Date.now() + 7 * 3600 * 1000).getUTCDay();   // thứ theo GMT+7
+  if (day === 0 || day === 6) return;
+  window._newsCatchupTries = (window._newsCatchupTries || 0) + 1;
+  if (window._newsCatchupTries > 12 || window._newsCatchupTimer) return;
+  window._newsCatchupTimer = setTimeout(async () => {
+    window._newsCatchupTimer = null;
+    await refreshNewsCacheToFirestore();
+  }, 15000);
+}
+
 function statusElSafe(message) {
   const el = document.getElementById("newsFeedStatus");
   if (el) el.textContent = message;
@@ -878,7 +900,9 @@ document.getElementById("newsSyncBtn")?.addEventListener("click", async (ev) => 
   const prevStatus = document.getElementById("newsFeedStatus")?.textContent || "";
   statusElSafe("Đang đồng bộ từ Finance Calendar…");
   try {
-    const r = await fetch(`${API_BASE}/api/news/sync`, {
+    const resetQuota = !!window._newsResetQuota;
+    window._newsResetQuota = false;
+    const r = await fetch(`${API_BASE}/api/news/sync${resetQuota ? "?reset_quota=1" : ""}`, {
       method: "POST",
       cache: "no-store",
       headers: { "X-API-Key": key }
@@ -895,7 +919,11 @@ document.getElementById("newsSyncBtn")?.addEventListener("click", async (ev) => 
     } else {
       statusElSafe(prevStatus);
       if (res.reason === "daily_limit_reached") {
-        showToast(`Đã dùng hết ${max}/${max} lần đồng bộ hôm nay, thử lại vào ngày mai`, true);
+        showToast(`Đã dùng hết ${max}/${max} lần đồng bộ hôm nay`, true);
+        if (confirm(`Đã dùng hết ${max}/${max} lượt hôm nay.\nĐặt lại lượt và đồng bộ lại ngay?`)) {
+          window._newsResetQuota = true;
+          setTimeout(() => btn.click(), 50);
+        }
       } else if (res.reason === "retry_cooldown") {
         showToast(`Vừa đồng bộ xong, đợi ${res.retry_in_seconds || 0}s rồi bấm lại`, true);
       } else {
