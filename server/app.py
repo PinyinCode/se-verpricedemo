@@ -488,15 +488,17 @@ NEWS_SYNC_HOUR = 0
 NEWS_SYNC_MINUTE = 5
 NEWS_STALE_SEC = 36 * 3600
 NEWS_MAX_ATTEMPTS_PER_DAY = 3      # dùng chung: lịch 00:05 + gọi bù + bấm tay
-NEWS_RETRY_INTERVAL_SEC = 15 * 60
+NEWS_RETRY_INTERVAL_SEC = 10 * 60
 NEWS_MANUAL_COOLDOWN_SEC = 30      # chống bấm đúp nút "Đồng bộ ngay"
 _news_feed_lock = threading.Lock()
 _news_feed: dict = {
     "events": [], "synced_at": 0.0, "status": "Chưa đồng bộ",
     "ok": False, "source": "Finance Calendar",
     "attribution": FC_ATTRIBUTION, "window_from": None, "window_to": None,
+    "last_error": "",
 }
 _news_stop = threading.Event()
+_news_sync_mutex = threading.Lock()   # chặn 2 luồng (vòng lặp + trang settings) cùng gọi API một lúc
 
 
 def _symbol_currencies(symbol: str | None) -> set[str] | None:
@@ -606,10 +608,33 @@ def _news_feed_info() -> dict:
     age = time.time() - info["synced_at"] if info["synced_at"] else None
     info["synced_at_iso"] = datetime.fromtimestamp(info["synced_at"], timezone.utc).isoformat() if info["synced_at"] else None
     info["stale"] = age is None or age > NEWS_STALE_SEC
+    # Dữ liệu đã được lấy trong ngày GMT+7 hiện tại chưa (UI dùng để tự chờ/cập nhật lại).
+    info["today_synced"] = bool(info["synced_at"]) and (
+        datetime.fromtimestamp(info["synced_at"], _GMT7).date() == datetime.now(_GMT7).date()
+    )
     return info
 
 
-def sync_news_feed(mode: str = "scheduled") -> dict:
+def sync_news_feed(mode: str = "scheduled", reset_quota: bool = False) -> dict:
+    if not _news_sync_mutex.acquire(blocking=False):
+        return {"ok": False, "skipped": True, "reason": "sync_in_progress"}
+    try:
+        return _sync_news_feed_impl(mode, reset_quota=(reset_quota and mode == "manual"))
+    finally:
+        _news_sync_mutex.release()
+
+
+def _news_catchup_if_needed() -> None:
+    """Bù lịch tin ngay khi có người mở trang/gọi cache mà hôm nay chưa đồng bộ (server vừa ngủ dậy)."""
+    now_local = datetime.now(_GMT7)
+    if now_local.weekday() >= 5 or (now_local.hour, now_local.minute) < (NEWS_SYNC_HOUR, NEWS_SYNC_MINUTE):
+        return
+    if _news_feed_info().get("today_synced"):
+        return
+    threading.Thread(target=lambda: sync_news_feed(mode="scheduled"), name="news-catchup", daemon=True).start()
+
+
+def _sync_news_feed_impl(mode: str = "scheduled", reset_quota: bool = False) -> dict:
     # Tối đa 3 request/ngày GMT+7, tính chung cả gọi bù và lịch 00:05.
     now_local = datetime.now(_GMT7)
     local_day = now_local.date().isoformat()
@@ -633,6 +658,12 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
         attempts = int(row["attempt_count"] or 0) if row and row["last_attempt_date"] == local_day else 0
         last_attempt_ts = float(row["last_attempt_ts"] or 0) if row and row["last_attempt_date"] == local_day else 0
         last_success_date = str(row["last_success_date"] or "") if row else ""
+
+        if reset_quota:
+            # Người dùng chủ động đặt lại lượt hôm nay (khi các lượt trước chỉ là lần thử lỗi).
+            attempts = 0
+            last_attempt_ts = 0
+            conn.execute("UPDATE news_sync_state SET attempt_count=0, last_attempt_ts=0 WHERE id=1")
 
         if attempts >= NEWS_MAX_ATTEMPTS_PER_DAY:
             return {"ok": False, "skipped": True, "reason": "daily_limit_reached",
@@ -676,6 +707,7 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
                 window_to=payload.get("to") or to_date,
                 truncated=bool(payload.get("truncated")),
                 more_on_paid_plans=int(payload.get("more_on_paid_plans") or 0),
+                last_error="",
             )
         with db() as conn:
             conn.execute(
@@ -695,10 +727,25 @@ def sync_news_feed(mode: str = "scheduled") -> dict:
         }
     except HTTPError as exc:
         message = f"Finance Calendar HTTP {exc.code}"
+        refund = exc.code >= 500            # lỗi phía nguồn tin, không tính lượt
     except Exception as exc:
         message = f"{type(exc).__name__}: {str(exc)[:180]}"
+        # Lỗi mạng/timeout/thiếu key (chưa lấy được dữ liệu từ API) không tính vào hạn mức 3 lần/ngày.
+        refund = isinstance(exc, (OSError, TimeoutError, RuntimeError))
+    else:
+        refund = False
+    if refund:
+        if True:
+            with db() as conn:
+                conn.execute(
+                    "UPDATE news_sync_state SET attempt_count=MAX(attempt_count-1,0) "
+                    "WHERE id=1 AND last_attempt_date=?", (local_day,),
+                )
+            attempts = max(attempts - 1, 0)
+            _fs_persist_async("news_quota")
     with _news_feed_lock:
         _news_feed["ok"] = False
+        _news_feed["last_error"] = message
         _news_feed["status"] = f"Lỗi đồng bộ: {message} (giữ cache cũ)"
     print(f"[NEWS] {message}; attempt {attempts}/{NEWS_MAX_ATTEMPTS_PER_DAY} ({mode})")
     return {"ok": False, "error": message, "mode": mode, "attempts_today": attempts, "max_attempts_per_day": NEWS_MAX_ATTEMPTS_PER_DAY}
@@ -726,7 +773,7 @@ def _news_sync_loop() -> None:
     # Cache chưa từng có dữ liệu: gọi bù ngay khi server khởi động.
     # Nếu lỗi, thử lại sau 15 phút; mọi request dùng chung hạn mức 3 lần/ngày.
     # Khi đã có cache, lịch đồng bộ thường ngày vẫn chạy lúc 00:05 GMT+7.
-    _news_stop.wait(5)
+    _news_stop.wait(2)
     while not _news_stop.is_set():
         try:
             now_local = datetime.now(_GMT7)
@@ -743,7 +790,7 @@ def _news_sync_loop() -> None:
                         )
         except Exception as exc:
             print(f"[NEWS] sync loop error: {type(exc).__name__}")
-        _news_stop.wait(30)
+        _news_stop.wait(20)
 
 
 def _ensure_settings_news_columns(conn: sqlite3.Connection) -> None:
@@ -1985,13 +2032,14 @@ def get_news_key_status():
 
 
 @app.post("/api/news/sync", dependencies=[Depends(require_key)])
-def post_news_sync():
+def post_news_sync(reset_quota: bool = Query(default=False)):
     """Nút 'Đồng bộ ngay': gọi Finance Calendar thật, chung hạn mức NEWS_MAX_ATTEMPTS_PER_DAY/ngày (GMT+7)."""
-    return sync_news_feed(mode="manual")
+    return sync_news_feed(mode="manual", reset_quota=reset_quota)
 
 
 @app.get("/api/news/cache", dependencies=[Depends(require_key)])
 def get_news_cache():
+    _news_catchup_if_needed()
     with _news_feed_lock:
         events = list(_news_feed["events"])
     display_events = []
