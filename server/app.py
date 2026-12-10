@@ -601,6 +601,13 @@ def _fetch_finance_calendar(from_date: str, to_date: str) -> dict:
     return payload
 
 
+def _fc_window() -> tuple[str, str]:
+    """Cửa sổ gói Free tính theo NGÀY UTC (hôm nay UTC .. +6). Dùng ngày GMT+7 sẽ vượt cửa sổ
+    khi chạy trong 00:00-07:00 GMT+7 (lúc đó ngày UTC còn lùi 1 ngày) -> nguồn trả HTTP 403."""
+    utc_today = datetime.now(timezone.utc).date()
+    return utc_today.isoformat(), (utc_today + timedelta(days=6)).isoformat()
+
+
 def _news_feed_info() -> dict:
     with _news_feed_lock:
         info = {k: v for k, v in _news_feed.items() if k != "events"}
@@ -688,9 +695,7 @@ def _sync_news_feed_impl(mode: str = "scheduled", reset_quota: bool = False) -> 
         )
     _fs_persist_async("news_quota")   # lưu lượt gọi ngay trước khi gọi API, restart cũng không mất
 
-    local_today = datetime.now(_GMT7).date()
-    from_date = local_today.isoformat()
-    to_date = (local_today + timedelta(days=6)).isoformat()
+    from_date, to_date = _fc_window()
     try:
         payload = _fetch_finance_calendar(from_date, to_date)
         events = _parse_news_feed(payload)
@@ -726,7 +731,11 @@ def _sync_news_feed_impl(mode: str = "scheduled", reset_quota: bool = False) -> 
             "mode": mode, "attempts_today": attempts, "max_attempts_per_day": NEWS_MAX_ATTEMPTS_PER_DAY,
         }
     except HTTPError as exc:
-        message = f"Finance Calendar HTTP {exc.code}"
+        try:
+            body = exc.read(2048).decode("utf-8", errors="replace").replace("\n", " ").strip()
+        except Exception:
+            body = ""
+        message = f"Finance Calendar HTTP {exc.code}" + (f": {body[:200]}" if body else "")
         refund = exc.code >= 500            # lỗi phía nguồn tin, không tính lượt
     except Exception as exc:
         message = f"{type(exc).__name__}: {str(exc)[:180]}"
@@ -1975,9 +1984,7 @@ def get_news_key_status():
         }
 
     # Bước 2: thử đúng endpoint + query mà job đồng bộ đang sử dụng.
-    local_today = datetime.now(_GMT7).date()
-    from_date = local_today.isoformat()
-    to_date = (local_today + timedelta(days=6)).isoformat()
+    from_date, to_date = _fc_window()
     from urllib.parse import urlencode
     # Phải dùng đúng bộ tham số Free Developer; không gửi currency/tz (paid scope).
     query = urlencode({
