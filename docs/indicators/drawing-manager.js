@@ -126,6 +126,7 @@ export class DrawingManager {
     this.canvas.remove();
     this.capture.remove();
     this.toolbar?.remove();
+    this.topButton?.remove();
   }
 
   /* ------------------------------------------------------------------- DOM */
@@ -137,16 +138,17 @@ export class DrawingManager {
       style.textContent = `
 .dm-canvas{position:absolute;left:0;top:0;pointer-events:none;z-index:6}
 .dm-capture{position:absolute;left:0;top:0;z-index:7;display:none;touch-action:none;-webkit-user-select:none;user-select:none}
-.dm-toolbar{position:absolute;left:8px;bottom:34px;z-index:9;display:flex;align-items:center;gap:4px;padding:3px;border:1px solid #34445c;border-radius:10px;background:rgba(12,23,39,.92);box-shadow:0 6px 18px rgba(0,0,0,.4)}
-.dm-toolbar button{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:#dce8f7;font-size:16px;line-height:1;cursor:pointer}
+.dm-top-btn{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px;cursor:pointer}
+.dm-top-btn svg,.dm-toolbar svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dm-top-btn.active{border-color:#22c58b;color:#22c58b;background:rgba(34,197,139,.1)}
+.dm-toolbar{position:fixed;z-index:2147483002;display:none;align-items:center;gap:4px;padding:4px;border:1px solid #34445c;border-radius:10px;background:rgba(12,23,39,.97);box-shadow:0 10px 28px rgba(0,0,0,.5);max-width:calc(100vw - 16px)}
+.dm-toolbar.open{display:flex}
+.dm-toolbar button{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:#dce8f7;line-height:1;cursor:pointer}
 .dm-toolbar button:hover{background:#17263a}
 .dm-toolbar button.active{background:rgba(34,197,139,.14);border-color:#22c58b;color:#22c58b}
 .dm-toolbar button[disabled]{opacity:.35;pointer-events:none}
-.dm-toolbar button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.dm-toolbar input[type=color]{width:30px;height:30px;padding:0;border:1px solid #3a516d;border-radius:8px;background:transparent;cursor:pointer}
-.dm-tools{display:none;align-items:center;gap:4px}
-.dm-toolbar.open .dm-tools{display:flex}
-@media(max-width:600px){.dm-toolbar{bottom:30px}.dm-toolbar button{width:38px;height:38px}}`;
+.dm-toolbar input[type=color]{width:32px;height:32px;padding:0;border:1px solid #3a516d;border-radius:8px;background:transparent;cursor:pointer}
+`;
       document.head.appendChild(style);
     }
     this.canvas = document.createElement("canvas");
@@ -160,28 +162,51 @@ export class DrawingManager {
     this._layout();
   }
 
-  /** Optional ready-made toolbar. Call once after construction. */
-  mountToolbar(parent = this.container) {
+  /**
+   * Ready-made UI. `after` = an existing toolbar button (e.g. the ƒx indicator button):
+   * a pencil button is inserted right after it and opens a small tool popover below it.
+   */
+  mountToolbar({ after = null, parent = document.body } = {}) {
     const svg = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "drawingToolsButton";
+    btn.className = "dm-top-btn";
+    btn.title = "Công cụ vẽ";
+    btn.setAttribute("aria-label", "Công cụ vẽ");
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = svg('<path d="M4 20 20 4"/><circle cx="4" cy="20" r="2"/><circle cx="20" cy="4" r="2"/>');
+    if (after && after.parentNode) after.parentNode.insertBefore(btn, after.nextSibling);
+    else this.container.appendChild(btn);
+    this.topButton = btn;
+
     const tb = document.createElement("div");
     tb.className = "dm-toolbar";
     tb.innerHTML = `
-      <button type="button" data-act="toggle" title="Công cụ vẽ" aria-label="Công cụ vẽ">${svg('<path d="M4 20 20 4"/><circle cx="4" cy="20" r="2"/><circle cx="20" cy="4" r="2"/>')}</button>
-      <div class="dm-tools">
-        <button type="button" data-mode="trend" title="Đường xu hướng" aria-label="Đường xu hướng">${svg('<path d="M4 18 20 6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/>')}</button>
-        <button type="button" data-mode="hline" title="Đường ngang" aria-label="Đường ngang">${svg('<path d="M3 12h18"/>')}</button>
-        <button type="button" data-mode="zone" title="Vùng" aria-label="Vùng">${svg('<rect x="4" y="6" width="16" height="12" rx="1.5"/>')}</button>
-        <button type="button" data-mode="edit" title="Chọn / sửa" aria-label="Chọn / sửa">${svg('<path d="M5 3l14 8-6 2-2 6z"/>')}</button>
-        <button type="button" data-act="extend" title="Kéo dài đường xu hướng sang phải" aria-label="Kéo dài">${svg('<path d="M4 18 14 8"/><path d="M14 8h6" stroke-dasharray="2 2.5"/>')}</button>
-        <input type="color" data-act="color" value="#facc15" title="Màu nét vẽ" aria-label="Màu nét vẽ">
-        <button type="button" data-act="delete" title="Xoá nét đang chọn (giữ để xoá tất cả)" aria-label="Xoá">${svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>')}</button>
-      </div>`;
+      <button type="button" data-mode="trend" title="Đường xu hướng" aria-label="Đường xu hướng">${svg('<path d="M4 18 20 6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/>')}</button>
+      <button type="button" data-mode="hline" title="Đường ngang" aria-label="Đường ngang">${svg('<path d="M3 12h18"/>')}</button>
+      <button type="button" data-mode="zone" title="Vùng" aria-label="Vùng">${svg('<rect x="4" y="6" width="16" height="12" rx="1.5"/>')}</button>
+      <button type="button" data-mode="edit" title="Chọn / sửa" aria-label="Chọn / sửa">${svg('<path d="M5 3l14 8-6 2-2 6z"/>')}</button>
+      <button type="button" data-act="extend" title="Kéo dài đường xu hướng sang phải" aria-label="Kéo dài">${svg('<path d="M4 18 14 8"/><path d="M14 8h6" stroke-dasharray="2 2.5"/>')}</button>
+      <input type="color" data-act="color" value="#facc15" title="Màu nét vẽ" aria-label="Màu nét vẽ">
+      <button type="button" data-act="delete" title="Xoá nét đang chọn (giữ để xoá tất cả)" aria-label="Xoá">${svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>')}</button>`;
     parent.appendChild(tb);
     this.toolbar = tb;
 
-    // Toolbar must not let the chart see its events.
-    ["pointerdown", "mousedown", "touchstart", "wheel", "click"].forEach(t =>
-      tb.addEventListener(t, e => e.stopPropagation(), { passive: true }));
+    const place = () => {
+      const r = btn.getBoundingClientRect();
+      tb.style.top = Math.round(r.bottom + 6) + "px";
+      const w = tb.offsetWidth || 280;
+      tb.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, Math.round(r.left))) + "px";
+    };
+    const setOpen = open => {
+      tb.classList.toggle("open", open);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) place(); else this.setMode("off");
+      this._syncToolbar();
+    };
+    btn.addEventListener("click", e => { e.stopPropagation(); setOpen(!tb.classList.contains("open")); });
+    window.addEventListener("resize", () => { if (tb.classList.contains("open")) place(); });
 
     let holdTimer = 0, held = false;
     const del = tb.querySelector('[data-act="delete"]');
@@ -195,29 +220,22 @@ export class DrawingManager {
     ["pointerup", "pointerleave", "pointercancel"].forEach(t => del.addEventListener(t, () => clearTimeout(holdTimer)));
 
     tb.addEventListener("click", e => {
-      const btn = e.target.closest("button");
-      if (!btn) return;
-      if (btn.dataset.mode) { this.setMode(this.mode === btn.dataset.mode ? "off" : btn.dataset.mode); return; }
-      const act = btn.dataset.act;
-      if (act === "toggle") {
-        const open = !tb.classList.contains("open");
-        tb.classList.toggle("open", open);
-        if (!open) this.setMode("off");
-      } else if (act === "extend") this.toggleExtend();
-      else if (act === "delete" && !held) {
-        if (!this.removeSelected() && this.drawings.length === 0) return;
-      }
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.mode) { this.setMode(this.mode === b.dataset.mode ? "off" : b.dataset.mode); return; }
+      if (b.dataset.act === "extend") this.toggleExtend();
+      else if (b.dataset.act === "delete" && !held) this.removeSelected();
     });
     tb.querySelector('[data-act="color"]').addEventListener("input", e => this.setColor(e.target.value));
     this._syncToolbar();
-    return tb;
+    return btn;
   }
 
   _syncToolbar() {
     const tb = this.toolbar;
     if (!tb) return;
     tb.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("active", b.dataset.mode === this.mode));
-    tb.querySelector('[data-act="toggle"]').classList.toggle("active", this.mode !== "off");
+    this.topButton?.classList.toggle("active", tb.classList.contains("open") || this.mode !== "off");
     const sel = this._selected();
     tb.querySelector('[data-act="delete"]').disabled = !sel && this.drawings.length === 0 ? true : false;
     const ext = tb.querySelector('[data-act="extend"]');
