@@ -2486,8 +2486,8 @@ const priceChart = LightweightCharts.createChart($('priceChart'), {
   },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { visible: false, labelVisible: true },
-    horzLine: { visible: false, labelVisible: true },
+    vertLine: { visible: true, labelVisible: true, color: '#a78bfa', width: 1, style: LightweightCharts.LineStyle.Dotted, labelBackgroundColor: '#5b4b9a' },
+    horzLine: { visible: true, labelVisible: true, color: '#a78bfa', width: 1, style: LightweightCharts.LineStyle.Dotted, labelBackgroundColor: '#5b4b9a' },
   },
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
   handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
@@ -3415,7 +3415,7 @@ const rsiChart = LightweightCharts.createChart($('rsiChart'), {
   },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { visible: false, labelVisible: false },
+    vertLine: { visible: true, labelVisible: false, color: '#a78bfa', width: 1, style: LightweightCharts.LineStyle.Dotted },
     horzLine: { visible: true, labelVisible: true, color: '#a78bfa', width: 1, style: LightweightCharts.LineStyle.Dotted },
   },
   height: 150,
