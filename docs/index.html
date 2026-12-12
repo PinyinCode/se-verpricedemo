@@ -1701,6 +1701,12 @@ dialog[open]{animation:uiPop .18s ease-out}
         <input id="showTradeHistoryProfit" type="checkbox">
         <span>Hiện lãi/lỗ tại điểm đóng</span>
       </label>
+      <div class="settings-checkbox-row crosshair-color-row" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span style="flex:1 1 auto">Màu crosshair (chart nến + RSI)</span>
+        <input id="crosshairColorInput" type="color" value="#4b5563" aria-label="Màu crosshair" style="width:44px;height:30px;padding:0;border:1px solid #3a516d;border-radius:6px;background:transparent;cursor:pointer">
+        <code id="crosshairColorValue" class="small">#4B5563</code>
+        <button id="crosshairColorReset" type="button" title="Về xám tối mặc định">Mặc định</button>
+      </div>
       <section class="commission-panel" aria-live="polite">
         <div class="commission-panel-head">
           <strong>DỮ LIỆU CHI PHÍ TỪ MT5</strong>
@@ -2486,8 +2492,8 @@ const priceChart = LightweightCharts.createChart($('priceChart'), {
   },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { visible: true, labelVisible: true, color: '#a78bfa', width: 1, style: LightweightCharts.LineStyle.Dotted, labelBackgroundColor: '#5b4b9a' },
-    horzLine: { visible: true, labelVisible: true, color: '#a78bfa', width: 1, style: LightweightCharts.LineStyle.Dotted, labelBackgroundColor: '#5b4b9a' },
+    vertLine: { visible: true, labelVisible: true, color: '#4b5563', width: 1, style: LightweightCharts.LineStyle.Dotted, labelBackgroundColor: '#4b5563' },
+    horzLine: { visible: true, labelVisible: true, color: '#4b5563', width: 1, style: LightweightCharts.LineStyle.Dotted, labelBackgroundColor: '#4b5563' },
   },
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
   handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
@@ -3415,8 +3421,8 @@ const rsiChart = LightweightCharts.createChart($('rsiChart'), {
   },
   crosshair: {
     mode: LightweightCharts.CrosshairMode.Normal,
-    vertLine: { visible: true, labelVisible: false, color: '#a78bfa', width: 1, style: LightweightCharts.LineStyle.Dotted },
-    horzLine: { visible: true, labelVisible: true, color: '#a78bfa', width: 1, style: LightweightCharts.LineStyle.Dotted },
+    vertLine: { visible: true, labelVisible: false, color: '#4b5563', width: 1, style: LightweightCharts.LineStyle.Dotted },
+    horzLine: { visible: true, labelVisible: true, color: '#4b5563', width: 1, style: LightweightCharts.LineStyle.Dotted, labelBackgroundColor: '#4b5563' },
   },
   height: 150,
 });
@@ -3458,6 +3464,26 @@ if (chartStageForCrosshair) {
     rsiChart.clearCrosshairPosition();
     crosshairSyncing = false;
   }, true);
+}
+
+/* Màu crosshair (đồng bộ chart nến + RSI), mặc định xám tối; chọn trong Cài đặt lệnh */
+const CROSSHAIR_COLOR_STORAGE = 'chartCrosshairColor';
+const CROSSHAIR_DEFAULT_COLOR = '#4b5563';
+let crosshairColor = CROSSHAIR_DEFAULT_COLOR;
+try { const saved = localStorage.getItem(CROSSHAIR_COLOR_STORAGE); if (/^#[0-9a-f]{6}$/i.test(saved || '')) crosshairColor = saved.toLowerCase(); } catch (_) {}
+function applyCrosshairColor() {
+  const line = { color: crosshairColor, labelBackgroundColor: crosshairColor };
+  priceChart.applyOptions({ crosshair: { vertLine: line, horzLine: line } });
+  rsiChart.applyOptions({ crosshair: { vertLine: line, horzLine: line } });
+  const input = $('crosshairColorInput');
+  if (input) input.value = crosshairColor;
+  const text = $('crosshairColorValue');
+  if (text) text.textContent = crosshairColor.toUpperCase();
+}
+function setCrosshairColor(color) {
+  crosshairColor = color;
+  try { localStorage.setItem(CROSSHAIR_COLOR_STORAGE, crosshairColor); } catch (_) {}
+  applyCrosshairColor();
 }
 
 /* Độ rộng thang giá: Siêu gọn / Gọn / Rộng */
@@ -6924,6 +6950,9 @@ $('psWidthButton').addEventListener('click', event => {
     syncChartPriceOverlays();
   }));
 });
+$('crosshairColorInput').addEventListener('input', e => setCrosshairColor(e.target.value));
+$('crosshairColorReset').addEventListener('click', () => setCrosshairColor(CROSSHAIR_DEFAULT_COLOR));
+applyCrosshairColor();
 applyPriceScaleMode();
 setInterval(syncPriceScaleWidth, 400);
 $('fitChart').addEventListener('click', () => {
