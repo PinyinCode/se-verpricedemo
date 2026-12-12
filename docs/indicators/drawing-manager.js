@@ -10,6 +10,9 @@ const STYLE_ID = "drawing-manager-style";
 const DEFAULT_COLORS = { trend: "#facc15", hline: "#38bdf8", zone: "#a78bfa" };
 const HIT_PX = 10;
 const HANDLE_PX = 16;
+const WIDTHS = [1, 2, 3, 4];
+const DASHES = { solid: [], dashed: [8, 5], dotted: [2, 4] };
+const DASH_KEYS = Object.keys(DASHES);
 
 function hexToRgba(hex, alpha) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
@@ -42,6 +45,8 @@ export class DrawingManager {
     this.draft = null;            // drawing being created
     this.drag = null;             // active edit drag
     this.color = null;            // null = default colour per tool
+    this.width = 1;               // default thickness for new drawings
+    this.dash = "solid";          // default line style for new drawings
     this.plotW = 0;
     this.plotH = 0;
     this._bars = [];
@@ -109,6 +114,26 @@ export class DrawingManager {
     this._sig = "";
   }
 
+  cycleWidth() {
+    const d = this._selected();
+    const cur = d ? d.width || 1 : this.width;
+    const next = WIDTHS[(Math.max(0, WIDTHS.indexOf(cur)) + 1) % WIDTHS.length];
+    this.width = next;
+    if (d) { d.width = next; this._save(); }
+    this._sig = "";
+    this._syncToolbar();
+  }
+
+  cycleDash() {
+    const d = this._selected();
+    const cur = d ? d.dash || "solid" : this.dash;
+    const next = DASH_KEYS[(Math.max(0, DASH_KEYS.indexOf(cur)) + 1) % DASH_KEYS.length];
+    this.dash = next;
+    if (d) { d.dash = next; this._save(); }
+    this._sig = "";
+    this._syncToolbar();
+  }
+
   toggleExtend() {
     const d = this._selected();
     if (!d || d.type !== "trend") return;
@@ -141,7 +166,7 @@ export class DrawingManager {
 .dm-top-btn{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid #40536d;background:#17263a;color:#dce8f7;border-radius:7px;cursor:pointer}
 .dm-top-btn svg,.dm-toolbar svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .dm-top-btn.active{border-color:#22c58b;color:#22c58b;background:rgba(34,197,139,.1)}
-.dm-toolbar{position:fixed;z-index:2147483002;display:none;align-items:center;gap:4px;padding:4px;border:1px solid #34445c;border-radius:10px;background:rgba(12,23,39,.97);box-shadow:0 10px 28px rgba(0,0,0,.5);max-width:calc(100vw - 16px)}
+.dm-toolbar{position:fixed;z-index:2147483002;display:none;align-items:center;gap:4px;padding:4px;border:1px solid #34445c;border-radius:10px;background:rgba(12,23,39,.97);box-shadow:0 10px 28px rgba(0,0,0,.5);max-width:calc(100vw - 16px);flex-wrap:wrap}
 .dm-toolbar.open{display:flex}
 .dm-toolbar button{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:#dce8f7;line-height:1;cursor:pointer}
 .dm-toolbar button:hover{background:#17263a}
@@ -188,6 +213,8 @@ export class DrawingManager {
       <button type="button" data-mode="zone" title="Vùng" aria-label="Vùng">${svg('<rect x="4" y="6" width="16" height="12" rx="1.5"/>')}</button>
       <button type="button" data-mode="edit" title="Chọn / sửa" aria-label="Chọn / sửa">${svg('<path d="M5 3l14 8-6 2-2 6z"/>')}</button>
       <button type="button" data-act="extend" title="Kéo dài đường xu hướng sang phải" aria-label="Kéo dài">${svg('<path d="M4 18 14 8"/><path d="M14 8h6" stroke-dasharray="2 2.5"/>')}</button>
+      <button type="button" data-act="width" title="Độ dày nét" aria-label="Độ dày nét"></button>
+      <button type="button" data-act="dash" title="Kiểu nét (liền / đứt / chấm)" aria-label="Kiểu nét"></button>
       <input type="color" data-act="color" value="#facc15" title="Màu nét vẽ" aria-label="Màu nét vẽ">
       <button type="button" data-act="delete" title="Xoá nét đang chọn (giữ để xoá tất cả)" aria-label="Xoá">${svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>')}</button>`;
     parent.appendChild(tb);
@@ -224,6 +251,8 @@ export class DrawingManager {
       if (!b) return;
       if (b.dataset.mode) { this.setMode(this.mode === b.dataset.mode ? "off" : b.dataset.mode); return; }
       if (b.dataset.act === "extend") this.toggleExtend();
+      else if (b.dataset.act === "width") this.cycleWidth();
+      else if (b.dataset.act === "dash") this.cycleDash();
       else if (b.dataset.act === "delete" && !held) this.removeSelected();
     });
     tb.querySelector('[data-act="color"]').addEventListener("input", e => this.setColor(e.target.value));
@@ -241,6 +270,13 @@ export class DrawingManager {
     const ext = tb.querySelector('[data-act="extend"]');
     ext.disabled = !(sel && sel.type === "trend");
     ext.classList.toggle("active", !!(sel && sel.extend));
+    const w = sel ? sel.width || 1 : this.width, ds = sel ? sel.dash || "solid" : this.dash;
+    const line = (sw, dash) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18" stroke-width="${sw}" stroke-dasharray="${dash}" stroke-linecap="${dash ? "butt" : "round"}"/></svg>`;
+    const wb = tb.querySelector('[data-act="width"]'), db = tb.querySelector('[data-act="dash"]');
+    wb.innerHTML = line(w * 1.4, "");
+    wb.title = "Độ dày nét: " + w + " (bấm để đổi)";
+    db.innerHTML = line(2.2, ds === "dashed" ? "5 3" : ds === "dotted" ? "1.5 3.5" : "");
+    db.title = "Kiểu nét: " + ({ solid: "liền", dashed: "đứt", dotted: "chấm" }[ds]) + " (bấm để đổi)";
     const colorInput = tb.querySelector('[data-act="color"]');
     if (sel) colorInput.value = sel.color;
   }
@@ -374,10 +410,11 @@ export class DrawingManager {
     const a = this._toPx(d.p1);
     if (!a) return;
     const color = d.color || DEFAULT_COLORS[d.type];
-    ctx.lineWidth = selected ? 2.5 : 1.8;
+    const pattern = preview ? [5, 4] : (DASHES[d.dash] || []);
+    ctx.lineWidth = (d.width || 1) + (selected ? 0.8 : 0);
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
-    ctx.setLineDash(preview ? [5, 4] : []);
+    ctx.setLineDash(pattern);
 
     if (d.type === "hline") {
       ctx.beginPath(); ctx.moveTo(0, a.y); ctx.lineTo(this.plotW, a.y); ctx.stroke();
@@ -450,7 +487,7 @@ export class DrawingManager {
   _newDrawing(type, p1, p2) {
     return {
       id: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      type, p1, p2: p2 || null, color: this.color || DEFAULT_COLORS[type], extend: false
+      type, p1, p2: p2 || null, color: this.color || DEFAULT_COLORS[type], extend: false, width: this.width, dash: this.dash
     };
   }
 
