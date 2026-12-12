@@ -3374,7 +3374,7 @@ let drawingManager = null;
   try {
     const { DrawingManager } = await import('./indicators/drawing-manager.js?v=20261212-1');
     drawingManager = new DrawingManager({ chart: priceChart, series: candleSeries, container: $('priceChart') });
-    drawingManager.mountToolbar();
+    drawingManager.mountToolbar({ after: $('indicatorManagerButton') });
     // Nét vẽ lưu riêng theo từng symbol + khung thời gian
     const syncDrawingKey = () => {
       const sym = String($('symbol').value || '').toUpperCase();
