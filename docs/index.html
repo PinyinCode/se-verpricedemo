@@ -3369,6 +3369,24 @@ function buildIndicatorPanel(manager) {
   });
 }
 
+let drawingManager = null;
+(async function initializeDrawingTools() {
+  try {
+    const { DrawingManager } = await import('./indicators/drawing-manager.js?v=20261212-1');
+    drawingManager = new DrawingManager({ chart: priceChart, series: candleSeries, container: $('priceChart') });
+    drawingManager.mountToolbar();
+    // Nét vẽ lưu riêng theo từng symbol + khung thời gian
+    const syncDrawingKey = () => {
+      const sym = String($('symbol').value || '').toUpperCase();
+      if (sym) drawingManager.setKey(sym + ':' + $('tf').value);
+    };
+    syncDrawingKey();
+    setInterval(syncDrawingKey, 500);
+  } catch (error) {
+    console.warn('Drawing tools unavailable:', error);
+  }
+})();
+
 (async function initializeIndicatorPlugins() {
   try {
     const [{ IndicatorManager }, smaModule, emaModule] = await Promise.all([
