@@ -2181,7 +2181,8 @@ function startAuthorizedPolling() {
   void syncD1Option();
   authorizedTimers = [
     // D1 option đồng thời cập nhật panel, tránh gọi thêm endpoint D1 trùng lặp.
-    setInterval(() => { if (apiAccessGranted && !document.hidden) void syncD1Option(); }, 60000),
+    // Dữ liệu D1 không cần kiểm tra mỗi phút; cập nhật định kỳ 5 phút và vẫn kiểm tra ngay khi đổi symbol.
+    setInterval(() => { if (apiAccessGranted && !document.hidden) void syncD1Option(); }, 300000),
     setInterval(() => { if (apiAccessGranted && !document.hidden) void syncEaSettings(); }, 60000),
     setInterval(() => { if (apiAccessGranted && !document.hidden) void refreshCommissionInfo(); }, 120000),
     setInterval(() => { if (apiAccessGranted && !document.hidden) void refreshEmergencyModalWarning(); }, 60000),
@@ -5468,7 +5469,8 @@ async function pollTick() {
       }
     }
   } catch (_) {}
-  setTimeout(pollTick, 1000);
+  // Giảm một nửa tần suất request tick trên Render cho mỗi trình duyệt đang mở chart.
+  setTimeout(pollTick, 2000);
 }
 
 // Khung D1 chỉ xuất hiện khi server có nến D1 của mã đang chọn
