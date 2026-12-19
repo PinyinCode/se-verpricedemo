@@ -43,6 +43,8 @@ _GMT7 = timezone(timedelta(hours=7))
 
 _ticks_lock = threading.Lock()
 _latest_ticks: dict[str, dict] = {}
+_tick_subscribers_lock = threading.Lock()
+_tick_subscribers: dict[str, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue]]] = {}
 _last_candle_prune_ts: dict[tuple[str, str], float] = {}
 _candle_cache_lock = threading.RLock()
 _candle_cache: dict[tuple[str, str], list[dict]] = {}
@@ -1166,7 +1168,32 @@ def _set_latest_tick(
             "_mono": now_mono,
         }
         _latest_ticks[symbol] = entry
-        return {k: v for k, v in entry.items() if not k.startswith("_")}
+    public_entry = {k: v for k, v in entry.items() if not k.startswith("_")}
+    _publish_tick(symbol, public_entry)
+    return public_entry
+
+
+def _offer_tick_to_queue(queue: asyncio.Queue, tick: dict) -> None:
+    if queue.full():
+        try:
+            queue.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
+    try:
+        queue.put_nowait(tick)
+    except asyncio.QueueFull:
+        pass
+
+
+def _publish_tick(symbol: str, tick: dict) -> None:
+    with _tick_subscribers_lock:
+        subscribers = tuple(_tick_subscribers.get(symbol, ()))
+    for loop, queue in subscribers:
+        try:
+            loop.call_soon_threadsafe(_offer_tick_to_queue, queue, tick)
+        except RuntimeError:
+            # Event loop đã đóng; subscriber sẽ được dọn khi stream kết thúc.
+            pass
 
 
 def _get_cached_tick(symbol: str, max_age_sec: float = 30.0) -> dict | None:
@@ -2241,24 +2268,35 @@ def get_latest_ticks(symbol: str | None = Query(default=None, max_length=32)):
 
 @app.get("/api/mt5/ticks/stream", dependencies=[Depends(require_key)])
 async def stream_latest_tick(symbol: str = Query(min_length=3, max_length=32)):
-    """Một kết nối SSE dài hạn cho mỗi chart; chỉ gửi khi tick của symbol thay đổi."""
+    """Một kết nối SSE dài hạn; tick được fanout trực tiếp từ bộ nhớ dùng chung."""
     sym = symbol.strip().upper()
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue(maxsize=1)
+    subscriber = (loop, queue)
+    with _tick_subscribers_lock:
+        _tick_subscribers.setdefault(sym, set()).add(subscriber)
+
+    initial = _get_cached_tick(sym, max_age_sec=120.0)
+    if initial:
+        queue.put_nowait(initial)
 
     async def events():
-        last_version = None
-        last_keepalive = time.monotonic()
-        while True:
-            tick = _get_cached_tick(sym, max_age_sec=120.0)
-            version = (tick or {}).get("updated_at")
-            if tick and version != last_version:
-                last_version = version
+        try:
+            while True:
+                try:
+                    tick = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\\n\\n"
+                    continue
                 payload = json.dumps({"ok": True, "symbol": sym, "tick": tick}, separators=(",", ":"))
-                yield f"data: {payload}\n\n"
-            now = time.monotonic()
-            if now - last_keepalive >= 15.0:
-                yield ": keepalive\n\n"
-                last_keepalive = now
-            await asyncio.sleep(0.25)
+                yield f"data: {payload}\\n\\n"
+        finally:
+            with _tick_subscribers_lock:
+                listeners = _tick_subscribers.get(sym)
+                if listeners is not None:
+                    listeners.discard(subscriber)
+                    if not listeners:
+                        _tick_subscribers.pop(sym, None)
 
     return StreamingResponse(
         events(),
