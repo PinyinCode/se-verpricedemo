@@ -2253,10 +2253,10 @@ async def stream_latest_tick(symbol: str = Query(min_length=3, max_length=32)):
             if tick and version != last_version:
                 last_version = version
                 payload = json.dumps({"ok": True, "symbol": sym, "tick": tick}, separators=(",", ":"))
-                yield f"data: {payload}\\n\\n"
+                yield f"data: {payload}\n\n"
             now = time.monotonic()
             if now - last_keepalive >= 15.0:
-                yield ": keepalive\\n\\n"
+                yield ": keepalive\n\n"
                 last_keepalive = now
             await asyncio.sleep(0.25)
 
