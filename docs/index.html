@@ -5486,10 +5486,10 @@ async function startTickStream() {
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let boundary;
-      while ((boundary = buffer.indexOf('\\n\\n')) >= 0) {
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
         const frame = buffer.slice(0, boundary);
         buffer = buffer.slice(boundary + 2);
-        const dataLine = frame.split('\\n').find(line => line.startsWith('data:'));
+        const dataLine = frame.split('\n').find(line => line.startsWith('data:'));
         if (!dataLine) continue;
         try {
           const data = JSON.parse(dataLine.slice(5).trim());
