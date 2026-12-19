@@ -2166,6 +2166,7 @@ async function initializePreferredSymbol() {
 function stopAuthorizedPolling() {
   authorizedTimers.forEach(id => clearInterval(id));
   authorizedTimers = [];
+  stopTickStream();
   authorizedPollingStarted = false;
   apiAccessGranted = false;
 }
@@ -2179,6 +2180,7 @@ function startAuthorizedPolling() {
   // Chọn symbol ưu tiên từ snapshot server trước khi tải chart đầu tiên.
   void initializePreferredSymbol();
   void syncD1Option();
+  void startTickStream();
   authorizedTimers = [
     // D1 option đồng thời cập nhật panel, tránh gọi thêm endpoint D1 trùng lặp.
     // Dữ liệu D1 không cần kiểm tra mỗi phút; cập nhật định kỳ 5 phút và vẫn kiểm tra ngay khi đổi symbol.
@@ -5457,20 +5459,57 @@ function applyLiveTick() {
   if (!isAnyLineDragging()) syncChartPriceOverlays();
 }
 
-// Giá realtime: 1 request/giây từ cache RAM của server, dừng khi tab ẩn
-async function pollTick() {
+// Giá realtime qua một kết nối SSE dài hạn; server chỉ đẩy khi tick thay đổi.
+let tickStreamController = null;
+function stopTickStream() {
+  if (tickStreamController) tickStreamController.abort();
+  tickStreamController = null;
+}
+async function startTickStream() {
+  stopTickStream();
+  if (!apiAccessGranted || document.hidden) return;
+  const symbol = String($('symbol').value || '').trim().toUpperCase();
+  if (!symbol) return;
+  const controller = new AbortController();
+  tickStreamController = controller;
   try {
-    if (apiAccessGranted && !document.hidden) {
-      const r = await apiFetch(API_BASE + '/api/mt5/ticks?symbol=' + encodeURIComponent($('symbol').value),
-        { cache: 'no-store', signal: AbortSignal.timeout(3000) });
-      if (r.ok) {
-        const d = await r.json();
-        if (d.tick) { liveTick = d.tick; applyLiveTick(); }
+    const response = await apiFetch(
+      API_BASE + '/api/mt5/ticks/stream?symbol=' + encodeURIComponent(symbol),
+      { cache: 'no-store', signal: controller.signal }
+    );
+    if (!response.ok || !response.body) throw new Error('Tick stream HTTP ' + response.status);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (!controller.signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = buffer.indexOf('\\n\\n')) >= 0) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const dataLine = frame.split('\\n').find(line => line.startsWith('data:'));
+        if (!dataLine) continue;
+        try {
+          const data = JSON.parse(dataLine.slice(5).trim());
+          if (data.tick && String($('symbol').value || '').toUpperCase() === symbol) {
+            liveTick = data.tick;
+            applyLiveTick();
+          }
+        } catch (_) {}
       }
     }
-  } catch (_) {}
-  // Giảm một nửa tần suất request tick trên Render cho mỗi trình duyệt đang mở chart.
-  setTimeout(pollTick, 2000);
+  } catch (_) {
+    // Reconnect bên dưới; hủy chủ động khi đổi symbol/ẩn tab thì không reconnect.
+  } finally {
+    if (tickStreamController === controller) {
+      tickStreamController = null;
+      if (apiAccessGranted && !document.hidden && String($('symbol').value || '').toUpperCase() === symbol) {
+        setTimeout(() => { if (!tickStreamController) void startTickStream(); }, 2000);
+      }
+    }
+  }
 }
 
 // Khung D1 chỉ xuất hiện khi server có nến D1 của mã đang chọn
@@ -7158,7 +7197,7 @@ async function sendOrderNow(direction) {
 
 $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
-$('symbol').addEventListener('change', () => { resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); });
+$('symbol').addEventListener('change', () => { stopTickStream(); resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); if (apiAccessGranted && !document.hidden) void startTickStream(); });
 $('tf').addEventListener('change', () => { if (!spiderPivotAllowed()) stopSpiderSignalAnimation(); liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
 $('refresh').addEventListener('click', async () => {
   const button = $('refresh');
@@ -7257,6 +7296,11 @@ async function checkServerStatus() {
   }
 }
 
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopTickStream();
+  else if (apiAccessGranted) void startTickStream();
+});
+
 function triggerInitialAuthCheck() {
   if (window.accountAuthGranted && chartApiKey) {
     void validateApiAccess();
@@ -7299,7 +7343,7 @@ $('commissionRefresh').addEventListener('click', refreshCommissionInfo);
 
 updateGMT7Clock();
 setInterval(updateGMT7Clock, 1000);
-pollTick();
+void startTickStream();
 </script>
 <script src="./auth.js"></script>
 </body>
