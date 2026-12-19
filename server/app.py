@@ -2249,7 +2249,7 @@ async def stream_latest_tick(symbol: str = Query(min_length=3, max_length=32)):
         last_keepalive = time.monotonic()
         while True:
             tick = _get_cached_tick(sym, max_age_sec=120.0)
-            version = (tick or {}).get("time_msc") or (tick or {}).get("updated_at")
+            version = (tick or {}).get("updated_at")
             if tick and version != last_version:
                 last_version = version
                 payload = json.dumps({"ok": True, "symbol": sym, "tick": tick}, separators=(",", ":"))
