@@ -2,6 +2,7 @@
 """Forex AI bridge API."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -20,7 +21,7 @@ from urllib.request import Request, urlopen
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -2237,6 +2238,37 @@ def get_latest_ticks(symbol: str | None = Query(default=None, max_length=32)):
         t = _get_cached_tick(sym, max_age_sec=120.0)
         return {"ok": True, "symbol": sym, "tick": t}
     return {"ok": True, "ticks": _get_all_cached_ticks(), "server_time": utc_now()}
+
+@app.get("/api/mt5/ticks/stream", dependencies=[Depends(require_key)])
+async def stream_latest_tick(symbol: str = Query(min_length=3, max_length=32)):
+    """Một kết nối SSE dài hạn cho mỗi chart; chỉ gửi khi tick của symbol thay đổi."""
+    sym = symbol.strip().upper()
+
+    async def events():
+        last_version = None
+        last_keepalive = time.monotonic()
+        while True:
+            tick = _get_cached_tick(sym, max_age_sec=120.0)
+            version = (tick or {}).get("time_msc") or (tick or {}).get("updated_at")
+            if tick and version != last_version:
+                last_version = version
+                payload = json.dumps({"ok": True, "symbol": sym, "tick": tick}, separators=(",", ":"))
+                yield f"data: {payload}\\n\\n"
+            now = time.monotonic()
+            if now - last_keepalive >= 15.0:
+                yield ": keepalive\\n\\n"
+                last_keepalive = now
+            await asyncio.sleep(0.25)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @app.post("/api/signals", dependencies=[Depends(require_key)])
