@@ -2286,10 +2286,10 @@ async def stream_latest_tick(symbol: str = Query(min_length=3, max_length=32)):
                 try:
                     tick = await asyncio.wait_for(queue.get(), timeout=15.0)
                 except asyncio.TimeoutError:
-                    yield ": keepalive\\n\\n"
+                    yield ": keepalive\n\n"
                     continue
                 payload = json.dumps({"ok": True, "symbol": sym, "tick": tick}, separators=(",", ":"))
-                yield f"data: {payload}\\n\\n"
+                yield f"data: {payload}\n\n"
         finally:
             with _tick_subscribers_lock:
                 listeners = _tick_subscribers.get(sym)
