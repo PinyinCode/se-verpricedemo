@@ -5519,26 +5519,31 @@ function ensureD1Option(available) {
   if (available && !option) select.add(new Option('D1', 'D1'));
   else if (!available && option) option.remove();
 }
-// Chart data can be served by the optional Cloudflare edge cache.
-// Leave FOREX_CHART_EDGE_BASE empty to use Render directly.
-function chartDataUrl(symbol, timeframe, limit, sinceTime = null) {
-  const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\\/+$/, '');
+// Chart snapshots use the optional Cloudflare edge cache. If it is unavailable,
+// fall back automatically to the authenticated Render API.
+async function fetchChartData(symbol, timeframe, limit, sinceTime = null) {
   const params = new URLSearchParams({
     symbol: String(symbol || '').trim().toUpperCase(),
     timeframe: String(timeframe || 'M15').toUpperCase(),
     limit: String(Math.max(1, Math.min(1000, Number(limit) || 500)))
   });
   if (Number(sinceTime) > 0) params.set('since_time', String(Math.floor(Number(sinceTime))));
-  return edgeBase
-    ? edgeBase + '/chart/data?' + params.toString()
-    : API_BASE + '/api/chart/data?' + params.toString();
+  const query = params.toString();
+  const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\\/+$/, '');
+  if (edgeBase) {
+    try {
+      const edgeResponse = await fetch(edgeBase + '/chart/data?' + query, { cache: 'no-store' });
+      if (edgeResponse.ok) return edgeResponse;
+    } catch (_) {}
+  }
+  return apiFetch(API_BASE + '/api/chart/data?' + query, { cache: 'no-store' });
 }
 
 async function refreshD1Panel() {
   if (!apiAccessGranted || document.hidden) return;
   const symbol = $('symbol').value;
   try {
-    const r = await apiFetch(chartDataUrl(symbol, 'D1', 10), { cache: 'no-store' });
+    const r = await fetchChartData(symbol, 'D1', 10);
     if (!r.ok) return;
     const d = await r.json();
     if ($('symbol').value !== symbol || !Array.isArray(d.candles)) return;
@@ -5550,7 +5555,7 @@ async function syncD1Option() {
   if (!apiAccessGranted) return;
   const symbol = $('symbol').value;
   try {
-    const r = await apiFetch(chartDataUrl(symbol, 'D1', 50), { cache: 'no-store' });
+    const r = await fetchChartData(symbol, 'D1', 50);
     if (!r.ok) return;
     const d = await r.json();
     if ($('symbol').value !== symbol || !Array.isArray(d.candles)) return;
@@ -5604,8 +5609,7 @@ async function load(forceNetwork = false) {
     if (!data) {
       const priorBars = serverChartBars.get(cacheKey);
       const since = priorBars && priorBars.length ? Number(priorBars[priorBars.length - 1].time) : null;
-      const url = chartDataUrl(symbol, tf, 1000, since);
-      const res = await apiFetch(url, { cache: 'no-store' });
+      const res = await fetchChartData(symbol, tf, 1000, since);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       data = await res.json();
       if (!data || !Array.isArray(data.candles)) {
