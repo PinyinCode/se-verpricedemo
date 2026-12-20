@@ -1,0 +1,53 @@
+name: Deploy Cloudflare Chart Worker
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "cloudflare/chart-edge/**"
+      - ".github/workflows/deploy-chart-worker.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-chart-worker
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Wrangler
+        run: npm install --global wrangler
+
+      - name: Deploy Worker
+        working-directory: cloudflare/chart-edge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler deploy --config wrangler.toml
+
+      - name: Set Render API key as Worker secret
+        working-directory: cloudflare/chart-edge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FOREX_API_KEY: ${{ secrets.FOREX_API_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$FOREX_API_KEY" ]; then
+            echo "Missing GitHub Actions secret: FOREX_API_KEY"
+            exit 1
+          fi
+          printf '%s' "$FOREX_API_KEY" | wrangler secret put FOREX_API_KEY --config wrangler.toml
