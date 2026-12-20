@@ -5570,7 +5570,10 @@ async function startTickStream() {
       }
     } catch (_) { /* lần poll kế tiếp tự thử lại */ }
     finally {
-      if (!controller.signal.aborted && tickStreamController === controller) tickPollTimer = setTimeout(poll, 5000);
+      if (!controller.signal.aborted && tickStreamController === controller) {
+        const pollInterval = apiAccessGranted ? 1000 : 5000;
+        tickPollTimer = setTimeout(poll, pollInterval);
+      }
     }
   };
   void poll();
