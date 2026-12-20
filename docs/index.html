@@ -5548,18 +5548,20 @@ async function startTickStream() {
     if (controller.signal.aborted) return;
     try {
       let response = null;
-      const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\/+$/, '');
-      if (edgeBase) {
-        try {
-          const edgeUrl = edgeBase + '/ticks/latest?symbol=' + encodeURIComponent(symbol);
-          const edgeResponse = await fetch(edgeUrl, { cache: 'no-store', signal: controller.signal });
-          if (edgeResponse.ok) response = edgeResponse;
-        } catch (_) { if (controller.signal.aborted) return; }
-      }
-      // Chỉ tài khoản đã xác thực mới được fallback trực tiếp về Render.
-      if (!response && apiAccessGranted) {
+      if (apiAccessGranted) {
+        // Tài khoản đăng nhập cần tick mới mỗi giây: bỏ qua Worker vì Worker cache tick 5 giây.
         response = await apiFetch(API_BASE + '/api/mt5/ticks?symbol=' + encodeURIComponent(symbol),
           { cache: 'no-store', signal: controller.signal });
+      } else {
+        // Khách chưa đăng nhập dùng Worker cache 5 giây để giảm request về Render.
+        const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\/+$/, '');
+        if (edgeBase) {
+          try {
+            const edgeUrl = edgeBase + '/ticks/latest?symbol=' + encodeURIComponent(symbol);
+            const edgeResponse = await fetch(edgeUrl, { cache: 'no-store', signal: controller.signal });
+            if (edgeResponse.ok) response = edgeResponse;
+          } catch (_) { if (controller.signal.aborted) return; }
+        }
       }
       if (response && response.ok) {
         const data = await response.json();
