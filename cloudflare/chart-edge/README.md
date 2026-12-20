@@ -5,11 +5,11 @@ This Worker is a read-only edge cache for `GET /api/chart/data`. It does not han
 ## Deploy
 
 1. Create a Cloudflare Worker named `forex-chart-edge`.
-2. Deploy this directory with Wrangler, or paste `src/index.js` into the Worker editor.
+2. From this directory, deploy with `npx wrangler deploy`, or paste `src/index.js` into the Worker editor.
 3. Set the Worker variable `RENDER_ORIGIN` to `https://investforex.onrender.com`.
-4. Add a Worker secret named `FOREX_API_KEY` with the same value as Render's `FOREX_API_KEY`. Never put this secret in `docs/config.js`.
+4. Add a Worker secret named `FOREX_API_KEY` with the same value as Render's `FOREX_API_KEY` using `npx wrangler secret put FOREX_API_KEY`. Never put this secret in `docs/config.js`.
 5. Copy the Worker URL, for example `https://forex-chart-edge.<account>.workers.dev`.
-6. Set `window.FOREX_CHART_EDGE_BASE` in `docs/config.js` to that URL. Leave it empty to use Render directly.
+6. Set `window.FOREX_CHART_EDGE_BASE` in `docs/config.js` to that URL and publish the GitHub Pages update. Leave it empty to use Render directly.
 
 ## Cache policy
 
