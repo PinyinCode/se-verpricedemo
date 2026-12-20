@@ -2232,7 +2232,7 @@ function startPublicChartMode() {
   void syncD1Option();
   void startTickStream();
   publicChartTimers = [
-    setInterval(() => { if (publicChartMode && !document.hidden) void load(true); }, 30000),
+    setInterval(() => { if (publicChartMode && !document.hidden) void load(true); }, 60000),
     setInterval(() => { if (publicChartMode && !document.hidden) void syncD1Option(); }, 300000)
   ];
 }
@@ -5528,7 +5528,7 @@ function applyLiveTick() {
   if (!isAnyLineDragging()) syncChartPriceOverlays();
 }
 
-// Tick đi qua Worker cache 1 giây để gom lượt đọc Render theo symbol/edge.
+// Tick polling khớp TTL cache 5 giây của Cloudflare Worker, tránh gọi lặp dữ liệu chưa đổi.
 let tickStreamController = null;
 let tickPollTimer = null;
 function stopTickStream() {
@@ -5570,7 +5570,7 @@ async function startTickStream() {
       }
     } catch (_) { /* lần poll kế tiếp tự thử lại */ }
     finally {
-      if (!controller.signal.aborted && tickStreamController === controller) tickPollTimer = setTimeout(poll, 1000);
+      if (!controller.signal.aborted && tickStreamController === controller) tickPollTimer = setTimeout(poll, 5000);
     }
   };
   void poll();
