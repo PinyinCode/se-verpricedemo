@@ -5519,11 +5519,26 @@ function ensureD1Option(available) {
   if (available && !option) select.add(new Option('D1', 'D1'));
   else if (!available && option) option.remove();
 }
+// Chart data can be served by the optional Cloudflare edge cache.
+// Leave FOREX_CHART_EDGE_BASE empty to use Render directly.
+function chartDataUrl(symbol, timeframe, limit, sinceTime = null) {
+  const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\\/+$/, '');
+  const params = new URLSearchParams({
+    symbol: String(symbol || '').trim().toUpperCase(),
+    timeframe: String(timeframe || 'M15').toUpperCase(),
+    limit: String(Math.max(1, Math.min(1000, Number(limit) || 500)))
+  });
+  if (Number(sinceTime) > 0) params.set('since_time', String(Math.floor(Number(sinceTime))));
+  return edgeBase
+    ? edgeBase + '/chart/data?' + params.toString()
+    : API_BASE + '/api/chart/data?' + params.toString();
+}
+
 async function refreshD1Panel() {
   if (!apiAccessGranted || document.hidden) return;
   const symbol = $('symbol').value;
   try {
-    const r = await apiFetch(API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol) + '&timeframe=D1&limit=10', { cache: 'no-store' });
+    const r = await apiFetch(chartDataUrl(symbol, 'D1', 10), { cache: 'no-store' });
     if (!r.ok) return;
     const d = await r.json();
     if ($('symbol').value !== symbol || !Array.isArray(d.candles)) return;
@@ -5535,7 +5550,7 @@ async function syncD1Option() {
   if (!apiAccessGranted) return;
   const symbol = $('symbol').value;
   try {
-    const r = await apiFetch(API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol) + '&timeframe=D1&limit=50', { cache: 'no-store' });
+    const r = await apiFetch(chartDataUrl(symbol, 'D1', 50), { cache: 'no-store' });
     if (!r.ok) return;
     const d = await r.json();
     if ($('symbol').value !== symbol || !Array.isArray(d.candles)) return;
@@ -5589,9 +5604,7 @@ async function load(forceNetwork = false) {
     if (!data) {
       const priorBars = serverChartBars.get(cacheKey);
       const since = priorBars && priorBars.length ? Number(priorBars[priorBars.length - 1].time) : null;
-      const url = API_BASE + '/api/chart/data?symbol=' + encodeURIComponent(symbol)
-        + '&timeframe=' + encodeURIComponent(tf) + '&limit=1000'
-        + (since ? '&since_time=' + encodeURIComponent(since) : '');
+      const url = chartDataUrl(symbol, tf, 1000, since);
       const res = await apiFetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       data = await res.json();
