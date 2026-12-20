@@ -5529,7 +5529,8 @@ async function fetchChartData(symbol, timeframe, limit, sinceTime = null) {
   });
   if (Number(sinceTime) > 0) params.set('since_time', String(Math.floor(Number(sinceTime))));
   const query = params.toString();
-  const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\\/+$/, '');
+  let edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim();
+  while (edgeBase.endsWith('/')) edgeBase = edgeBase.slice(0, -1);
   if (edgeBase) {
     try {
       const edgeResponse = await fetch(edgeBase + '/chart/data?' + query, { cache: 'no-store' });
