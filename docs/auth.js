@@ -9,6 +9,8 @@ const googleBtn=document.getElementById('accountGoogleBtn');
 const loginBtn=document.getElementById('accountLoginBtn');
 const dock=document.getElementById('accountAuthDock');
 const emailLabel=document.getElementById('accountUserEmail');
+const loginOpenBtn=document.getElementById('accountLoginOpen');
+const closeBtn=document.getElementById('accountAuthCloseBtn');
 let auth=null,db=null,checking=false;
 const RECHECK_MS=15*60*1000;
 const AUTH_CACHE_KEY='forex_account_auth_cache_v1';
@@ -45,9 +47,10 @@ function clearAuthCache(){
 function show(message){msg.textContent=message||'';}
 function lock(message){
  window.accountAuthGranted=false;
- overlay.hidden=false;
+ overlay.hidden=true;
  dock.style.display='none';
- document.body.classList.add('account-auth-locked');
+ if(loginOpenBtn)loginOpenBtn.hidden=false;
+ document.body.classList.remove('account-auth-locked');
  window.dispatchEvent(new Event('forex-auth-locked'));
  if(message)show(message);
 }
@@ -55,6 +58,7 @@ function unlock(user){
  window.accountAuthGranted=true;
  overlay.hidden=true;
  dock.style.display='flex';
+ if(loginOpenBtn)loginOpenBtn.hidden=true;
  emailLabel.textContent=user.email||'Tài khoản';
  document.body.classList.remove('account-auth-locked');
  show('');
@@ -121,6 +125,9 @@ function init(){
   setInterval(()=>{if(window.accountAuthGranted&&auth.currentUser)recheck(auth.currentUser);},RECHECK_MS);
  }catch(e){lock(e.message||String(e));}
 }
+if(loginOpenBtn)loginOpenBtn.addEventListener('click',()=>{overlay.hidden=false;show('');});
+if(closeBtn)closeBtn.addEventListener('click',()=>{overlay.hidden=true;});
+overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.hidden=true;});
 googleBtn.addEventListener('click',async()=>{
  try{show('Đang mở Google...');const provider=new firebase.auth.GoogleAuthProvider();await auth.signInWithPopup(provider);}
  catch(e){show(firebaseError(e));}
