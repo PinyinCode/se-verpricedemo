@@ -2232,7 +2232,7 @@ function startPublicChartMode() {
   void syncD1Option();
   void startTickStream();
   publicChartTimers = [
-    setInterval(() => { if (publicChartMode && !document.hidden) void load(true); }, 60000),
+    setInterval(() => { if (publicChartMode && !document.hidden) void load(true); }, 30000),
     setInterval(() => { if (publicChartMode && !document.hidden) void syncD1Option(); }, 300000)
   ];
 }
@@ -5528,7 +5528,7 @@ function applyLiveTick() {
   if (!isAnyLineDragging()) syncChartPriceOverlays();
 }
 
-// Tick polling khớp TTL cache 5 giây của Cloudflare Worker, tránh gọi lặp dữ liệu chưa đổi.
+// Tick đi qua Worker cache 1 giây để gom lượt đọc Render theo symbol/edge.
 let tickStreamController = null;
 let tickPollTimer = null;
 function stopTickStream() {
@@ -5548,20 +5548,18 @@ async function startTickStream() {
     if (controller.signal.aborted) return;
     try {
       let response = null;
-      if (apiAccessGranted) {
-        // Tài khoản đăng nhập cần tick mới mỗi giây: bỏ qua Worker vì Worker cache tick 5 giây.
+      const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\/+$/, '');
+      if (edgeBase) {
+        try {
+          const edgeUrl = edgeBase + '/ticks/latest?symbol=' + encodeURIComponent(symbol);
+          const edgeResponse = await fetch(edgeUrl, { cache: 'no-store', signal: controller.signal });
+          if (edgeResponse.ok) response = edgeResponse;
+        } catch (_) { if (controller.signal.aborted) return; }
+      }
+      // Chỉ tài khoản đã xác thực mới được fallback trực tiếp về Render.
+      if (!response && apiAccessGranted) {
         response = await apiFetch(API_BASE + '/api/mt5/ticks?symbol=' + encodeURIComponent(symbol),
           { cache: 'no-store', signal: controller.signal });
-      } else {
-        // Khách chưa đăng nhập dùng Worker cache 5 giây để giảm request về Render.
-        const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\/+$/, '');
-        if (edgeBase) {
-          try {
-            const edgeUrl = edgeBase + '/ticks/latest?symbol=' + encodeURIComponent(symbol);
-            const edgeResponse = await fetch(edgeUrl, { cache: 'no-store', signal: controller.signal });
-            if (edgeResponse.ok) response = edgeResponse;
-          } catch (_) { if (controller.signal.aborted) return; }
-        }
       }
       if (response && response.ok) {
         const data = await response.json();
@@ -5572,10 +5570,7 @@ async function startTickStream() {
       }
     } catch (_) { /* lần poll kế tiếp tự thử lại */ }
     finally {
-      if (!controller.signal.aborted && tickStreamController === controller) {
-        const pollInterval = apiAccessGranted ? 1000 : 5000;
-        tickPollTimer = setTimeout(poll, pollInterval);
-      }
+      if (!controller.signal.aborted && tickStreamController === controller) tickPollTimer = setTimeout(poll, 1000);
     }
   };
   void poll();
