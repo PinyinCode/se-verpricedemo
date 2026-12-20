@@ -26,7 +26,7 @@ export default {
     const allowedTimeframes = new Set(["M1", "M5", "M15", "M30", "H1", "H4", "D1"]);
     const limit = Math.max(1, Math.min(1000, Number.parseInt(incoming.searchParams.get("limit") || "500", 10) || 500));
     const sinceRaw = incoming.searchParams.get("since_time");
-    const sinceTime = sinceRaw && /^\\d+$/.test(sinceRaw) ? Number(sinceRaw) : null;
+    const sinceTime = sinceRaw && [...sinceRaw].every(ch => ch >= "0" && ch <= "9") ? Number(sinceRaw) : null;
 
     if (!/^[A-Z0-9._#-]{3,32}$/.test(symbol) || !allowedTimeframes.has(timeframe)) {
       return withCors(json({ error: "Invalid symbol or timeframe" }, 400), cors);
