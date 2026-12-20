@@ -5530,7 +5530,7 @@ async function startTickStream() {
         response = await apiFetch(API_BASE + '/api/mt5/ticks?symbol=' + encodeURIComponent(symbol),
           { cache: 'no-store', signal: controller.signal });
       }
-      if (response.ok) {
+      if (response && response.ok) {
         const data = await response.json();
         if (data.tick && String($('symbol').value || '').toUpperCase() === symbol) {
           liveTick = data.tick;
@@ -5552,8 +5552,7 @@ function ensureD1Option(available) {
   if (available && !option) select.add(new Option('D1', 'D1'));
   else if (!available && option) option.remove();
 }
-// Chart snapshots use the optional Cloudflare edge cache. If it is unavailable,
-// fall back automatically to the authenticated Render API.
+// Public chart snapshots use Cloudflare Worker; authenticated sessions may fall back to Render.
 async function fetchChartData(symbol, timeframe, limit, sinceTime = null) {
   const params = new URLSearchParams({
     symbol: String(symbol || '').trim().toUpperCase(),
