@@ -1482,6 +1482,7 @@ dialog[open]{animation:uiPop .18s ease-out}
 
 <div id="accountAuthOverlay" role="dialog" aria-modal="true" aria-labelledby="accountAuthTitle">
  <div class="account-auth-card">
+  <button id="accountAuthCloseBtn" class="account-auth-close" type="button" aria-label="Đóng đăng nhập">×</button>
   <h1 class="account-auth-title" id="accountAuthTitle">Forex AI · Đăng nhập</h1>
   <p class="account-auth-sub">Đăng nhập tài khoản đã được cấp quyền để tiếp tục</p>
   <button class="account-auth-btn google" id="accountGoogleBtn" type="button">Đăng nhập bằng Google</button>
@@ -1498,6 +1499,7 @@ dialog[open]{animation:uiPop .18s ease-out}
 <header>
   <div><span class="brand">Forex AI · Chart</span> <span class="muted">/ MT5 real feed</span></div>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button id="accountLoginOpen" class="account-login-open" type="button">Đăng nhập</button>
     <span class="tag">MT5 REAL</span>
   </div>
 </header>
@@ -2049,6 +2051,8 @@ let chartApiKey = (() => {
   try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch { return ''; }
 })();
 let apiAccessGranted = false;
+let publicChartMode = true;
+let publicChartTimers = [];
 let apiValidationBusy = false;
 let authorizedPollingStarted = false;
 let authorizedTimers = [];
@@ -2077,10 +2081,17 @@ function applySymbolOptions(symbols) {
   select.disabled = false;
   symbols.forEach(symbol => select.add(new Option(symbol, symbol)));
 }
-// Chạy ngay khi trang tải (trước khi khởi tạo chart): điền dropdown từ cache nếu có.
+// Bộ mã công khai dùng khi khách chưa có Market Watch cache từ MT5.
+const PUBLIC_CHART_SYMBOLS = ['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'BTCUSD', 'USDCAD', 'NZDUSD', 'USDCHF'];
+// Chạy ngay khi trang tải: ưu tiên Market Watch cache, nếu chưa có thì dùng danh sách xem chart công khai.
 (function restoreCachedSymbols() {
   const cached = loadSymbolListCache();
-  if (!cached.length) return;
+  if (!cached.length) {
+    applySymbolOptions(PUBLIC_CHART_SYMBOLS);
+    $('symbol').value = 'EURUSD';
+    $('chartTitle').textContent = $('symbol').value + ' · ' + $('tf').value;
+    return;
+  }
   applySymbolOptions(cached);
   let saved = '';
   try { saved = String(localStorage.getItem('mwLastSymbol.v1') || '').toUpperCase(); } catch (_) {}
@@ -2171,8 +2182,33 @@ function stopAuthorizedPolling() {
   authorizedPollingStarted = false;
   apiAccessGranted = false;
 }
+function stopPublicChartMode() {
+  publicChartTimers.forEach(id => clearInterval(id));
+  publicChartTimers = [];
+}
+function startPublicChartMode() {
+  if (apiAccessGranted || publicChartTimers.length) return;
+  publicChartMode = true;
+  document.body.classList.add('public-chart-mode');
+  const select = $('symbol');
+  if (!select.options.length) applySymbolOptions(PUBLIC_CHART_SYMBOLS);
+  if (!select.value) select.value = PUBLIC_CHART_SYMBOLS[0];
+  initialSymbolSelectionDone = true;
+  $('chartTitle').textContent = select.value + ' · ' + $('tf').value;
+  $('feedState').textContent = 'Đang tải biểu đồ công khai…';
+  void load(true);
+  void syncD1Option();
+  void startTickStream();
+  publicChartTimers = [
+    setInterval(() => { if (publicChartMode && !document.hidden) void load(true); }, 30000),
+    setInterval(() => { if (publicChartMode && !document.hidden) void syncD1Option(); }, 300000)
+  ];
+}
 function startAuthorizedPolling() {
   if (authorizedPollingStarted || !apiAccessGranted) return;
+  stopPublicChartMode();
+  publicChartMode = false;
+  document.body.classList.remove('public-chart-mode');
   authorizedPollingStarted = true;
   void syncEaSettings();
   void refreshCommissionInfo();
@@ -5471,7 +5507,7 @@ function stopTickStream() {
 }
 async function startTickStream() {
   stopTickStream();
-  if (!apiAccessGranted || document.hidden) return;
+  if ((!apiAccessGranted && !publicChartMode) || document.hidden) return;
   const symbol = String($('symbol').value || '').trim().toUpperCase();
   if (!symbol) return;
   const controller = new AbortController();
@@ -5488,8 +5524,8 @@ async function startTickStream() {
           if (edgeResponse.ok) response = edgeResponse;
         } catch (_) { if (controller.signal.aborted) return; }
       }
-      // Fallback Render để biểu đồ vẫn cập nhật nếu Worker lỗi.
-      if (!response) {
+      // Chỉ tài khoản đã xác thực mới được fallback trực tiếp về Render.
+      if (!response && apiAccessGranted) {
         response = await apiFetch(API_BASE + '/api/mt5/ticks?symbol=' + encodeURIComponent(symbol),
           { cache: 'no-store', signal: controller.signal });
       }
@@ -5535,11 +5571,12 @@ async function fetchChartData(symbol, timeframe, limit, sinceTime = null) {
       // Fall back to the authenticated Render API.
     }
   }
+  if (!apiAccessGranted) throw new Error('Cloudflare Worker hiện không khả dụng; vui lòng thử lại sau.');
   return apiFetch(API_BASE + '/api/chart/data?' + query, { cache: 'no-store' });
 }
 
 async function refreshD1Panel() {
-  if (!apiAccessGranted || document.hidden) return;
+  if ((!apiAccessGranted && !publicChartMode) || document.hidden) return;
   const symbol = $('symbol').value;
   try {
     const r = await fetchChartData(symbol, 'D1', 10);
@@ -5551,7 +5588,7 @@ async function refreshD1Panel() {
 }
 
 async function syncD1Option() {
-  if (!apiAccessGranted) return;
+  if (!apiAccessGranted && !publicChartMode) return;
   const symbol = $('symbol').value;
   try {
     const r = await fetchChartData(symbol, 'D1', 50);
@@ -5570,8 +5607,8 @@ async function syncD1Option() {
 }
 
 async function load(forceNetwork = false) {
-  if (!apiAccessGranted) {
-    $('feedState').textContent = 'Nhập API key để tải dữ liệu';
+  if (!apiAccessGranted && !publicChartMode) {
+    $('feedState').textContent = 'Không có quyền tải dữ liệu biểu đồ';
     return;
   }
   const symbol = $('symbol').value, tf = $('tf').value;
@@ -7213,7 +7250,7 @@ async function sendOrderNow(direction) {
 
 $('sendBuy').addEventListener('click', () => sendOrder('BUY'));
 $('sendSell').addEventListener('click', () => sendOrder('SELL'));
-$('symbol').addEventListener('change', () => { stopTickStream(); resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); if (apiAccessGranted && !document.hidden) void startTickStream(); });
+$('symbol').addEventListener('change', () => { stopTickStream(); resetSpiderForSymbolChange(); $('spiderTradeFx')?.remove(); serverAskPrice = 0; latestMarketPrice = 0; liveBar = null; loadedKey = ''; renderAskLine(); firstLoad = true; lastBarsSignature = ''; load(); void syncSymbolCommission($('symbol').value); refreshCommissionInfo(); syncRealtimeReopenButton(); void syncD1Option(); if ((apiAccessGranted || publicChartMode) && !document.hidden) void startTickStream(); });
 $('tf').addEventListener('change', () => { if (!spiderPivotAllowed()) stopSpiderSignalAnimation(); liveBar = null; loadedKey = ''; firstLoad = true; lastBarsSignature = ''; load(); drawD1Panel(); syncRealtimeReopenButton(); });
 $('refresh').addEventListener('click', async () => {
   const button = $('refresh');
@@ -7314,7 +7351,7 @@ async function checkServerStatus() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopTickStream();
-  else if (apiAccessGranted) void startTickStream();
+  else if (apiAccessGranted || publicChartMode) void startTickStream();
 });
 
 function triggerInitialAuthCheck() {
@@ -7327,7 +7364,10 @@ ensureApiAuthWarnings();
 refreshApiKeyBox();
 renderMt5AccountInfo([]);
 window.addEventListener('forex-auth-ready', triggerInitialAuthCheck);
-window.addEventListener('forex-auth-locked', stopAuthorizedPolling);
+window.addEventListener('forex-auth-locked', () => {
+  stopAuthorizedPolling();
+  startPublicChartMode();
+});
 stopAuthorizedPolling();
 syncRealLayerToggles();
 bindRealLayerToggles();
