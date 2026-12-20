@@ -5,7 +5,7 @@ export default {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, X-API-Key",
-      "Access-Control-Expose-Headers": "X-Chart-Cache",
+      "Access-Control-Expose-Headers": "X-Chart-Cache, X-Tick-Cache",
       "Access-Control-Max-Age": "86400",
       "Vary": "Origin"
     };
@@ -18,6 +18,37 @@ export default {
     }
 
     const incoming = new URL(request.url);
+    if (incoming.pathname === "/ticks/latest") {
+      const symbol = String(incoming.searchParams.get("symbol") || "").trim().toUpperCase();
+      if (!/^[A-Z0-9._#-]{3,32}$/.test(symbol)) return withCors(json({ error: "Invalid symbol" }, 400), cors);
+      if (!env.RENDER_ORIGIN || !env.FOREX_API_KEY) return withCors(json({ error: "Edge origin is not configured" }, 503), cors);
+      const tickCacheUrl = new URL(request.url);
+      tickCacheUrl.pathname = "/__edge_cache/latest-tick";
+      tickCacheUrl.search = "?symbol=" + encodeURIComponent(symbol);
+      const cache = caches.default;
+      const tickCacheKey = new Request(tickCacheUrl.toString(), { method: "GET" });
+      const cachedTick = await cache.match(tickCacheKey);
+      if (cachedTick) {
+        const headers = new Headers(cachedTick.headers);
+        headers.set("X-Tick-Cache", "HIT");
+        return new Response(cachedTick.body, { status: cachedTick.status, headers: mergeHeaders(headers, cors) });
+      }
+      const tickUrl = new URL("/api/mt5/ticks", env.RENDER_ORIGIN);
+      tickUrl.searchParams.set("symbol", symbol);
+      let tickResponse;
+      try {
+        tickResponse = await fetch(tickUrl.toString(), { method: "GET", headers: { "X-API-Key": env.FOREX_API_KEY, "Accept": "application/json" } });
+      } catch (_) { return withCors(json({ error: "Tick origin unavailable" }, 502), cors); }
+      if (!tickResponse.ok) return withCors(json({ error: "Tick origin returned " + tickResponse.status }, tickResponse.status), cors);
+      const tickBody = await tickResponse.arrayBuffer();
+      const tickHeaders = new Headers(tickResponse.headers);
+      tickHeaders.set("Content-Type", "application/json; charset=utf-8");
+      tickHeaders.set("Cache-Control", "public, max-age=1");
+      tickHeaders.set("X-Tick-Cache", "MISS");
+      tickHeaders.delete("Set-Cookie");
+      await cache.put(tickCacheKey, new Response(tickBody.slice(0), { status: 200, headers: tickHeaders }));
+      return new Response(tickBody, { status: 200, headers: mergeHeaders(tickHeaders, cors) });
+    }
     if (incoming.pathname !== "/chart/data") {
       return withCors(json({ error: "Not found" }, 404), cors);
     }
