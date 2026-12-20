@@ -5473,11 +5473,14 @@ function applyLiveTick() {
   if (!isAnyLineDragging()) syncChartPriceOverlays();
 }
 
-// Giá realtime qua một kết nối SSE dài hạn; server chỉ đẩy khi tick thay đổi.
+// Tick đi qua Worker cache 1 giây để gom lượt đọc Render theo symbol/edge.
 let tickStreamController = null;
+let tickPollTimer = null;
 function stopTickStream() {
   if (tickStreamController) tickStreamController.abort();
   tickStreamController = null;
+  if (tickPollTimer) clearTimeout(tickPollTimer);
+  tickPollTimer = null;
 }
 async function startTickStream() {
   stopTickStream();
@@ -5486,44 +5489,36 @@ async function startTickStream() {
   if (!symbol) return;
   const controller = new AbortController();
   tickStreamController = controller;
-  try {
-    const response = await apiFetch(
-      API_BASE + '/api/mt5/ticks/stream?symbol=' + encodeURIComponent(symbol),
-      { cache: 'no-store', signal: controller.signal }
-    );
-    if (!response.ok || !response.body) throw new Error('Tick stream HTTP ' + response.status);
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    while (!controller.signal.aborted) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let boundary;
-      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
-        const frame = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        const dataLine = frame.split('\n').find(line => line.startsWith('data:'));
-        if (!dataLine) continue;
+  const poll = async () => {
+    if (controller.signal.aborted) return;
+    try {
+      let response = null;
+      const edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim().replace(/\/+$/, '');
+      if (edgeBase) {
         try {
-          const data = JSON.parse(dataLine.slice(5).trim());
-          if (data.tick && String($('symbol').value || '').toUpperCase() === symbol) {
-            liveTick = data.tick;
-            applyLiveTick();
-          }
-        } catch (_) {}
+          const edgeUrl = edgeBase + '/ticks/latest?symbol=' + encodeURIComponent(symbol);
+          const edgeResponse = await fetch(edgeUrl, { cache: 'no-store', signal: controller.signal });
+          if (edgeResponse.ok) response = edgeResponse;
+        } catch (_) { if (controller.signal.aborted) return; }
       }
-    }
-  } catch (_) {
-    // Reconnect bên dưới; hủy chủ động khi đổi symbol/ẩn tab thì không reconnect.
-  } finally {
-    if (tickStreamController === controller) {
-      tickStreamController = null;
-      if (apiAccessGranted && !document.hidden && String($('symbol').value || '').toUpperCase() === symbol) {
-        setTimeout(() => { if (!tickStreamController) void startTickStream(); }, 2000);
+      // Fallback Render để biểu đồ vẫn cập nhật nếu Worker lỗi.
+      if (!response) {
+        response = await apiFetch(API_BASE + '/api/mt5/ticks?symbol=' + encodeURIComponent(symbol),
+          { cache: 'no-store', signal: controller.signal });
       }
+      if (response.ok) {
+        const data = await response.json();
+        if (data.tick && String($('symbol').value || '').toUpperCase() === symbol) {
+          liveTick = data.tick;
+          applyLiveTick();
+        }
+      }
+    } catch (_) { /* lần poll kế tiếp tự thử lại */ }
+    finally {
+      if (!controller.signal.aborted && tickStreamController === controller) tickPollTimer = setTimeout(poll, 1000);
     }
-  }
+  };
+  void poll();
 }
 
 // Khung D1 chỉ xuất hiện khi server có nến D1 của mã đang chọn
