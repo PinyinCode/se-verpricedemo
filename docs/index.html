@@ -1398,6 +1398,20 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
   z-index:2147483002;
 }
 
+
+#chartEdgeDiag{position:fixed;right:10px;bottom:12px;z-index:1500;width:min(330px,calc(100vw - 20px));font:11px/1.45 ui-monospace,SFMono-Regular,monospace;color:#e8eef7;pointer-events:none}
+#chartEdgeDiagToggle{display:block;margin-left:auto;pointer-events:auto;padding:7px 11px;border:1px solid #47708f;border-radius:9px;background:rgba(13,27,44,.96);color:#c6e3ff;font-weight:750;box-shadow:0 5px 18px rgba(0,0,0,.35)}
+#chartEdgeDiagBody{display:none;margin-top:6px;padding:11px;border:1px solid #35516f;border-radius:10px;background:rgba(10,20,34,.97);box-shadow:0 12px 32px rgba(0,0,0,.48);pointer-events:auto;overflow-wrap:anywhere}
+#chartEdgeDiag.open #chartEdgeDiagBody{display:block}
+#chartEdgeDiagBody .diag-row{display:grid;grid-template-columns:76px minmax(0,1fr);gap:7px;padding:3px 0;border-bottom:1px solid rgba(71,99,130,.3)}
+#chartEdgeDiagBody .diag-row:last-child{border:0}
+#chartEdgeDiagBody .diag-label{color:#91a2b8}
+#chartEdgeDiagBody .diag-value{color:#dbeafe}
+#chartEdgeDiagBody .diag-good{color:#6de3b8}
+#chartEdgeDiagBody .diag-warn{color:#fbbf24}
+#chartEdgeDiagBody .diag-bad{color:#ff9aaa}
+#chartEdgeDiagBody small{display:block;margin-top:7px;color:#91a2b8;line-height:1.5}
+
 </style>
 <link rel="stylesheet" href="./auth.css">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -5521,6 +5535,11 @@ function ensureD1Option(available) {
 }
 // Chart snapshots use the optional Cloudflare edge cache. If it is unavailable,
 // fall back automatically to the authenticated Render API.
+window.__chartEdgeDiagnostics = window.__chartEdgeDiagnostics || { status: 'Chưa có request', route: '—', cache: '—', latency: '—', symbol: '—', detail: 'Mở biểu đồ để bắt đầu kiểm tra.' };
+function updateChartEdgeDiagnostics(info) {
+  Object.assign(window.__chartEdgeDiagnostics, info);
+  window.dispatchEvent(new CustomEvent('chart-edge-diagnostics-updated'));
+}
 async function fetchChartData(symbol, timeframe, limit, sinceTime = null) {
   const params = new URLSearchParams({
     symbol: String(symbol || '').trim().toUpperCase(),
@@ -5529,15 +5548,35 @@ async function fetchChartData(symbol, timeframe, limit, sinceTime = null) {
   });
   if (Number(sinceTime) > 0) params.set('since_time', String(Math.floor(Number(sinceTime))));
   const query = params.toString();
+  const diagBase = { symbol: String(symbol || '').toUpperCase(), timeframe: String(timeframe || 'M15').toUpperCase() };
   let edgeBase = String(window.FOREX_CHART_EDGE_BASE || '').trim();
   while (edgeBase.endsWith('/')) edgeBase = edgeBase.slice(0, -1);
   if (edgeBase) {
+    const started = performance.now();
     try {
-      const edgeResponse = await fetch(edgeBase + '/chart/data?' + query, { cache: 'no-store' });
-      if (edgeResponse.ok) return edgeResponse;
-    } catch (_) {}
+      const edgeUrl = edgeBase + '/chart/data?' + query;
+      const edgeResponse = await fetch(edgeUrl, { cache: 'no-store' });
+      const edgeCache = edgeResponse.headers.get('X-Chart-Cache') || edgeResponse.headers.get('CF-Cache-Status') || 'Không có header cache';
+      if (edgeResponse.ok) {
+        updateChartEdgeDiagnostics({ ...diagBase, status: 'HTTP ' + edgeResponse.status, route: 'Cloudflare Worker', cache: edgeCache, latency: Math.round(performance.now() - started) + ' ms', detail: edgeUrl });
+        return edgeResponse;
+      }
+      updateChartEdgeDiagnostics({ ...diagBase, status: 'Worker HTTP ' + edgeResponse.status, route: 'Đang fallback Render', cache: edgeCache, latency: Math.round(performance.now() - started) + ' ms', detail: 'Worker trả lỗi; website thử gọi Render.' });
+    } catch (error) {
+      updateChartEdgeDiagnostics({ ...diagBase, status: 'Worker lỗi kết nối', route: 'Đang fallback Render', cache: '—', latency: Math.round(performance.now() - started) + ' ms', detail: String(error && error.message || error) });
+    }
+  } else {
+    updateChartEdgeDiagnostics({ ...diagBase, status: 'Chưa cấu hình Worker', route: 'Render trực tiếp', cache: '—', latency: '—', detail: 'FOREX_CHART_EDGE_BASE đang để trống.' });
   }
-  return apiFetch(API_BASE + '/api/chart/data?' + query, { cache: 'no-store' });
+  const renderStarted = performance.now();
+  try {
+    const renderResponse = await apiFetch(API_BASE + '/api/chart/data?' + query, { cache: 'no-store' });
+    updateChartEdgeDiagnostics({ ...diagBase, status: 'HTTP ' + renderResponse.status, route: 'Render trực tiếp / fallback', cache: 'Không qua Worker', latency: Math.round(performance.now() - renderStarted) + ' ms', detail: API_BASE + '/api/chart/data?' + query });
+    return renderResponse;
+  } catch (error) {
+    updateChartEdgeDiagnostics({ ...diagBase, status: 'Lỗi Render', route: 'Render trực tiếp / fallback', cache: '—', latency: Math.round(performance.now() - renderStarted) + ' ms', detail: String(error && error.message || error) });
+    throw error;
+  }
 }
 
 async function refreshD1Panel() {
@@ -7362,6 +7401,42 @@ $('commissionRefresh').addEventListener('click', refreshCommissionInfo);
 updateGMT7Clock();
 setInterval(updateGMT7Clock, 1000);
 void startTickStream();
+</script>
+<div id="chartEdgeDiag" aria-live="polite">
+  <button id="chartEdgeDiagToggle" type="button">Kiểm tra dữ liệu</button>
+  <div id="chartEdgeDiagBody">
+    <div class="diag-row"><span class="diag-label">Đường đi</span><b class="diag-value" data-diag="route">Chưa có request</b></div>
+    <div class="diag-row"><span class="diag-label">HTTP</span><b class="diag-value" data-diag="status">—</b></div>
+    <div class="diag-row"><span class="diag-label">Cache</span><b class="diag-value" data-diag="cache">—</b></div>
+    <div class="diag-row"><span class="diag-label">Phản hồi</span><b class="diag-value" data-diag="latency">—</b></div>
+    <div class="diag-row"><span class="diag-label">Biểu đồ</span><b class="diag-value" data-diag="symbol">—</b></div>
+    <small data-diag="detail">Mở biểu đồ để bắt đầu kiểm tra.</small>
+    <small>Cache HIT: Worker trả từ cache. MISS: Worker phải lấy dữ liệu từ Render. Chỉ theo dõi dữ liệu nến, không theo dõi luồng tick SSE.</small>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('chartEdgeDiag');
+  const toggle = document.getElementById('chartEdgeDiagToggle');
+  if (!root || !toggle) return;
+  toggle.addEventListener('click', () => {
+    const open = root.classList.toggle('open');
+    toggle.textContent = open ? 'Đóng kiểm tra ×' : 'Kiểm tra dữ liệu';
+  });
+  function render() {
+    const d = window.__chartEdgeDiagnostics || {};
+    for (const key of ['route','status','cache','latency','symbol','detail']) {
+      const node = root.querySelector('[data-diag="' + key + '"]');
+      if (node) node.textContent = d[key] == null ? '—' : String(d[key]);
+    }
+    const route = root.querySelector('[data-diag="route"]');
+    const status = root.querySelector('[data-diag="status"]');
+    if (route) route.className = 'diag-value ' + (String(d.route || '').includes('Cloudflare') ? 'diag-good' : String(d.route || '').includes('Render') ? 'diag-warn' : '');
+    if (status) status.className = 'diag-value ' + (String(d.status || '').startsWith('HTTP 2') ? 'diag-good' : String(d.status || '').includes('lỗi') || String(d.status || '').includes('Lỗi') ? 'diag-bad' : '');
+  }
+  window.addEventListener('chart-edge-diagnostics-updated', render);
+  render();
+})();
 </script>
 <script src="./auth.js"></script>
 </body>
