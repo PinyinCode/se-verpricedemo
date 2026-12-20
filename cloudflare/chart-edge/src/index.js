@@ -1,0 +1,110 @@
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "*";
+    const cors = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, X-API-Key",
+      "Access-Control-Max-Age": "86400",
+      "Vary": "Origin"
+    };
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: cors });
+    }
+    if (request.method !== "GET") {
+      return withCors(json({ error: "Method not allowed" }, 405), cors);
+    }
+
+    const incoming = new URL(request.url);
+    if (incoming.pathname !== "/chart/data") {
+      return withCors(json({ error: "Not found" }, 404), cors);
+    }
+
+    const symbol = String(incoming.searchParams.get("symbol") || "").trim().toUpperCase();
+    const timeframe = String(incoming.searchParams.get("timeframe") || "M15").trim().toUpperCase();
+    const allowedTimeframes = new Set(["M1", "M5", "M15", "M30", "H1", "H4", "D1"]);
+    const limit = Math.max(1, Math.min(1000, Number.parseInt(incoming.searchParams.get("limit") || "500", 10) || 500));
+    const sinceRaw = incoming.searchParams.get("since_time");
+    const sinceTime = sinceRaw && /^\\d+$/.test(sinceRaw) ? Number(sinceRaw) : null;
+
+    if (!/^[A-Z0-9._#-]{3,32}$/.test(symbol) || !allowedTimeframes.has(timeframe)) {
+      return withCors(json({ error: "Invalid symbol or timeframe" }, 400), cors);
+    }
+    if (sinceRaw && sinceTime === null) {
+      return withCors(json({ error: "Invalid since_time" }, 400), cors);
+    }
+    if (!env.RENDER_ORIGIN || !env.FOREX_API_KEY) {
+      return withCors(json({ error: "Edge origin is not configured" }, 503), cors);
+    }
+
+    const ttl = timeframe === "D1" ? 30 : timeframe === "H1" || timeframe === "H4" ? 15 : 5;
+    const cacheUrl = new URL(request.url);
+    cacheUrl.pathname = "/__edge_cache/chart-data";
+    cacheUrl.search = "";
+    cacheUrl.searchParams.set("symbol", symbol);
+    cacheUrl.searchParams.set("timeframe", timeframe);
+    cacheUrl.searchParams.set("limit", String(limit));
+    if (sinceTime !== null) cacheUrl.searchParams.set("since_time", String(sinceTime));
+
+    const cache = caches.default;
+    const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
+    const hit = await cache.match(cacheKey);
+    if (hit) {
+      const headers = new Headers(hit.headers);
+      headers.set("X-Chart-Cache", "HIT");
+      return new Response(hit.body, { status: hit.status, headers: mergeHeaders(headers, cors) });
+    }
+
+    const upstream = new URL("/api/chart/data", env.RENDER_ORIGIN);
+    upstream.searchParams.set("symbol", symbol);
+    upstream.searchParams.set("timeframe", timeframe);
+    upstream.searchParams.set("limit", String(limit));
+    if (sinceTime !== null) upstream.searchParams.set("since_time", String(sinceTime));
+
+    let response;
+    try {
+      response = await fetch(upstream.toString(), {
+        method: "GET",
+        headers: { "X-API-Key": env.FOREX_API_KEY, "Accept": "application/json" }
+      });
+    } catch (_) {
+      return withCors(json({ error: "Chart origin unavailable" }, 502), cors);
+    }
+    if (!response.ok) {
+      return withCors(json({ error: "Chart origin returned " + response.status }, response.status), cors);
+    }
+
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "public, max-age=" + ttl);
+    headers.set("X-Chart-Cache", "MISS");
+    headers.delete("Set-Cookie");
+    const body = await response.arrayBuffer();
+    const cacheResponse = new Response(body.slice(0), { status: 200, headers });
+    await cache.put(cacheKey, cacheResponse.clone());
+
+    headers.set("X-Chart-Cache", "MISS");
+    return new Response(body, { status: 200, headers: mergeHeaders(headers, cors) });
+  }
+};
+
+function json(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
+  });
+}
+
+function mergeHeaders(headers, cors) {
+  const result = new Headers(headers);
+  for (const [key, value] of Object.entries(cors)) result.set(key, value);
+  return result;
+}
+
+function withCors(response, cors) {
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: mergeHeaders(response.headers, cors)
+  });
+}
