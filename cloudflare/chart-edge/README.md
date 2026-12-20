@@ -22,6 +22,6 @@ This Worker is a read-only edge cache for `GET /api/chart/data`. It does not han
 
 ## Free-plan notes
 
-Cloudflare Workers Free currently has a daily request quota. Each browser request still counts as a Worker request, but cache hits do not call Render. Cache storage is edge-local and can be evicted; it is not a durable database. If the Worker quota is reached or the Worker is unavailable, the frontend currently needs its edge URL cleared in config.js to fall back to Render.
+Cloudflare Workers Free currently has a daily request quota. Each browser request still counts as a Worker request, but cache hits do not call Render. Cache storage is edge-local and can be evicted; it is not a durable database. If the Worker quota is reached or the Worker is unavailable, the frontend automatically falls back to the authenticated Render API.
 
 This Worker deliberately does not proxy any trading endpoint.
