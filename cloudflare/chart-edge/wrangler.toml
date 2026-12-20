@@ -1,0 +1,6 @@
+name = "forex-chart-edge"
+main = "src/index.js"
+compatibility_date = "2026-12-20"
+
+[vars]
+RENDER_ORIGIN = "https://investforex.onrender.com"
