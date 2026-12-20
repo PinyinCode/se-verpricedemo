@@ -52,7 +52,7 @@ export default {
       const tickBody = await tickResponse.arrayBuffer();
       const tickHeaders = new Headers(tickResponse.headers);
       tickHeaders.set("Content-Type", "application/json; charset=utf-8");
-      tickHeaders.set("Cache-Control", "public, max-age=1");
+      tickHeaders.set("Cache-Control", "public, max-age=5");
       tickHeaders.set("X-Tick-Cache", "MISS");
       tickHeaders.delete("Set-Cookie");
       await cache.put(tickCacheKey, new Response(tickBody.slice(0), { status: 200, headers: tickHeaders }));
