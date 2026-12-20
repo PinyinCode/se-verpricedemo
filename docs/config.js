@@ -1,6 +1,10 @@
 // Cấu hình địa chỉ backend Render. Không đặt API key tại đây.
 window.FOREX_API_BASE = "https://investforex.onrender.com";
 
+// Optional Cloudflare Worker URL, e.g. https://forex-chart-edge.<account>.workers.dev.
+// Keep empty until the Worker is deployed; chart requests then fall back to Render.
+window.FOREX_CHART_EDGE_BASE = "";
+
 // Firebase Authentication dùng chung tài khoản đã cấp trong Firestore.
 window.FOREX_FIREBASE_CONFIG = {
   apiKey: "AIzaSyA8VlFQvE_om-51pxffgd7hd2Ud6hQm11k",
