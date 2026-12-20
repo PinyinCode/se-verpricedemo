@@ -5,6 +5,7 @@ export default {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, X-API-Key",
+      "Access-Control-Expose-Headers": "X-Chart-Cache",
       "Access-Control-Max-Age": "86400",
       "Vary": "Origin"
     };
