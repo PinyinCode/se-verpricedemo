@@ -2181,6 +2181,7 @@ function stopAuthorizedPolling() {
   stopTickStream();
   authorizedPollingStarted = false;
   apiAccessGranted = false;
+  startPublicChartMode();
 }
 function stopPublicChartMode() {
   publicChartTimers.forEach(id => clearInterval(id));
