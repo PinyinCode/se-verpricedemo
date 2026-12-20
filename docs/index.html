@@ -2187,6 +2187,37 @@ function stopPublicChartMode() {
   publicChartTimers.forEach(id => clearInterval(id));
   publicChartTimers = [];
 }
+async function findPublicChartSymbol() {
+  const select = $('symbol');
+  const timeframe = String($('tf').value || 'M15').toUpperCase();
+  const preferred = String(select.value || PUBLIC_CHART_SYMBOLS[0]).toUpperCase();
+  const candidates = [...new Set([preferred, ...PUBLIC_CHART_SYMBOLS])];
+  for (const symbol of candidates) {
+    if (!publicChartMode || apiAccessGranted) return;
+    try {
+      const response = await fetchChartData(symbol, timeframe, 1000);
+      if (!response.ok) continue;
+      const data = await response.json();
+      if (Array.isArray(data?.candles) && data.candles.length > 0) {
+        if (!publicChartMode || apiAccessGranted) return;
+        if (select.value !== symbol) {
+          select.value = symbol;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+          await load(true);
+        }
+        return;
+      }
+    } catch (_) {
+      // Thử symbol công khai tiếp theo; không gọi trực tiếp Render khi chưa đăng nhập.
+    }
+  }
+  if (publicChartMode && !apiAccessGranted) {
+    $('feedState').textContent = 'Chưa có dữ liệu nến công khai từ máy chủ cho các mã mặc định.';
+    $('signalDetails').textContent = 'Máy chủ hiện chưa cung cấp OHLC cho các mã đang kiểm tra.';
+  }
+}
+
 function startPublicChartMode() {
   if (apiAccessGranted || publicChartTimers.length) return;
   publicChartMode = true;
@@ -2196,8 +2227,8 @@ function startPublicChartMode() {
   if (!select.value) select.value = PUBLIC_CHART_SYMBOLS[0];
   initialSymbolSelectionDone = true;
   $('chartTitle').textContent = select.value + ' · ' + $('tf').value;
-  $('feedState').textContent = 'Đang tải biểu đồ công khai…';
-  void load(true);
+  $('feedState').textContent = 'Đang tìm mã có dữ liệu biểu đồ…';
+  void findPublicChartSymbol();
   void syncD1Option();
   void startTickStream();
   publicChartTimers = [
