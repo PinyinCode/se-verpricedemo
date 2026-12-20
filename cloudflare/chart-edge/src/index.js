@@ -31,7 +31,16 @@ export default {
       if (cachedTick) {
         const headers = new Headers(cachedTick.headers);
         headers.set("X-Tick-Cache", "HIT");
-        return new Response(cachedTick.body, { status: cachedTick.status, headers: mergeHeaders(headers, cors) });
+        const cachedBody = await cachedTick.text();
+        let hitBody = cachedBody;
+        try {
+          const payload = JSON.parse(cachedBody);
+          if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+            payload.edge_cache = "HIT";
+            hitBody = JSON.stringify(payload);
+          }
+        } catch (_) {}
+        return new Response(hitBody, { status: cachedTick.status, headers: mergeHeaders(headers, cors) });
       }
       const tickUrl = new URL("/api/mt5/ticks", env.RENDER_ORIGIN);
       tickUrl.searchParams.set("symbol", symbol);
@@ -47,7 +56,15 @@ export default {
       tickHeaders.set("X-Tick-Cache", "MISS");
       tickHeaders.delete("Set-Cookie");
       await cache.put(tickCacheKey, new Response(tickBody.slice(0), { status: 200, headers: tickHeaders }));
-      return new Response(tickBody, { status: 200, headers: mergeHeaders(tickHeaders, cors) });
+      let missBody = tickBody;
+      try {
+        const payload = JSON.parse(new TextDecoder().decode(tickBody));
+        if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+          payload.edge_cache = "MISS";
+          missBody = JSON.stringify(payload);
+        }
+      } catch (_) {}
+      return new Response(missBody, { status: 200, headers: mergeHeaders(tickHeaders, cors) });
     }
     if (incoming.pathname !== "/chart/data") {
       return withCors(json({ error: "Not found" }, 404), cors);
