@@ -28,9 +28,8 @@ function spiderSkeleton() {
     + '<div class="sp-body">'
     + '<div class="sp-mood"></div>'
     + '<div class="sp-main"><b class="sp-dir">—</b><span class="sp-sym">—</span><span class="sp-type">—</span></div>'
-    + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Radar</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay</button><button type="button" class="sp-tab sp-act" data-tab="news">Tin tức</button></div>'
-    + '<div class="sp-pane" data-pane="radar"><canvas class="sp-radar"></canvas>'
-    + '<div class="sp-gauge"><div class="sp-gauge-bar"><div class="sp-gauge-fill"></div><div class="sp-gauge-mark"></div></div><div class="sp-gauge-txt"><span class="sp-g-left">—</span><span class="sp-g-right">—</span></div></div>'
+    + '<div class="sp-tabs"><button type="button" class="sp-tab sp-act" data-tab="radar">Lệnh</button><button type="button" class="sp-tab sp-act" data-tab="check">Kiểm tra</button><button type="button" class="sp-tab sp-act" data-tab="today">Hôm nay</button><button type="button" class="sp-tab sp-act" data-tab="news">Tin tức</button></div>'
+    + '<div class="sp-pane" data-pane="radar"><div class="sp-info"></div>'
     + '<div class="sp-symbol-wrap"><span class="sp-symbol-label">SYMBOL</span><button type="button" class="sp-symbol-step sp-act" data-symbol-step="-1" aria-label="Cặp tiền trước">‹</button><select class="sp-symbol-picker" aria-label="Chọn cặp tiền"></select><button type="button" class="sp-symbol-step sp-act" data-symbol-step="1" aria-label="Cặp tiền tiếp theo">›</button></div></div>'
     + '<div class="sp-pane" data-pane="check"><div class="sp-checks"></div><div class="sp-verdict">—</div></div>'
     + '<div class="sp-pane" data-pane="today"><div class="sp-section-title">TÍN HIỆU MÃ ĐANG XEM</div><div class="sp-line"></div><div class="sp-sum sp-sum-sig">—</div><div class="sp-res"></div><div class="sp-sum sp-sum-res">—</div><div class="sp-section-title sp-scan-title">QUÉT TÍN HIỆU CÁC MÃ</div><div class="sp-scanlist"></div><div class="sp-sum sp-sum-scan">—</div></div>'
@@ -516,7 +515,7 @@ function spChecks(side) {
 }
 
 function spNodes(sig, side) {
-  const score = spNum(sig && sig.score), vr = spNum(sig && sig.volume_ratio);
+  const vr = spNum(sig && sig.volume_ratio);
   const r1 = spNum(sig && sig.rsi1), r2 = spNum(sig && sig.rsi2);
   let diff = spNum(sig && sig.rsi_diff);
   if (diff == null && r1 != null && r2 != null) diff = Math.abs(r1 - r2);
@@ -533,7 +532,6 @@ function spNodes(sig, side) {
     d1s = !side || d1 === 'FLAT' ? 0.5 : (((side === 'BUY' && d1 === 'UP') || (side === 'SELL' && d1 === 'DOWN')) ? 0.9 : 0.25);
   }
   return [
-    { name: 'Điểm', s: score == null ? null : spClamp(score / 100), t: score == null ? '—' : score.toFixed(0) },
     { name: 'Lệch RSI', s: diff == null ? null : spClamp(diff / 15), t: diff == null ? '—' : diff.toFixed(1) },
     { name: 'Volume', s: vr == null ? null : spClamp((vr - 0.8) / 1.2), t: vr == null ? '—' : vr.toFixed(1) + 'x' },
     { name: 'K.cách', s: dist == null ? null : (dist >= 8 && dist <= 30 ? 1 : dist >= 5 && dist <= 40 ? 0.6 : 0.3), t: dist == null ? '—' : String(dist) },
@@ -1187,15 +1185,10 @@ function spDrawRadar(canvas, nodes, side, now = performance.now()) {
     ctx.fillStyle = acc ? '#d3e2f0' : '#8aa3b9'; ctx.fillText(nd.name, lxx, ly - 5);
     ctx.fillStyle = spColor(nd.s); ctx.fillText(nd.t, lxx, ly + 5);
   });
-  if (mini && known) {   // huy hiệu góc trái trên: hướng + điểm tổng, đọc ra ngay không cần chữ nhỏ
-    const sc = nodes[0] && nodes[0].s != null ? nodes[0].t : '—';
-    const col = side === 'SELL' ? '#f58a9a' : side === 'BUY' ? '#52dcab' : '#9fb3c8';
-    ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
-    ctx.font = '900 16px system-ui, sans-serif'; ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(3,10,22,.9)';
-    ctx.strokeText(sc, 5, 16); ctx.fillStyle = spColor(nodes[0] ? nodes[0].s : null); ctx.fillText(sc, 5, 16);
+  if (mini && known) {   // huy hiệu góc trái trên: hướng, đọc ra ngay không cần chữ nhỏ
     ctx.font = '900 9px system-ui, sans-serif'; ctx.lineWidth = 3;
     const arrow = side === 'SELL' ? '▼ SELL' : side === 'BUY' ? '▲ BUY' : '';
-    if (arrow) { ctx.strokeText(arrow, 5, 27); ctx.fillStyle = col; ctx.fillText(arrow, 5, 27); }
+    if (arrow) { ctx.strokeText(arrow, 5, 16); ctx.fillStyle = col; ctx.fillText(arrow, 5, 16); }
     ctx.restore();
   }
   // Nhện bò trên chính các đoạn thẳng nối các đỉnh tín hiệu (Tin → Giá → RSI...).
@@ -1285,8 +1278,8 @@ function spMood(latest, checks, results, other, openPositions) {
     if (age >= -60 && age < 300) return { k: 'prey', state: 'SĂN TÍN HIỆU', text: 'Tín hiệu realtime vừa xuất hiện, ' + W + ' đang áp sát tín hiệu!' };
   }
   if (other) {
-    const sd = spSideOf(other), sc = spNum(other.score);
-    return { k: 'prey', state: 'MÃ KHÁC', link: other, text: String(other.symbol || '') + ' vừa có tín hiệu ' + (sd === 'BUY' ? '▲' : '▼') + (sc == null ? '' : ' ' + sc.toFixed(0)) + ', chạm để xem' };
+    const sd = spSideOf(other);
+    return { k: 'prey', state: 'MÃ KHÁC', link: other, text: String(other.symbol || '') + ' vừa có tín hiệu ' + (sd === 'BUY' ? '▲' : '▼') + ', chạm để xem' };
   }
   if (results.length) {
     if (results[0].profit > 0) return { k: 'happy', state: 'GIAO DỊCH VỪA THẮNG', text: 'Nhiệm vụ trước đã xong, ' + W + ' đang tuần tra tiếp' };
@@ -1342,8 +1335,6 @@ function spRealtimeChatLines(signal) {
   const lines = [
     'Vừa phát hiện ' + kind + ' ' + direction + ' trên ' + String(signal.symbol || '').toUpperCase() + ' ' + String(signal.timeframe || '')
   ];
-  const score = spNum(signal.score);
-  if (score != null) lines.push('Độ mạnh tín hiệu ' + score.toFixed(0) + '/100 · ' + (score >= 75 ? 'khá nổi bật' : score >= 55 ? 'mức trung bình' : 'cần thận trọng'));
   const r1 = spNum(signal.rsi1), r2 = spNum(signal.rsi2);
   const diff = spNum(signal.rsi_diff) ?? (r1 != null && r2 != null ? Math.abs(r1-r2) : null);
   if (diff != null) lines.push('Hai đỉnh/đáy RSI lệch nhau ' + diff.toFixed(1) + ' điểm');
@@ -1412,16 +1403,15 @@ function spiderPlusRender(panel, latest, list) {
   typeEl.textContent = latest && latest.signal_type ? String(latest.signal_type) : '';
   typeEl.hidden = !latest || !latest.signal_type;
 
-  const score = spNum(latest && latest.score);
   const badge = panel.querySelector('.sp-badge');
   const showOtherBadge = !!(other && (!latest || signalKey(other) !== signalKey(latest)));
   if (showOtherBadge) {
-    const osd = spSideOf(other), osc = spNum(other.score);
-    badge.textContent = String(other.symbol || '') + ' ' + (osd === 'BUY' ? '▲' : '▼') + (osc == null ? '' : ' ' + osc.toFixed(0));
+    const osd = spSideOf(other);
+    badge.textContent = String(other.symbol || '') + ' ' + (osd === 'BUY' ? '▲' : '▼');
     badge.dataset.k = signalKey(other);
   } else {
     badge.textContent = latest && String(latest.symbol || '').toUpperCase() !== currentSymbol
-      ? '' : (side ? (side === 'BUY' ? '▲ ' : '▼ ') + (score == null ? '' : score.toFixed(0)) : '');
+      ? '' : (side ? (side === 'BUY' ? '▲ BUY' : '▼ SELL') : '');
     delete badge.dataset.k;
   }
   const spRtFresh = x => {
@@ -1429,7 +1419,7 @@ function spiderPlusRender(panel, latest, list) {
     const age = nowSec - (Number(x.signal_time || x.time2) - brokerOffsetSec);
     return age >= -60 && age < 300;
   };
-  // Thu nhỏ: điểm/hướng chỉ hiện khi có tín hiệu realtime (dưới 5 phút); còn lại chỉ là bản tin chạy chữ.
+  // Thu nhỏ: hướng chỉ hiện khi có tín hiệu realtime (dưới 5 phút); còn lại chỉ là bản tin chạy chữ.
   panel.classList.toggle('sp-rt-live', !!((side && spRtFresh(latest)) || showOtherBadge));
   badge.classList.toggle('other', showOtherBadge);
   badge.classList.toggle('sp-act', showOtherBadge);
@@ -1438,21 +1428,7 @@ function spiderPlusRender(panel, latest, list) {
   panel.querySelectorAll('.sp-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === spTab));
   panel.querySelectorAll('.sp-pane').forEach(p => p.classList.toggle('on', p.dataset.pane === spTab));
 
-  // Gauge điểm so với ngưỡng STRONG
-  const thr = spNum(latest && latest.strong_threshold);
-  const fill = panel.querySelector('.sp-gauge-fill'), mark = panel.querySelector('.sp-gauge-mark');
-  fill.style.width = (score == null ? 0 : spClamp(score / 100) * 100) + '%';
-  fill.classList.toggle('strong', score != null && thr != null && thr > 0 && score >= thr);
-  mark.style.display = thr > 0 ? 'block' : 'none';
-  if (thr > 0) mark.style.left = spClamp(thr / 100) * 100 + '%';
-  panel.querySelector('.sp-g-left').textContent = score == null ? '0/100' : score.toFixed(0) + '/100 · ' + String(latest.strength || '').toUpperCase();
-  panel.querySelector('.sp-g-right').textContent = thr > 0 ? 'Ngưỡng STRONG ' + thr.toFixed(0) : '';
-
-  if (spTab === 'radar' && !spCollapsed) {
-    spStartRadarAnimation(panel.querySelector('.sp-radar'), spNodes(latest, side), side);
-  } else {
-    spStopRadarAnimation();
-  }
+  if (spTab === 'radar' && !spCollapsed) spRenderInfo(panel, latest);
 
   // Checklist
   if (spTab === 'check') {
@@ -1501,21 +1477,20 @@ function spRenderScan(panel, curChecks) {
   });
   const allSyms = [...$('symbol').options].map(o => String(o.value || o.text).toUpperCase());
   const rows = [...best.entries()].map(([sym, s]) => {
-    const side = spSideOf(s), score = spNum(s.score);
+    const side = spSideOf(s);
     const ck = sym === cur ? curChecks : spChecks(side);
     let vd, cls;
     if (sym === cur) { vd = ck.verdict.replace('CHƯA CÓ TÍN HIỆU CHO MÃ NÀY', '—'); cls = ck.vcls; }
     else if (ck.items.slice(0, 3).some(x => x.state === 'bad')) { vd = 'NÊN CHỜ'; cls = 'bad'; }
     else { vd = 'MỞ MÃ ĐỂ DÒ'; cls = ''; }
-    return { sym, s, side, score, vd, cls };
-  }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, 8);
+    return { sym, s, side, vd, cls };
+  }).sort((a, b) => ts(b.s) - ts(a.s)).slice(0, 8);
   const list = panel.querySelector('.sp-scanlist');
   list.innerHTML = rows.length ? rows.map(r => {
     const t = new Date((ts(r.s) - brokerOffsetSec) * 1000).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
     return '<button type="button" class="sp-row sp-act' + (r.sym === cur ? ' cur' : '') + '" data-k="' + esc(signalKey(r.s)) + '" aria-label="' + esc(r.sym + ' ' + r.side) + '">'
       + '<span class="d ' + (r.side === 'BUY' ? 'buy' : 'sell') + '">' + (r.side === 'BUY' ? '▲' : '▼') + '</span>'
       + '<span class="s">' + esc(r.sym) + '</span><span class="tf">' + esc(String(r.s.timeframe || '')) + ' · ' + t + '</span>'
-      + '<span class="sc" style="color:' + spColor(r.score == null ? null : r.score / 100) + '">' + (r.score == null ? '—' : r.score.toFixed(0)) + '</span>'
       + '<i class="vd ' + r.cls + '" title="' + esc(r.vd) + '"></i></button>';
   }).join('') : '<span class="sp-sum">Chưa có tín hiệu nào hôm nay</span>';
   const none = allSyms.filter(x => !best.has(x)).length;
@@ -1558,6 +1533,100 @@ function spRenderNews(panel) {
   if (imminent.length && list.parentElement) list.parentElement.scrollTop = 0;
   const meta = panel.querySelector('.sp-news-meta');
   if (meta) meta.textContent = 'LỊCH KINH TẾ · ' + events.length + ' SỰ KIỆN · GMT+7';
+}
+
+// Tab "Lệnh": đang có lệnh thì theo dõi lệnh, chưa có thì tóm tắt tín hiệu mới nhất.
+function spPx(v, symbol) { return Number(v) > 0 ? fmtPrice(Number(v), symbol) : '—'; }
+
+function spRiskMoney() {
+  const r = Number(eaState.settings.risk_money);
+  return r > 0 ? r : (Number($('riskMoney')?.value) || 0);
+}
+
+function spCandleClock(tf) {
+  const sec = SP_TF_SEC[String(tf || '').toUpperCase()] || 900;
+  const left = sec - (Math.floor(Date.now() / 1000) + brokerOffsetSec) % sec;
+  const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
+  return (mm >= 60 ? Math.floor(mm / 60) + 'h' + String(mm % 60).padStart(2, '0') : mm + ':' + ss);
+}
+
+function spPositionCard(p, symbol) {
+  const dir = String(p.direction || p.type || '').toUpperCase();
+  const buy = dir.includes('BUY');
+  const entry = Number(p.entry) || 0, sl = Number(p.sl) || 0, tp = Number(p.tp) || 0;
+  const profit = Number(p.profit) || 0, price = Number(latestMarketPrice) || 0;
+  const risk = spRiskMoney(), lot = Number(p.volume ?? p.lot) || 0;
+  const r = risk > 0 ? profit / risk : null;
+  const safe = entry > 0 && sl > 0 && (buy ? sl >= entry : sl <= entry);
+  let bar = '';
+  if (sl > 0 && tp > 0 && tp !== sl && price > 0) {
+    // 0% = SL, 100% = TP (đúng cho cả BUY và SELL)
+    const at = v => (spClamp((v - sl) / (tp - sl)) * 100).toFixed(1) + '%';
+    bar = '<div class="sp-track">' + (entry > 0 ? '<i style="left:' + at(entry) + '"></i>' : '')
+      + '<b style="left:' + at(price) + '">🕷</b></div>'
+      + '<div class="sp-ends"><span>SL ' + spPx(sl, symbol) + '</span><span>TP ' + spPx(tp, symbol) + '</span></div>';
+  } else {
+    bar = '<div class="sp-ends"><span>SL ' + spPx(sl, symbol) + '</span><span>TP ' + spPx(tp, symbol) + '</span></div>';
+  }
+  return '<div class="sp-card"><div class="sp-kv"><b class="' + (buy ? 'up' : 'down') + '">' + (buy ? '▲ BUY' : '▼ SELL') + (lot ? ' ' + lot : '') + '</b>'
+    + '<b class="' + (profit < 0 ? 'down' : 'up') + '">' + (profit > 0 ? '+' : '') + profit.toFixed(2) + ' USD'
+    + (r == null ? '' : ' · ' + (r > 0 ? '+' : '') + r.toFixed(1) + 'R') + '</b></div>' + bar
+    + '<div class="sp-kv"><span>Entry ' + spPx(entry, symbol) + '</span><span class="' + (safe ? 'up' : '') + '">'
+    + (sl <= 0 ? 'Chưa đặt SL' : safe ? 'Đã bảo vệ vốn' : 'SL còn rủi ro') + '</span></div></div>';
+}
+
+function spSignalCard(s, symbol) {
+  const side = spSideOf(s);
+  if (!s || !side) return '<div class="sp-card sp-none">Chưa có tín hiệu cho mã này</div>';
+  const buy = side === 'BUY', sigSym = String(s.symbol || '').toUpperCase();
+  const tf = String(s.timeframe || 'M15').toUpperCase(), sec = SP_TF_SEC[tf] || 900;
+  const nowBroker = Math.floor(Date.now() / 1000) + brokerOffsetSec;
+  const bars = Math.max(0, Math.floor(nowBroker / sec) - Math.floor(Number(s.signal_time || s.time2) / sec));
+  const rt = String(s.signal_type || '').toUpperCase() === 'RT';
+  const hid = /^hid/i.test(String(s.divergence || ''));
+  const strength = String(s.strength || '').toUpperCase();
+  let html = '<div class="sp-card"><div class="sp-kv"><b class="' + (buy ? 'up' : 'down') + '">' + (buy ? '▲ BUY' : '▼ SELL') + ' · ' + (hid ? 'Hidden' : 'Regular') + '</b>'
+    + '<b>' + esc(strength || (rt ? 'RT' : 'HIST')) + '</b></div>'
+    + '<div class="sp-kv"><span>' + esc(sigSym) + ' ' + esc(tf) + '</span><span>' + (bars === 0 ? 'Đỉnh/đáy ở nến này' : 'Đỉnh/đáy ' + bars + ' nến trước') + '</span></div>';
+  // Chỉ gợi ý mức giá cho tín hiệu realtime còn mới, đúng mã đang mở.
+  const price = Number(latestMarketPrice) || 0;
+  if (sigSym !== symbol) html += '<button type="button" class="sp-open sp-link sp-act" data-k="' + esc(signalKey(s)) + '">Mở ' + esc(sigSym) + ' để xem Entry/SL/TP</button>';
+  else if (!rt || bars > 1) html += '<div class="sp-none">Tín hiệu đã cũ, không gợi ý lệnh</div>';
+  else if (price > 0) {
+    const digits = priceDigits(sigSym);
+    const tick = mt5TickSize > 0 ? mt5TickSize : Math.pow(10, -digits);
+    const pts = Number(eaState.settings.spread_buffer_points) || 0;
+    const sl = computeCandleExtremeSl(s, price, pts > 0 ? pts * tick : defaultGap(price) * 0.25);
+    const rr = Number(eaState.settings.reward_risk_ratio) > 0 ? Number(eaState.settings.reward_risk_ratio) : 2;
+    const dist = sl > 0 ? Math.abs(price - sl) : 0;
+    if (dist > 0 && (buy ? sl < price : sl > price)) {
+      const lot = calculateEaLot(sigSym, dist, spRiskMoney());
+      html += '<div class="sp-levels"><span>Entry<b>' + spPx(price, sigSym) + '</b></span><span>SL<b class="down">' + spPx(sl, sigSym) + '</b></span>'
+        + '<span>TP 1:' + rr + '<b class="up">' + spPx(buy ? price + dist * rr : price - dist * rr, sigSym) + '</b></span>'
+        + '<span>Lot<b>' + (lot && lot.ok ? lot.lot.toFixed(lot.lotDigits) : '—') + '</b></span></div>';
+    }
+  }
+  const num = (v, d) => spNum(v) == null ? '—' : spNum(v).toFixed(d);
+  return html + '<div class="sp-kv sp-dim"><span>RSI lệch ' + num(s.rsi_diff, 1) + '</span><span>Vol ' + num(s.volume_ratio, 1) + 'x</span><span>' + num(s.distance_bars, 0) + ' nến</span></div></div>';
+}
+
+function spRenderInfo(panel, latest) {
+  const box = panel.querySelector('.sp-info');
+  if (!box) return;
+  const symbol = String($('symbol').value || '').toUpperCase();
+  const all = Array.isArray(chartOpenPositions) ? chartOpenPositions : [];
+  const mine = all.filter(p => String(p.symbol || '').toUpperCase() === symbol);
+  const others = all.filter(p => String(p.symbol || '').toUpperCase() !== symbol);
+  let html = mine.length ? mine.map(p => spPositionCard(p, symbol)).join('') : spSignalCard(latest, symbol);
+  if (others.length) {
+    const net = others.reduce((a, p) => a + (Number(p.profit) || 0), 0);
+    html += '<div class="sp-foot"><span>' + others.length + ' lệnh ở mã khác</span><span class="' + (net < 0 ? 'down' : 'up') + '">' + (net > 0 ? '+' : '') + net.toFixed(2) + ' USD</span></div>';
+  }
+  const tf = String($('tf')?.value || 'M15').toUpperCase();
+  const ev = spNews && spNews.event;
+  html += '<div class="sp-foot"><span>Đóng nến ' + esc(tf) + ': ' + spCandleClock(tf) + '</span><span>'
+    + (spNews == null ? 'Tin: —' : spNews.blocked ? '<b class="down">Tin: đang chặn</b>' : ev ? esc(ev.currency) + ' ' + esc(spNewsCountdown(ev.timeMs)) : 'Tin: OK') + '</span></div>';
+  if (box._html !== html) { box._html = html; box.innerHTML = html; }
 }
 
 function spiderPlusRefresh() {
@@ -2561,6 +2630,7 @@ function spiderPlusInit() {
   void spPollNews();
   spVolumeRsiPatrolStart();
   setInterval(spPollNews, 60000);
+  setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden && spTab === 'radar' && !spCollapsed) spRenderInfo(p, spLatest); }, 1000);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden) spDrawTradeSilk(); }, 500);
   // Ẩn/hiện panel (nút D1/SP, đổi khung giờ...): ẩn thì dọn tơ + nhện entry và vẽ line ngang thường; hiện lại thì ngược lại.
   let spLastPanelOn = null;
@@ -3556,8 +3626,7 @@ function animateSpiderSignalCarry(signal, bars, rsiData, onComplete = null, repe
 
   const initialLength = Math.hypot(initial.p2.x - initial.p1.x, initial.p2.y - initial.p1.y);
   if (initialLength < 4) { if (typeof onComplete === 'function') onComplete(); return; }
-  const score = Number(signal?.score);
-  const strength = Number.isFinite(score) ? Math.max(0, Math.min(100, score)) / 100 : 0.5;
+  const strength = 0.5;
   const duration = Math.min(1650, Math.max(720, initialLength * (3.45 - strength * 0.9)));
   const observe = 850;
   // Chọn điểm xuất phát theo kích thước nến tại P1 để nhện không che thân nến.

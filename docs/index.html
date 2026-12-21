@@ -1232,6 +1232,18 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 @keyframes spiderSweep{from{transform:translateX(-110%)}to{transform:translateX(380%)}}
 @media(max-width:600px){#spiderScanner{top:8px;right:auto;bottom:auto;left:8px;width:min(205px,calc(100% - var(--ps-w,60px) - 14px));padding:7px 8px;max-height:46%}#spiderScanner .sp-cell{padding:4px 5px}}
 @media(prefers-reduced-motion:reduce){#spiderScanner *,#spiderScanner *:before,#spiderScanner *:after{animation:none!important}}
+#spiderScanner .sp-info{display:flex;flex-direction:column;gap:4px;min-height:156px;max-height:200px;overflow-y:auto;font:600 10px system-ui;color:#dce8f5;font-variant-numeric:tabular-nums}
+#spiderScanner .sp-card{flex:none;padding:5px 6px;border-radius:7px;border:1px solid rgba(125,160,190,.18);background:rgba(125,160,190,.07)}
+#spiderScanner .sp-kv,#spiderScanner .sp-foot,#spiderScanner .sp-ends{display:flex;justify-content:space-between;gap:6px;margin:1px 0}
+#spiderScanner .sp-info .up{color:#4adeb5}#spiderScanner .sp-info .down{color:#fb7185}
+#spiderScanner .sp-dim,#spiderScanner .sp-ends,#spiderScanner .sp-foot,#spiderScanner .sp-none{color:#8aa3b9;font-size:9px}
+#spiderScanner .sp-track{position:relative;height:6px;margin:8px 7px 6px;border-radius:4px;background:linear-gradient(90deg,#f06b7e,#e0a33a,#27c995)}
+#spiderScanner .sp-track i{position:absolute;top:-3px;width:2px;height:12px;background:#fff}
+#spiderScanner .sp-track b{position:absolute;top:-6px;transform:translateX(-50%);font-size:12px;line-height:16px;transition:left .5s}
+#spiderScanner .sp-levels{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin:3px 0}
+#spiderScanner .sp-levels span{color:#8198ad;font-size:9px}#spiderScanner .sp-levels b{display:block;font-size:11px;color:#dce8f5}
+#spiderScanner .sp-open{width:100%;margin:3px 0;padding:4px;border-radius:5px;border:1px solid rgba(74,222,190,.4);background:transparent;color:#4adeb5;font:700 9px system-ui;cursor:pointer}
+#spiderScanner.sp-collapsed .sp-info{display:none!important}
 /* Spider+ : tab, radar, gauge, checklist, timeline, thu gọn, tâm trạng */
 #spiderScanner .sp-min-toggle{flex:0 0 24px;width:24px;min-width:24px;height:22px;padding:0;border:1px solid rgba(74,222,190,.35);border-radius:6px;background:rgba(39,201,149,.1);color:#8ee9d1;font:800 11px/1 system-ui;cursor:pointer}
 #spiderScanner .sp-badge{display:none;flex:0 1 auto;min-width:0;max-width:22%;overflow:hidden;text-overflow:ellipsis;font:900 11px system-ui;color:#4adeb5;margin-left:0;white-space:nowrap}
@@ -1382,7 +1394,7 @@ body.trade-fullscreen .chart-overlay-top .chart-head .chart-actions-tools button
 #spiderScanner .sp-row .s{flex:none}
 #spiderScanner .sp-row .tf{flex:none;color:#7f94a8;font-weight:600;font-size:9px}
 #spiderScanner .sp-row .sc{flex:none;margin-left:auto;margin-right:2px;font-variant-numeric:tabular-nums}
-#spiderScanner .sp-row .vd{flex:none;width:9px;height:9px;border-radius:50%;background:#5b6b82}
+#spiderScanner .sp-row .vd{margin-left:auto;flex:none;width:9px;height:9px;border-radius:50%;background:#5b6b82}
 #spiderScanner .sp-row .vd.ok{background:#27c995}
 #spiderScanner .sp-row .vd.warn{background:#e0a33a}
 #spiderScanner .sp-row .vd.bad{background:#f06b7e}
@@ -1863,7 +1875,7 @@ dialog[open]{animation:uiPop .18s ease-out}
 </dialog>
 
 <script src="./spider-skins.js"></script>
-<script src="./spider-chart.js"></script>
+<script src="./spider-chart.js?v=lenh"></script>
 <script src="./spider-sync.js"></script>
 <script>
 let API_BASE = String(window.FOREX_API_BASE || '');
@@ -5163,21 +5175,12 @@ function openRealtimeDetails(s) {
     ? lotCalc.lot.toFixed(lotCalc.lotDigits) + ' lot (~$' + lotCalc.actualRisk.toFixed(2) + ')'
     : (lotCalc && lotCalc.reason ? lotCalc.reason : 'Chưa đủ thông số MT5');
 
-  const score = Number(target.score);
-  const scoreKnown = Number.isFinite(score) && score > 0;
-  const strength = String(target.strength || '').toUpperCase();
-  const strengthColor = strength === 'STRONG' ? '#27c995' : '#e0a33a';
-  const scorePanel = scoreKnown
-    ? '<div class="rt-dialog-cell" style="grid-column:1/-1"><span>Độ mạnh tín hiệu</span><b style="color:' + strengthColor + '">' + esc(strength || '—') + ' · ' + score.toFixed(0) + '/100</b>'
-      + '<div style="height:7px;background:var(--panel-2,#263044);border-radius:8px;overflow:hidden;margin-top:8px"><div style="height:100%;width:' + Math.max(0,Math.min(100,score)) + '%;background:' + strengthColor + '"></div></div>'
-      + '<small>Ngưỡng STRONG: ' + (Number(target.strong_threshold) > 0 ? Number(target.strong_threshold).toFixed(0) : '—') + '</small></div>'
+  const scorePanel =
+      '<div class="rt-dialog-cell"><span>Độ mạnh</span><b>' + esc(String(target.strength || '—').toUpperCase()) + '</b></div>'
       + '<div class="rt-dialog-cell"><span>Chênh lệch RSI</span><b>' + fmtMoney2(target.rsi_diff) + '</b></div>'
       + '<div class="rt-dialog-cell"><span>Volume ratio</span><b>' + fmtMoney2(target.volume_ratio) + 'x</b></div>'
-      + '<div class="rt-dialog-cell"><span>Điểm rejection</span><b>' + fmtMoney2(target.rejection_score) + '</b></div>'
-      + '<div class="rt-dialog-cell"><span>Trend bonus</span><b>' + Number(target.trend_bonus || 0) + '</b></div>'
       + '<div class="rt-dialog-cell"><span>Khoảng cách pivot</span><b>' + Number(target.distance_bars || 0) + ' nến</b></div>'
-      + '<div class="rt-dialog-cell"><span>RSI hiện tại</span><b>' + fmtMoney2(target.current_rsi) + '</b></div>'
-    : '';
+      + '<div class="rt-dialog-cell"><span>RSI hiện tại</span><b>' + fmtMoney2(target.current_rsi) + '</b></div>';
   $('rtDialogBody').innerHTML =
     '<div class="rt-dialog-direction ' + (isBuy ? 'buy' : 'sell') + '">' + (isBuy ? '▲ BUY' : '▼ SELL') + ' · ' + esc(target.divergence) + '</div>'
     + '<div class="rt-dialog-note">' + esc(target.symbol) + ' / ' + esc(target.timeframe) + ' · RT realtime</div>'
@@ -5235,14 +5238,13 @@ function openChartSignalDetails(signal) {
   const isBuy = String(signal.direction || '').toUpperCase() === 'BUY';
   const isHist = String(signal.signal_type || '').toUpperCase() === 'HIST';
   const histUnavailableFields = new Set([
-    'Score', 'Chênh lệch RSI', 'RSI hiện tại', 'Volume ratio',
-    'Điểm rejection', 'Trend bonus', 'Khoảng cách pivot'
+    'Chênh lệch RSI', 'RSI hiện tại', 'Volume ratio',
+    'Khoảng cách pivot'
   ]);
   const rows = [
     ['Loại tín hiệu', signal.signal_type],
     ['Phân kỳ', signal.divergence],
     ['Độ mạnh', signal.strength],
-    ['Score', Number.isFinite(Number(signal.score)) ? Number(signal.score).toFixed(0) + '/100' : null],
     ['Giá pivot 1', signal.price1 != null ? fmtPrice(signal.price1, signal.symbol) : null],
     ['Giá pivot 2', signal.price2 != null ? fmtPrice(signal.price2, signal.symbol) : null],
     ['RSI pivot 1', signal.rsi1 != null ? fmtMoney2(signal.rsi1) : null],
@@ -5250,8 +5252,6 @@ function openChartSignalDetails(signal) {
     ['Chênh lệch RSI', signal.rsi_diff != null ? fmtMoney2(signal.rsi_diff) : null],
     ['RSI hiện tại', signal.current_rsi != null ? fmtMoney2(signal.current_rsi) : null],
     ['Volume ratio', signal.volume_ratio != null ? fmtMoney2(signal.volume_ratio) + 'x' : null],
-    ['Điểm rejection', signal.rejection_score != null ? fmtMoney2(signal.rejection_score) : null],
-    ['Trend bonus', signal.trend_bonus],
     ['Khoảng cách pivot', signal.distance_bars != null ? signal.distance_bars + ' nến' : null],
     ['Thời điểm', signal.signal_time ? signalTimeText(signal) : null],
   ].filter(([label, value]) => {
