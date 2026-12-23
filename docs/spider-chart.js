@@ -1694,12 +1694,19 @@ async function spLoadServerNewsCache() {
   }
 }
 
+let spNewsLoaded = false, spNewsBusy = false;
 async function spPollNews() {
-  if (!apiAccessGranted) return;
-  await syncEaSettings();
-  await spLoadServerNewsCache();
-  spRefreshNewsStateFromSettings();
-  spiderPlusRefresh();
+  if (!apiAccessGranted || spNewsBusy) return;
+  spNewsBusy = true;
+  try {
+    // Tải song song: lịch tin không phải chờ cài đặt EA
+    await Promise.all([
+      spLoadServerNewsCache().then(() => { spNewsLoaded = true; spRefreshNewsStateFromSettings(); spiderPlusRefresh(); }),
+      Promise.resolve().then(() => syncEaSettings()).catch(() => {})
+    ]);
+    spRefreshNewsStateFromSettings();
+    spiderPlusRefresh();
+  } finally { spNewsBusy = false; }
 }
 
 // Ô giá trị SL/TP được neo vào thang giá bên phải, tại đúng tọa độ mức giá.
@@ -2614,6 +2621,7 @@ function spiderPlusClick(event, panel) {
     spSyncPivotFx();
   } else if (btn.classList.contains('sp-tab')) {
     spTab = btn.dataset.tab; spStore.set(SP_LS.tab, spTab);
+    if (spTab === 'news' && !spNewsLoaded) void spPollNews();
   } else if (btn.classList.contains('sp-row') || btn.classList.contains('sp-link') || btn.classList.contains('sp-badge')) {
     const s = spPool.get(btn.dataset.k);
     if (s && typeof openSignalChart === 'function') void openSignalChart(s);
@@ -2628,6 +2636,11 @@ function spiderPlusInit() {
   if (spInited) return;
   spInited = true;
   void spPollNews();
+  // Chưa tải được tin (chưa có quyền API / mạng chậm lúc mở trang) thì thử lại mỗi 2 giây, không đợi 60 giây
+  const spNewsFast = setInterval(() => {
+    if (spNewsLoaded) { clearInterval(spNewsFast); return; }
+    void spPollNews();
+  }, 2000);
   spVolumeRsiPatrolStart();
   setInterval(spPollNews, 60000);
   setInterval(() => { const p = $('spiderScanner'); if (p && !p.hidden && !document.hidden && spTab === 'radar' && !spCollapsed) spRenderInfo(p, spLatest); }, 1000);
