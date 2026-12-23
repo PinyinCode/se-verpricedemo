@@ -3134,6 +3134,7 @@ function startSpiderZigZagPatrol(bars) {
   let routeLength = 0;
   let segmentStarts = [];
   let routeStarted = spiderFxActiveTime();
+  const patrolBuiltAt = performance.now();
   let phaseIdx = 0, phaseP = 0, phaseClock = null;   // trạng thái chu trình (cộng dồn từng frame)
   let atCycleStart = false;   // vừa quay về điểm xuất phát → lúc duy nhất được đổi sang tuyến pivot mới
   let lastCoords = [];        // toạ độ hợp lệ gần nhất, dùng khi chart tạm không trả được toạ độ (đang kéo nhanh)
@@ -3177,7 +3178,12 @@ function startSpiderZigZagPatrol(bars) {
     const key = nextRoute.map(p => [p.time,p.price,p.type].join(':')).join('|');
     // Tuyến pivot chỉ được thay ở đầu chu trình mới. Giữa chừng (nhất là lúc kéo nhanh chart làm nạp thêm
     // lịch sử, ATR đổi, pivot tính lại) thì giữ nguyên tuyến cũ để nhện không bị nhảy về điểm xuất phát.
-    if (key !== routeKey && (route.length === 0 || atCycleStart)) {
+    // Nhận tuyến mới NGAY khi: (1) có pivot mới hơn pivot cuối của tuyến hiện tại, hoặc (2) 20 giây đầu sau khi mở trang
+    // (dữ liệu nến còn đang nạp thêm). Kéo chart nạp lịch sử cũ chỉ đổi pivot đầu nên vẫn phải chờ hết vòng.
+    const lastNew = nextRoute[nextRoute.length - 1], lastOld = route[route.length - 1];
+    const hasNewerPivot = !!lastOld && (Number(lastNew.time) > Number(lastOld.time) || (lastNew.time === lastOld.time && lastNew.type !== lastOld.type));
+    const settling = performance.now() - patrolBuiltAt < 20000;
+    if (key !== routeKey && (route.length === 0 || atCycleStart || hasNewerPivot || settling)) {
       routeKey = key;
       route = nextRoute;
       routeStarted = spiderFxActiveTime();
