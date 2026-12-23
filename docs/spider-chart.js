@@ -3077,6 +3077,10 @@ function startSpiderZigZagPatrol(bars) {
   };
   const TREND_OPACITY = 0.35;   // độ đậm trendline: chỉnh số này (0.2 = rất mờ, 0.9 = nổi như cũ)
   const trendSupport = mkTrend('#27c995'), trendResist = mkTrend('#f06b7e');
+  const trendTag = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  trendTag.setAttribute('text-anchor','end'); trendTag.setAttribute('font-size','10'); trendTag.setAttribute('font-weight','800');
+  trendTag.setAttribute('fill','#cfe3f5'); trendTag.setAttribute('stroke','#0b1220'); trendTag.setAttribute('stroke-width','3');
+  trendTag.setAttribute('stroke-linejoin','round'); trendTag.setAttribute('paint-order','stroke'); trendTag.style.opacity = '0';
   // Nhãn cấu trúc thị trường HH / HL / LH / LL tại các pivot nhện đã đi qua.
   const structLabels = Array.from({length:8}, () => {
     const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -3116,7 +3120,7 @@ function startSpiderZigZagPatrol(bars) {
   // (cùng spDrawMiniSpider, cỡ 5.2, độ dày chân của skin) để chân Pivot to bằng.
   spider.style.opacity = '0';
   svg.classList.remove('sp-sell', 'sp-realtime', 'sp-fx-fade');
-  svg.replaceChildren(patrolTrail, trendSupport, trendResist, ...structLabels, ...internalLabels, ...anchorRings, effGlow, effRing1, effRing2, effBurst, preyGlow, preyCore, preyTag, spider);
+  svg.replaceChildren(patrolTrail, trendSupport, trendResist, trendTag, ...structLabels, ...internalLabels, ...anchorRings, effGlow, effRing1, effRing2, effBurst, preyGlow, preyCore, preyTag, spider);
   let patrolCanvas = $('spiderPivotSpiderCanvas');
   if (!patrolCanvas) {
     patrolCanvas = document.createElement('canvas');
@@ -3383,7 +3387,7 @@ function startSpiderZigZagPatrol(bars) {
           //  - sau neo thứ 2, giá ĐÓNG CỬA không được vượt đường (đã phá thì bỏ, không vẽ đường chết);
           //  - ưu tiên cặp mới nhất; không có cặp hợp lệ thì ẩn đường.
           const computeTrendPairs = () => {
-            const bars = spiderPatrolBars, out = {H:null, L:null};
+            const bars = spiderPatrolBars, out = {H:null, L:null, label:''}, meta = {};
             if (!Array.isArray(bars) || bars.length < 12) return out;
             const n = bars.length;
             let tr = 0, cnt = 0;
@@ -3415,10 +3419,32 @@ function startSpiderZigZagPatrol(bars) {
                     if (k < B.bi) { if (isH ? +bars[k].high > line + tol : +bars[k].low < line - tol) ok = false; }
                     else if (k > B.bi) { if (isH ? +bars[k].close > line + tol : +bars[k].close < line - tol) ok = false; }
                   }
-                  if (ok) { out[type] = [A.ri, B.ri]; break; }
+                  if (ok) { out[type] = [A.ri, B.ri]; meta[type] = { m, now: A.price + m * (n - 1 - A.bi) }; break; }
                 }
               }
             });
+            // Hai đường phải tạo thành MỘT mô hình xu hướng, không vẽ cặp mâu thuẫn (kháng cự đi lên + hỗ trợ đi xuống = mở rộng, không phải xu hướng).
+            const atrV = cnt ? tr / cnt : 0, close = +bars[n-1].close, flat = 0.03 * atrV;
+            ['H', 'L'].forEach(t => { if (out[t] && atrV > 0 && Math.abs(meta[t].now - close) > 4 * atrV) out[t] = null; });   // quá xa giá hiện tại
+            const mR = out.H ? meta.H.m : 0, mS = out.L ? meta.L.m : 0;
+            if (out.H && out.L) {
+              const dm = mR - mS;   // >0: khoảng cách 2 đường nở ra
+              if (dm > flat) { out.H = null; out.L = null; }
+              else {
+                const up = v => v > flat, down = v => v < -flat;
+                if (Math.abs(dm) <= flat) out.label = up(mR) ? 'Kênh tăng' : down(mR) ? 'Kênh giảm' : 'Đi ngang';
+                else if (down(mR) && up(mS)) out.label = 'Tam giác cân';
+                else if (up(mR) && up(mS)) out.label = 'Nêm tăng';
+                else if (down(mR) && down(mS)) out.label = 'Nêm giảm';
+                else if (down(mR)) out.label = 'Tam giác giảm';
+                else if (up(mS)) out.label = 'Tam giác tăng';
+                else out.label = 'Đi ngang';
+              }
+            } else if (out.L) {
+              if (mS < -flat) out.L = null; else out.label = 'Xu hướng tăng';       // hỗ trợ chỉ có nghĩa khi đi lên/ngang
+            } else if (out.H) {
+              if (mR > flat) out.H = null; else out.label = 'Xu hướng giảm';        // kháng cự chỉ có nghĩa khi đi xuống/ngang
+            }
             return out;
           };
           const tpBars = spiderPatrolBars, tpN = Array.isArray(tpBars) ? tpBars.length : 0;
@@ -3445,6 +3471,16 @@ function startSpiderZigZagPatrol(bars) {
           };
           drawTrend(trendResist, lastTwo('H'));
           drawTrend(trendSupport, lastTwo('L'));
+          // Tên mô hình ở đầu phải đường trên cùng
+          const tpl = trendPairCache.v.label, hp = lastTwo('H'), lp = lastTwo('L');
+          const ref = hp || lp, refA = ref && coords[ref[0]], refB = ref && coords[ref[1]];
+          if (tpl && refA && refB && mode !== 'none' && refB.x > refA.x) {
+            const yEnd = refA.y + (refB.y - refA.y) / (refB.x - refA.x) * (endX - refA.x);
+            trendTag.textContent = tpl;
+            trendTag.setAttribute('x', Math.max(40, endX - 4).toFixed(1));
+            trendTag.setAttribute('y', (yEnd - 7).toFixed(1));
+            trendTag.style.opacity = mode === 'draw' ? Math.min(0.9, pp).toFixed(2) : '0.9';
+          } else trendTag.style.opacity = '0';
 
           // Hiệu ứng mạnh tại nến hiện tại: nạp lực (vòng sóng, quầng sáng, 4 điểm neo nhấp nháy) rồi nổ tia lúc bắt đầu vẽ.
           const charging = kind === 'charge', drawing = kind === 'draw';
