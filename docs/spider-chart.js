@@ -3134,6 +3134,7 @@ function startSpiderZigZagPatrol(bars) {
   let routeLength = 0;
   let segmentStarts = [];
   let routeStarted = spiderFxActiveTime();
+  let trendPairCache = { key: '', v: { H: null, L: null } };
   const patrolBuiltAt = performance.now();
   let phaseIdx = 0, phaseP = 0, phaseClock = null;   // trạng thái chu trình (cộng dồn từng frame)
   let atCycleStart = false;   // vừa quay về điểm xuất phát → lúc duy nhất được đổi sang tuyến pivot mới
@@ -3377,11 +3378,53 @@ function startSpiderZigZagPatrol(bars) {
             t.setAttribute('fill', p.label === 'HH' || p.label === 'HL' ? '#62cfa7' : '#e98a98');
             t.style.opacity = (reveal * 0.82).toFixed(2);
           });
-          const lastTwo = type => {
-            const idx = [];
-            route.forEach((p, i) => { if (p.type === type && coords[i]) idx.push(i); });
-            return idx.length >= 2 ? idx.slice(-2) : null;
+          // Chọn 2 mỏ neo trendline HỢP LỆ (thay cho "2 pivot gần nhất" vô điều kiện):
+          //  - nến giữa 2 neo không được xuyên qua đường (dung sai 0.15 ATR);
+          //  - sau neo thứ 2, giá ĐÓNG CỬA không được vượt đường (đã phá thì bỏ, không vẽ đường chết);
+          //  - ưu tiên cặp mới nhất; không có cặp hợp lệ thì ẩn đường.
+          const computeTrendPairs = () => {
+            const bars = spiderPatrolBars, out = {H:null, L:null};
+            if (!Array.isArray(bars) || bars.length < 12) return out;
+            const n = bars.length;
+            let tr = 0, cnt = 0;
+            for (let i = Math.max(1, n - 20); i < n; i++) {
+              const h = +bars[i].high, l = +bars[i].low, pc = +bars[i-1].close;
+              if ([h, l, pc].every(Number.isFinite)) { tr += Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)); cnt++; }
+            }
+            const tol = (cnt ? tr / cnt : 0) * 0.15;
+            const idxOf = t => {
+              let lo = 0, hi = n - 1;
+              while (lo <= hi) { const m = (lo + hi) >> 1, bt = +bars[m].time; if (bt === t) return m; if (bt < t) lo = m + 1; else hi = m - 1; }
+              return -1;
+            };
+            ['H', 'L'].forEach(type => {
+              const isH = type === 'H', pv = [];
+              route.forEach((p, i) => {
+                if (p.type !== type || !coords[i]) return;
+                const bi = idxOf(+p.time);
+                if (bi >= 0) pv.push({ ri: i, bi, price: +p.price });
+              });
+              for (let b = pv.length - 1; b >= 1 && !out[type]; b--) {
+                for (let a = b - 1; a >= 0; a--) {
+                  const A = pv[a], B = pv[b];
+                  if (B.bi - A.bi < 3) continue;
+                  const m = (B.price - A.price) / (B.bi - A.bi);
+                  let ok = true;
+                  for (let k = A.bi + 1; k < n && ok; k++) {
+                    const line = A.price + m * (k - A.bi);
+                    if (k < B.bi) { if (isH ? +bars[k].high > line + tol : +bars[k].low < line - tol) ok = false; }
+                    else if (k > B.bi) { if (isH ? +bars[k].close > line + tol : +bars[k].close < line - tol) ok = false; }
+                  }
+                  if (ok) { out[type] = [A.ri, B.ri]; break; }
+                }
+              }
+            });
+            return out;
           };
+          const tpBars = spiderPatrolBars, tpN = Array.isArray(tpBars) ? tpBars.length : 0;
+          const tpKey = routeKey + '|' + tpN + '|' + (tpN ? tpBars[tpN-1].time + ':' + tpBars[tpN-1].close : '') + '|' + coords.length;
+          if (trendPairCache.key !== tpKey) trendPairCache = { key: tpKey, v: computeTrendPairs() };
+          const lastTwo = type => trendPairCache.v[type];
           const kind = currentPhase.kind;
           // Chế độ trendline: none (chưa vẽ) → draw (vẽ dài ra) → show (giữ nguyên) → erase (bị xoá dần theo nhện khi bò ngược)
           let mode = 'none';
