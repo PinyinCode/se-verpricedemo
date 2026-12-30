@@ -15,7 +15,7 @@ input int PollSeconds = 3;
 input int HeartbeatSeconds = 15;
 input bool ShowConnectionComment = true;
 input int TodaySignalsLiveSeconds = 15;  // Khi CHI current_rsi doi (tin hieu khong doi): gui lai toi da 1 lan / N giay. Tin hieu moi/mat/doi van gui ngay. 0 = nhu cu
-input int UnchangedResendSeconds = 30;    // 0 = chi gui khi du lieu THAY DOI; >0 = gui lai du lieu khong doi moi N giay (keepalive)
+input int UnchangedResendSeconds = 0;    // 0 = chi gui khi du lieu THAY DOI; >0 = gui lai du lieu khong doi moi N giay (keepalive)
 
 // Fast tick buffer & flush controls (de trong = tu lay tu Market Watch)
 input bool EnableFastTickPush = true;
