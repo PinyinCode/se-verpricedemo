@@ -4,3 +4,9 @@ compatibility_date = "2026-12-20"
 
 [vars]
 RENDER_ORIGIN = "https://investforex.onrender.com"
+
+# 120 request / 60 giây cho mỗi IP (cần wrangler >= 4.36)
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }

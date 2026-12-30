@@ -25,6 +25,8 @@ from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from protection import ProtectionMiddleware
+
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("FOREX_DB_PATH", str(BASE_DIR / "forex_demo.db")))
 API_KEY = os.getenv("FOREX_API_KEY", "").strip()
@@ -1247,11 +1249,16 @@ app = FastAPI(
     version="0.6.2-fast",
     description="Signal analysis and MT5 real-order bridge with runtime control panel.",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 _frontend_origins = [x.strip() for x in os.getenv(
     "FRONTEND_ORIGINS", "https://pinyincode.github.io,http://localhost:8000,http://127.0.0.1:8000"
 ).split(",") if x.strip()]
+# Đăng ký trước CORS để phản hồi 429 vẫn có header CORS.
+app.add_middleware(ProtectionMiddleware, api_key=API_KEY)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_frontend_origins,
@@ -1827,12 +1834,21 @@ def usage_stats():
     }
 
 
+_health_ok_at = 0.0
+
+
 @app.get("/api/health")
 def health():
+    global _health_ok_at
     t0 = time.perf_counter()
+    # Gọi dồn dập trong 5 giây không chạm lại khóa SQLite.
+    if time.monotonic() - _health_ok_at < 5:
+        return {"status": "ok", "service": "forex-ai", "database": "ok", "mode": "REAL_ONLY",
+                "latency_ms": 0.0, "time": utc_now()}
     try:
         with db() as conn:
             conn.execute("SELECT 1").fetchone()
+        _health_ok_at = time.monotonic()
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
         return {
             "status": "ok",
@@ -3413,7 +3429,9 @@ def chart_data(
             # MT5 có thể vừa cập nhật cache trong lúc đọc SQLite; không ghi đè cache mới hơn.
             current = _candle_cache.get(cache_key)
             if current is None:
-                _candle_cache[cache_key] = seed_rows
+                # Không lưu mã không tồn tại, tránh RAM phình khi bot gửi symbol ngẫu nhiên.
+                if seed_rows:
+                    _candle_cache[cache_key] = seed_rows
                 cached = seed_rows
             else:
                 cached = current

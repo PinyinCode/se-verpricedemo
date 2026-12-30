@@ -27,6 +27,13 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method !== "GET") return withCors(json({ error: "Method not allowed" }, 405), cors);
 
+    // Giới hạn theo IP để chặn bot đổi symbol/limit liên tục nhằm vượt cache.
+    if (env.RATE_LIMITER) {
+      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      const { success } = await env.RATE_LIMITER.limit({ key: ip });
+      if (!success) return withCors(json({ error: "Too many requests" }, 429), cors);
+    }
+
     const incoming = new URL(request.url);
 
     // ---------- Tick mới nhất ----------
@@ -50,7 +57,7 @@ export default {
         label: true, // chèn edge_cache vào body JSON như bản cũ
         origin: () => fetch(tickUrl.toString(), {
           method: "GET",
-          headers: { "X-API-Key": env.FOREX_API_KEY, "Accept": "application/json" }
+          headers: { "X-API-Key": env.FOREX_API_KEY, "X-Client-Class": "public", "Accept": "application/json" }
         }),
         errName: "Tick origin"
       });
@@ -105,7 +112,7 @@ export default {
       label: false,
       origin: () => fetch(upstream.toString(), {
         method: "GET",
-        headers: { "X-API-Key": env.FOREX_API_KEY, "Accept": "application/json" }
+        headers: { "X-API-Key": env.FOREX_API_KEY, "X-Client-Class": "public", "Accept": "application/json" }
       }),
       errName: "Chart origin"
     });
