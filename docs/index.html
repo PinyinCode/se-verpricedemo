@@ -6065,6 +6065,46 @@ function syncSymbolOptionsFromScanStatus(scanStatus, latestTicks) {
   try { select.dispatchEvent(new Event('symbols-updated')); } catch (_) {}
 }
 
+let mt5AccountRefreshInFlight = false;
+async function requestMt5AccountRefresh() {
+  if (!apiAccessGranted || mt5AccountRefreshInFlight) return;
+  mt5AccountRefreshInFlight = true;
+  const meta = $('mt5AccountMeta');
+  if (meta) meta.textContent = 'Đang yêu cầu MT5 cập nhật tài khoản...';
+  try {
+    const queuedResponse = await apiFetch(API_BASE + '/api/mt5/account-refresh/request', {
+      method: 'POST',
+      cache: 'no-store'
+    });
+    if (!queuedResponse.ok) throw new Error('HTTP ' + queuedResponse.status);
+    const queued = await queuedResponse.json();
+    const requestedAt = Date.parse(queued.queued_at) || Date.now();
+    const deadline = Date.now() + 25000;
+
+    // Heartbeat MT5 hiện có chạy mỗi 15 giây; chỉ đọc endpoint nhỏ để đợi snapshot mới.
+    while (Date.now() < deadline && $('positionsDialog')?.open) {
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      const response = await apiFetch(API_BASE + '/api/mt5/account-info', { cache: 'no-store' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+      const latest = accounts[0];
+      const updatedAt = latest ? Date.parse(latest.updated_at) : NaN;
+      if (latest && Number.isFinite(updatedAt) && updatedAt >= requestedAt - 1000) {
+        renderMt5AccountInfo(accounts);
+        return;
+      }
+    }
+    if ($('positionsDialog')?.open && meta) {
+      meta.textContent = 'Chưa nhận phản hồi từ MT5. Kiểm tra EA đang kết nối.';
+    }
+  } catch (error) {
+    if (meta) meta.textContent = 'Không thể yêu cầu cập nhật tài khoản: ' + error.message;
+  } finally {
+    mt5AccountRefreshInFlight = false;
+  }
+}
+
 async function refreshChartPositions() {
   if (!apiAccessGranted || activeRealDragItem || pendingSltpChange || pendingPendingChange) return;
   try {
@@ -6226,7 +6266,12 @@ tradePanelToggle.addEventListener('click', async () => {
 $('closeTradeEmergency').addEventListener('click', () => $('tradeEmergencyDialog').close());
 $('closeTradeSettings').addEventListener('click', () => $('tradeSettingsDialog').close());
 $('tradeSettingsDialog').addEventListener('click', e => { if (e.target === $('tradeSettingsDialog')) $('tradeSettingsDialog').close(); });
-$('positionsButton').addEventListener('click', () => { renderMt5AccountInfo(chartMt5Accounts); refreshChartPositions(); $('positionsDialog').showModal(); });
+$('positionsButton').addEventListener('click', () => {
+  renderMt5AccountInfo(chartMt5Accounts);
+  $('positionsDialog').showModal();
+  void refreshChartPositions();
+  void requestMt5AccountRefresh();
+});
 $('closePositionsDialog').addEventListener('click', () => $('positionsDialog').close());
 $('positionsDialog').addEventListener('click', e => { if (e.target === $('positionsDialog')) $('positionsDialog').close(); });
 // SL/TP được thao tác bằng nhện, không còn nút lock.
