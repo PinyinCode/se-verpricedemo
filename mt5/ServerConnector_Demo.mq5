@@ -681,16 +681,8 @@ void SendHeartbeat()
 {
    if(g_netBusy) return;
    string response; int status;
-   long   login      = (long)AccountInfoInteger(ACCOUNT_LOGIN);
-   string currency   = AccountInfoString(ACCOUNT_CURRENCY);
-   double balance    = AccountInfoDouble(ACCOUNT_BALANCE);
-   double equity     = AccountInfoDouble(ACCOUNT_EQUITY);
-   double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
-
-   string details = StringFormat(
-      "acc=%I64d (%s); bal=%.2f %s; eq=%.2f %s; free=%.2f %s",
-      login, GetAccountModeText(), balance, currency, equity, currency, freeMargin, currency
-   );
+   // Heartbeat chi bao trang thai ket noi; khong gui so du/equity dinh ky.
+   string details = "consumer=" + JsonEscape(ConsumerId) + "; account-sync=on-demand";
    string body = "{\"component\":\"MT5-Connector\",\"status\":\"online\",\"details\":\"" + JsonEscape(details) + "\"}";
    if(HttpRequest("POST","/api/heartbeat",body,response,status))
    {
