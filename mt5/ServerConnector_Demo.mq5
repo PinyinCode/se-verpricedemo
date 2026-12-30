@@ -25,7 +25,7 @@ input string FastTickSymbols = "";      // De trong = tu dong theo Market Watch 
 
 // Account info sync
 input bool EnableAccountSync = true;
-input int AccountSyncSeconds = 5;
+input int AccountSyncSeconds = 0; // Deprecated: account-info chi gui khi web yeu cau
 
 // Legacy divergence import
 input bool EnableLegacyDivergenceImport = false;
@@ -510,7 +510,7 @@ string GetAccountModeText()
    return "DEMO";
 }
 
-void PublishAccountInfo()
+void PublishAccountInfo(bool force=false)
 {
    if(!EnableAccountSync || g_netBusy) return;
 
@@ -536,7 +536,7 @@ void PublishAccountInfo()
    string stateSig = StringFormat("%I64d|%.2f|%.2f|%.2f|%.2f|%.2f|%d|%d|%s",
                                   login, balance, equity, margin, freeMargin, profit,
                                   posCount, ordersCount, modeText);
-   if(stateSig == g_lastAccountState && !ResendDue(g_lastAccountSent)) return;
+   if(!force && stateSig == g_lastAccountState && !ResendDue(g_lastAccountSent)) return;
 
    string body = StringFormat(
       "{\"account_id\":\"%I64d\",\"login\":%I64d,\"name\":\"%s\",\"server\":\"%s\","
@@ -693,7 +693,12 @@ void SendHeartbeat()
    );
    string body = "{\"component\":\"MT5-Connector\",\"status\":\"online\",\"details\":\"" + JsonEscape(details) + "\"}";
    if(HttpRequest("POST","/api/heartbeat",body,response,status))
+   {
       g_lastHeartbeat=GetTickCount64();
+      // Heartbeat san co san chuyen yeu cau tu web; chi luc nay moi gui account-info.
+      if(JsonValue(response,"account_refresh_requested")=="true")
+         PublishAccountInfo(true);
+   }
    else
       Print("[SERVER] Heartbeat failed. HTTP=",status," response=",response);
 
@@ -1442,12 +1447,6 @@ void OnTimer()
    // Tick se duoc gui kem request nen; neu khong co request nen thi FlushBufferedTicks() ben duoi gui rieng.
 
    if(Due(g_lastHeartbeat, MathMax(5,HeartbeatSeconds))) SendHeartbeat();
-
-   if(EnableAccountSync && Due(g_lastAccountPost, MathMax(1,AccountSyncSeconds)))
-   {
-      g_lastAccountPost=GetTickCount64();
-      PublishAccountInfo();
-   }
 
    if(EnableCommissionSync && Due(g_lastCommissionPost, MathMax(60,CommissionSyncSeconds)))
    {
