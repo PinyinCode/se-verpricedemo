@@ -41,6 +41,8 @@ _db_lock = threading.Lock()
 _conn: sqlite3.Connection | None = None
 _recently_acked: dict[str, float] = {}
 _ACK_COOLDOWN = 10.0
+_account_refresh_lock = threading.Lock()
+_account_refresh_pending = False
 _GMT7 = timezone(timedelta(hours=7))
 
 _ticks_lock = threading.Lock()
@@ -2608,7 +2610,19 @@ def update_mt5_account_info(payload: Mt5AccountInfoIn):
                 now,
             ),
         )
+    # Chỉ xác nhận yêu cầu sau khi MT5 đã gửi snapshot tài khoản thành công.
+    global _account_refresh_pending
+    with _account_refresh_lock:
+        _account_refresh_pending = False
     return {"ok": True, "account_id": acc_id, "updated_at": now}
+
+
+@app.post("/api/mt5/account-refresh/request", dependencies=[Depends(require_key)])
+def request_mt5_account_refresh():
+    global _account_refresh_pending
+    with _account_refresh_lock:
+        _account_refresh_pending = True
+    return {"ok": True, "queued_at": utc_now()}
 
 
 @app.get("/api/mt5/account-info", dependencies=[Depends(require_key)])
@@ -3170,7 +3184,12 @@ def heartbeat(payload: HeartbeatIn):
             "ON CONFLICT(component) DO UPDATE SET status=excluded.status,details=excluded.details,updated_at=excluded.updated_at",
             (payload.component, payload.status, payload.details, utc_now()),
         )
-    return {"ok": True}
+    # Dùng chính heartbeat định kỳ đang có; không tạo thêm polling request.
+    account_refresh_requested = False
+    if payload.component == "MT5-Connector":
+        with _account_refresh_lock:
+            account_refresh_requested = _account_refresh_pending
+    return {"ok": True, "account_refresh_requested": account_refresh_requested}
 
 
 @app.post("/api/scans", dependencies=[Depends(require_key)])
