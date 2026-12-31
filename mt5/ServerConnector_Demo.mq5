@@ -677,6 +677,34 @@ void PublishCommissionSnapshot()
    }
 }
 
+// Xoa bo nho "da gui" de lan gui ke tiep day lai toan bo du lieu len server
+string g_resyncToken = "";
+void ForceResync()
+{
+   g_lastScanPayload = "";
+   g_lastMwPayload = "";
+   g_lastTodaySignalsPayload = "";
+   g_lastTodayStaticSig = "";
+   g_lastCommissionState = "";
+   g_lastCommissionPost = 0;
+   g_lastHistoryDigest = "";
+   g_lastAccountState = "";
+   for(int i=0; i<ArraySize(g_candleKeys); i++)
+   {
+      g_candleFullMs[i] = 0;
+      g_candleRetryMs[i] = 0;
+      g_candleGapFrom[i] = 0;
+      g_candleDigests[i] = "";
+      g_candleFullDigests[i] = "";
+   }
+   for(int i=0; i<ArraySize(g_bufSym); i++)
+   {
+      g_bufDirty[i] = true;
+      g_bufLastSentMs[i] = 0;
+   }
+   Print("[SERVER] Gui lai toan bo du lieu theo yeu cau cua server/web.");
+}
+
 void SendHeartbeat()
 {
    if(g_netBusy) return;
@@ -690,6 +718,14 @@ void SendHeartbeat()
       // Heartbeat san co san chuyen yeu cau tu web; chi luc nay moi gui account-info.
       if(JsonValue(response,"account_refresh_requested")=="true")
          PublishAccountInfo(true);
+      // Token doi = web bam nut hoac server vua khoi dong lai
+      string token = JsonValue(response,"resync_token");
+      if(token != "" && g_resyncToken != "" && token != g_resyncToken)
+      {
+         ForceResync();
+         PublishAccountInfo(true);
+      }
+      if(token != "") g_resyncToken = token;
    }
    else
       Print("[SERVER] Heartbeat failed. HTTP=",status," response=",response);

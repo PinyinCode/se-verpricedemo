@@ -1780,6 +1780,7 @@ dialog[open]{animation:uiPop .18s ease-out}
       <div class="mt5-account-card-head">
         <strong id="mt5AccountTitle">THÔNG TIN TÀI KHOẢN MT5</strong>
         <span id="mt5AccountMeta" class="small">Chưa nhận dữ liệu</span>
+        <button type="button" id="mt5ResyncButton" title="Yêu cầu MT5 gửi lại toàn bộ dữ liệu">⟳ Lấy dữ liệu MT5</button>
       </div>
       <div class="mt5-account-grid">
         <div class="mt5-account-cell"><span>Tài khoản</span><b id="mt5AccLogin">—</b></div>
@@ -6271,6 +6272,26 @@ $('positionsButton').addEventListener('click', () => {
   $('positionsDialog').showModal();
   void refreshChartPositions();
   void requestMt5AccountRefresh();
+});
+$('mt5ResyncButton').addEventListener('click', async () => {
+  if (!apiAccessGranted) return;
+  const button = $('mt5ResyncButton');
+  button.disabled = true;
+  button.textContent = 'Đang lấy dữ liệu...';
+  try {
+    const response = await apiFetch(API_BASE + '/api/mt5/resync/request', { method: 'POST', cache: 'no-store' });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    await requestMt5AccountRefresh();
+    // EA nhận yêu cầu qua heartbeat (tối đa 15 giây) rồi gửi dần từng phần.
+    await new Promise(resolve => setTimeout(resolve, 5000));
+    void load(true);
+    void refreshChartPositions();
+    button.textContent = '⟳ Lấy dữ liệu MT5';
+  } catch (error) {
+    button.textContent = 'Lỗi, bấm để thử lại';
+  } finally {
+    button.disabled = false;
+  }
 });
 $('closePositionsDialog').addEventListener('click', () => $('positionsDialog').close());
 $('positionsDialog').addEventListener('click', e => { if (e.target === $('positionsDialog')) $('positionsDialog').close(); });

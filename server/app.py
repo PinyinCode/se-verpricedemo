@@ -43,6 +43,9 @@ _recently_acked: dict[str, float] = {}
 _ACK_COOLDOWN = 10.0
 _account_refresh_lock = threading.Lock()
 _account_refresh_pending = False
+# Đổi khi server khởi động lại (dữ liệu có thể đã mất) hoặc khi web bấm "Lấy dữ liệu MT5".
+_BOOT_ID = secrets.token_hex(6)
+_resync_seq = 0
 _GMT7 = timezone(timedelta(hours=7))
 
 _ticks_lock = threading.Lock()
@@ -2625,6 +2628,14 @@ def request_mt5_account_refresh():
     return {"ok": True, "queued_at": utc_now()}
 
 
+@app.post("/api/mt5/resync/request", dependencies=[Depends(require_key)])
+def request_mt5_resync():
+    global _resync_seq
+    with _account_refresh_lock:
+        _resync_seq += 1
+    return {"ok": True, "queued_at": utc_now()}
+
+
 @app.get("/api/mt5/account-info", dependencies=[Depends(require_key)])
 def get_mt5_account_info(account_id: str | None = Query(default=None, max_length=32)):
     with db() as conn:
@@ -3189,7 +3200,8 @@ def heartbeat(payload: HeartbeatIn):
     if payload.component == "MT5-Connector":
         with _account_refresh_lock:
             account_refresh_requested = _account_refresh_pending
-    return {"ok": True, "account_refresh_requested": account_refresh_requested}
+    return {"ok": True, "account_refresh_requested": account_refresh_requested,
+            "resync_token": f"{_BOOT_ID}-{_resync_seq}"}
 
 
 @app.post("/api/scans", dependencies=[Depends(require_key)])
